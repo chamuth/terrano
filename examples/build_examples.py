@@ -1,0 +1,427 @@
+"""
+Builds the example projects in this folder.
+
+Each example is a normal Terrano project folder (<Name>/<Name>.terrano) that opens with
+File > Open, plus a top-down preview.png rendered from the same pipeline.
+
+    python examples/build_examples.py            # from the repo root
+    python examples/build_examples.py --no-cuda  # force the CPU backend
+
+Re-run it after changing the examples below (or when node defaults change) to refresh them.
+"""
+import json
+import os
+import sys
+import time
+
+if "--no-cuda" in sys.argv:
+    os.environ["TERRANO_NO_CUDA"] = "1"
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+
+import numpy as np  # noqa: E402
+from PIL import Image, ImageDraw  # noqa: E402
+
+from src.core.backend import xp, to_cpu  # noqa: E402
+from src.core.scene import TerrainEntity, GeneratorEntity, FilterEntity, MaskEntity, EntityType  # noqa: E402
+from src.core.serializer import SceneSerializer  # noqa: E402
+from src.core.road_entity import RoadNetworkEntity  # noqa: E402
+from src.core.foliage_entity import FoliageEntity  # noqa: E402
+from src.core.ground_cover_entity import GroundCoverEntity  # noqa: E402
+from src.core.water_entity import WaterEntity  # noqa: E402
+from src.core.roadside_entity import RoadsideEntity  # noqa: E402
+from src.core.preview import render_preview, enabled_entities  # noqa: E402
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def setp(entity, **props):
+    """Set properties by name (underscores -> spaces is NOT applied; use the dict form for names)."""
+    for k, v in props.items():
+        if k not in entity.properties:
+            raise KeyError(f"{type(entity).__name__} has no property '{k}'")
+        entity.set_property(k, v)
+    return entity
+
+
+def P(entity, props):
+    return setp(entity, **props)
+
+
+def named(entity, name):
+    entity.name = name
+    return entity
+
+
+def gen(name, props):
+    g = GeneratorEntity("Generator")
+    if "Type" in props:  # set the type first: it re-labels and toggles fields
+        g.set_property("Type", props["Type"])
+    P(g, {k: v for k, v in props.items() if k != "Type"})
+    return named(g, name)
+
+
+def flt(name, props):
+    f = FilterEntity("Filter")
+    if "Type" in props:
+        f.set_property("Type", props["Type"])
+    P(f, {k: v for k, v in props.items() if k != "Type"})
+    return named(f, name)
+
+
+def mask(name, props, children=()):
+    m = MaskEntity("Mask")
+    if "Type" in props:
+        m.set_property("Type", props["Type"])
+    P(m, {k: v for k, v in props.items() if k != "Type"})
+    for c in children:
+        m.add_child(c)
+    return named(m, name)
+
+
+def terrain(size, resolution="512", base=0.0):
+    root = TerrainEntity()
+    return P(root, {"Size": float(size), "Resolution": resolution, "Base Height": base})
+
+
+# ---------------------------------------------------------------------------
+# Examples
+# ---------------------------------------------------------------------------
+
+EXAMPLES = []
+
+
+def example(title, blurb, tips):
+    def deco(fn):
+        EXAMPLES.append((fn.__name__, title, blurb, tips, fn))
+        return fn
+    return deco
+
+
+@example("Rolling Hills (basics)",
+         "The smallest useful stack: two noise layers added together and a smoothing pass. "
+         "Start here to learn how generator layers combine.",
+         ["Select a generator and change Scale/Amplitude to see each layer's role.",
+          "Generators run top to bottom; Operation decides how each combines with the result so far.",
+          "Disable the Smooth filter to compare."])
+def Rolling_Hills():
+    root = terrain(2000)
+    root.add_child(gen("Broad Hills", {"Type": "Perlin Noise", "Scale": 700.0, "Amplitude": 60.0, "Octaves": 4,
+                                       "Seed": 7}))
+    root.add_child(gen("Detail", {"Type": "Simplex Noise", "Scale": 220.0, "Amplitude": 4.0, "Octaves": 4,
+                                  "Seed": 21}))
+    root.add_child(flt("Smooth", {"Type": "Smooth", "Smooth Sigma": 2.5}))
+    return root
+
+
+@example("Alpine Lakes",
+         "Ridged mountains with hydraulic and thermal erosion, deep glacial-style lakes and rivers, a conifer "
+         "forest that stops at the treeline, rock painted on cliffs, and boulder fields and scree below "
+         "the cliffs and above the trees.",
+         ["Water comes before Foliage, so trees keep out of rivers and lakes (Water Clearance).",
+          "Foliage > Treeline (Height %) and each tier's Treeline Effect shape the tree line.",
+          "Foliage > Rocks: Min Slope, Cliff Reach and Clustering decide where boulders and stones pile up.",
+          "Ground Cover layers 7-8 paint rock by slope; raise their Slope Min for less rock texture."])
+def Alpine_Lakes():
+    root = terrain(4000)
+    root.add_child(gen("Massif", {"Type": "Perlin Noise", "Scale": 1000.0, "Amplitude": 140.0, "Octaves": 3,
+                                  "Seed": 313}))
+    root.add_child(gen("Ridges", {"Type": "Perlin Noise", "Perlin Style": "Ridged", "Scale": 600.0,
+                                  "Amplitude": 170.0, "Octaves": 6, "Persistence": 0.5, "Seed": 314}))
+    root.add_child(flt("Hydraulic Erosion", {"Type": "Erosion", "H-Iterations": 60}))
+    root.add_child(flt("Thermal", {"Type": "Thermal", "T-Iterations": 15, "T-Talus Angle": 40.0}))
+    root.add_child(P(named(WaterEntity(), "Rivers & Lakes"),
+                     {"Min Catchment (km2)": 0.6, "Max Width": 30.0, "Lake Min Area (ha)": 8.0,
+                      "Lake Min Depth": 6.0}))
+    root.add_child(P(named(FoliageEntity(), "Conifer Forest"),
+                     {"Forest Coverage %": 55.0, "Patch Scale": 500.0, "Treeline (Height %)": 70.0,
+                      "Treeline Fade %": 8.0, "Moisture Influence": 0.7,
+                      "Rocks Density /ha": 50.0, "Rocks Min Slope": 18.0, "Rocks Boulder %": 25.0}))
+    root.add_child(named(GroundCoverEntity(), "Alpine Ground"))
+    return root
+
+
+@example("Coastal Highway",
+         "Hills that fall into the sea. A Water node sets the sea level, the main road network routes "
+         "around the bays (Water Crossing Cost), and guardrails appear where the road runs above the "
+         "drop to the shore. Ground cover paints a dirt shoreline with the Water filter.",
+         ["Water > Sea Level decides the coastline; BeamNG gets a WaterPlane at that height.",
+          "Road Network > Water Crossing Cost: lower it to let roads bridge across inlets.",
+          "Roadside > Guardrail Min Drop controls how much drop earns a guardrail."])
+def Coastal_Highway():
+    root = terrain(4000)
+    root.add_child(gen("Land Tilt", {"Type": "Pattern", "Pattern Type": "Linear Ramp", "Pattern Direction": 90.0,
+                                     "Amplitude": 320.0}))
+    root.add_child(gen("Coastal Hills", {"Type": "Perlin Noise", "Scale": 500.0, "Amplitude": 45.0, "Seed": 1203}))
+    root.add_child(gen("Rocks", {"Type": "Simplex Noise", "Scale": 90.0, "Amplitude": 4.0, "Seed": 9}))
+    sea = P(named(WaterEntity(), "Sea"),
+            {"Sea": True, "Min Catchment (km2)": 1.0, "Lakes": False})
+    # Pick the sea level so roughly 30% of the map is sea (the project stores the number)
+    hm, _ = root.process(xp.zeros((256, 256), xp.float32), terrain_size=4000.0, input_version="PROBE")
+    sea.set_property("Sea Level", float(np.round(np.percentile(np.asarray(to_cpu(hm)), 30))))
+    root.add_child(sea)
+    root.add_child(P(named(RoadNetworkEntity(), "Coast Roads"),
+                     {"A Count": 4, "A Through Roads": 2, "B Count": 6, "C Count": 4, "Seed": 5,
+                      "Water Crossing Cost": 60.0}))
+    root.add_child(P(named(FoliageEntity(), "Coastal Scrub"),
+                     {"Forest Coverage %": 25.0, "Patch Scale": 350.0, "Shrubs Density /ha": 500.0,
+                      # big weathered coastal boulders (west_coast_usa)
+                      "Rocks Boulder Types": "eca_rock_big_narrow, eca_rock_big_wide, eca_rock_medium_1, "
+                                             "eca_rock_medium_2"}))
+    gc = named(GroundCoverEntity(), "Coast Ground")
+    P(gc, {"L5 Water": "Shore", "L5 Road Distance Max": 0.0, "L5 Material": "BeachSand",
+           "L5 Preview Color": "#c8b27a", "Shore Width": 12.0, "L5 Grass": ""})
+    root.add_child(gc)
+    root.add_child(P(named(RoadsideEntity(), "Roadside"),
+                     {"Guardrail Min Drop": 1.5, "Speed Signs Enabled": False}))
+    return root
+
+
+@example("Forest Rally Stage",
+         "Twisty back roads and trails through dense, patchy woodland: a playground for rally stages. "
+         "Few main roads, many B/C roads with steep grades, curve warning signs and wooden poles.",
+         ["B and C roads have higher Max Grade % and low Straightness, so they twist and climb.",
+          "Roadside > Curve Sign Warn Radius sets how tight a bend must be to get a sign.",
+          "Foliage > Road Clearance keeps trees off the verges; lower it for a tighter tunnel of trees."])
+def Forest_Rally_Stage():
+    root = terrain(3000)
+    root.add_child(gen("Hills", {"Type": "Perlin Noise", "Scale": 500.0, "Amplitude": 90.0, "Seed": 77}))
+    root.add_child(gen("Ridges", {"Type": "Perlin Noise", "Perlin Style": "Ridged", "Scale": 250.0,
+                                  "Amplitude": 25.0, "Seed": 78}))
+    root.add_child(flt("Soften", {"Type": "Smooth", "Smooth Sigma": 1.2}))
+    root.add_child(P(named(WaterEntity(), "Creeks"),
+                     {"Min Catchment (km2)": 0.6, "Max Width": 12.0, "Lakes": False}))
+    root.add_child(P(named(RoadNetworkEntity(), "Stage Roads"),
+                     {"A Count": 2, "A Through Roads": 1, "B Count": 10, "C Count": 14, "Seed": 11,
+                      "B Max Grade %": 12.0, "B Straightness": 0.3, "C Max Grade %": 20.0,
+                      "C Straightness": 0.1}))
+    root.add_child(P(named(FoliageEntity(), "Dense Woods"),
+                     {"Forest Coverage %": 70.0, "Patch Scale": 250.0, "Road Clearance": 1.5,
+                      "Canopy Density /ha": 350.0}))
+    root.add_child(named(GroundCoverEntity(), "Woodland Floor"))
+    root.add_child(P(named(RoadsideEntity(), "Stage Furniture"),
+                     {"Curve Sign Classes": "A,B,C", "Curve Sign Warn Radius": 70.0, "Guardrail Classes": "A",
+                      "Pole Classes": "A,B"}))
+    return root
+
+
+@example("Desert Mesas",
+         "Flat-topped mesas from a plateau noise and the Terrace filter, sparse juniper scrub, desert "
+         "boulders piled below the mesa ledges, and a dry ground palette. Shows how to repurpose the "
+         "default layers for another biome.",
+         ["The Terrace filter's Step Count and Smoothness shape the mesa ledges.",
+          "Foliage: Canopy and Small Trees are disabled; Shrubs and Clutter use the 'Open' habitat.",
+          "Foliage > Rocks uses the Johnson Valley desert rocks; Boulder % sets the share of big ones.",
+          "Ground Cover: layer materials and preview colours are free to change (export-only)."])
+def Desert_Mesas():
+    root = terrain(3000)
+    root.add_child(gen("Plateaus", {"Type": "Perlin Noise", "Perlin Style": "Plateau", "Scale": 700.0,
+                                    "Amplitude": 120.0, "Seed": 4242}))
+    root.add_child(flt("Terraces", {"Type": "Terrace", "Terrace Step Count": 6, "Terrace Smoothness": 0.15}))
+    root.add_child(flt("Wind Wear", {"Type": "Thermal", "T-Iterations": 8, "T-Talus Angle": 50.0}))
+    root.add_child(gen("Dunes", {"Type": "Simplex Noise", "Scale": 60.0, "Amplitude": 1.5, "Seed": 3}))
+    root.add_child(P(named(RoadNetworkEntity(), "Desert Roads"),
+                     {"A Count": 3, "A Through Roads": 2, "B Count": 3, "C Count": 8, "Seed": 2,
+                      # Johnson Valley's desert road decals: dusty asphalt edges, sandy tracks
+                      "A Dirt Edge Material": "m_asphalt_dirt_edge", "A Edge Decal Width": 1.5,
+                      "B Dirt Edge Material": "m_asphalt_dirt_edge", "B Edge Decal Width": 1.5,
+                      "C Decal Material": "m_dirt_variation_02_johnson_valley",
+                      "C Overlay Material": "m_dirt_tiretracks_johnson_valley",
+                      "Junction Dirt Material": "m_dirt_road_flows_johnson_valley"}))
+    fol = named(FoliageEntity(), "Desert Scrub")
+    P(fol, {"Forest Coverage %": 10.0, "Canopy Enabled": False, "Small Trees Enabled": False,
+            "Shrubs Habitat": "Open", "Shrubs Density /ha": 40.0, "Shrubs Spacing": 4.0,
+            "Shrubs Item Types": "Juniper_bush_small_dry_01, Juniper_bush_small_dry_02, Juniper_bush_small_dry_03, "
+                                 "Juniper_bush_medium_01, Juniper_bush_large_dry_01",
+            "Clutter Habitat": "Open", "Clutter Density /ha": 15.0, "Clutter Moisture Preference": -0.3,
+            "Clutter Item Types": "Juniper_dead_branch_01, Juniper_bush_small_dry_01, Juniper_bush_small_02",
+            "Rocks Density /ha": 40.0, "Rocks Boulder %": 30.0, "Rocks Min Slope": 15.0,
+            "Rocks Boulder Spacing": 10.0, "Rocks Spacing": 2.0,
+            "Rocks Boulder Types": "desert_rocks_large_02, desert_rocks_large_03, desert_rocks_large_04, "
+                                   "desert_rocks_large_05, desert_rocks_large_06, desert_rocks_large_07",
+            "Rocks Item Types": "desert_rocks_medium_01, desert_rocks_medium_02, desert_rocks_medium_03, "
+                                "desert_rocks_small_01, desert_rocks_small_02, desert_rocks_small_03, "
+                                "desert_rocks_small_04",
+            "Moisture Influence": 0.2})
+    root.add_child(fol)
+    gc = named(GroundCoverEntity(), "Desert Ground")
+    colors = ["#d6b98c", "#cfa77a", "#e0c79a", "#b08a5a", "#a58358", "#8a6a4a", "#b57a52", "#9c6448"]
+    for i, c in enumerate(colors, start=1):
+        gc.set_property(f"L{i} Preview Color", c)
+    P(gc, {"L1 Material": "dirt_loose_dusty", "L2 Material": "dirt_loose", "L3 Material": "gravel",
+           "L4 Enabled": False, "L6 Enabled": False, "L7 Material": "RockyDirt", "L8 Material": "rock",
+           # sparse dry desert plants (Utah / Johnson Valley GroundCover presets)
+           "L1 Grass": "utah/Dry_grass_clump", "L1 Grass Density": 0.5, "L2 Grass": "utah/Weed",
+           "L2 Grass Density": 0.5, "L3 Grass": "", "L7 Grass": "johnson_valley/dirt_bush_dry"})
+    root.add_child(gc)
+    root.add_child(P(named(RoadsideEntity(), "Roadside"), {"Junction Lamps Enabled": False}))
+    return root
+
+
+@example("Masked Biomes",
+         "Masks scope nodes to part of the map. A height mask splits lowland broadleaf forest from "
+         "highland conifers, and a circular mask adds a volcano-like peak only in the middle.",
+         ["Nodes inside a Mask only affect the masked area (soft edges blend).",
+          "Feature masks (Height / Slope / Curvature) follow the terrain above them in the stack.",
+          "Each Foliage node has its own tiers and item types, so biomes can use different trees."])
+def Masked_Biomes():
+    root = terrain(3000)
+    root.add_child(gen("Base Hills", {"Type": "Perlin Noise", "Scale": 650.0, "Amplitude": 80.0, "Seed": 1001}))
+    # A cone inside a soft circular mask: +140 m at the centre, falling to 0 at the mask edge
+    # (the Radial pattern is the distance from the centre, 0..~0.7 across the map; the mask
+    # radius is 700/3000 = 0.233, so 600 * 0.233 = 140)
+    root.add_child(mask("Central Peak", {"Type": "Primitive", "Primitive Shape": "Circle", "Size": 1400.0,
+                                         "Blur": 100.0},
+                        [gen("Peak Height", {"Type": "Constant", "Height Offset": 140.0}),
+                         gen("Peak Cone", {"Type": "Pattern", "Pattern Type": "Radial", "Amplitude": 600.0,
+                                           "Operation": "Subtract"})]))
+    root.add_child(flt("Erosion", {"Type": "Erosion", "H-Iterations": 40}))
+    root.add_child(P(named(WaterEntity(), "Water"), {"Min Catchment (km2)": 1.0, "Lake Min Area (ha)": 6.0,
+                                                     "Lake Min Depth": 4.0}))
+    lowland = P(named(FoliageEntity(), "Broadleaf"),
+                {"Forest Coverage %": 60.0, "Seed": 3,
+                 "Canopy Item Types": "tree_beech_large_b, tree_beech_large_c, tree_oak_large_b, tree_oak_large_c",
+                 "Small Trees Item Types": "tree_beech_small_b, tree_beech_small_c, tree_oak_sml_b"})
+    highland = P(named(FoliageEntity(), "Conifers"), {"Forest Coverage %": 45.0, "Seed": 4,
+                                                       "Treeline (Height %)": 90.0})
+    root.add_child(mask("Lowlands", {"Type": "Feature", "Feature Type": "Height", "Min Val": -1000.0,
+                                     "Max Val": 60.0, "Ramp": 0.3}, [lowland]))
+    root.add_child(mask("Highlands", {"Type": "Feature", "Feature Type": "Height", "Min Val": 60.0,
+                                      "Max Val": 1000.0, "Ramp": 0.3}, [highland]))
+    root.add_child(named(GroundCoverEntity(), "Ground"))
+    return root
+
+
+@example("Lake District (full BeamNG pipeline)",
+         "Everything together, ready for File > Create BeamNG Level: lakes, rivers and swamps, a road "
+         "network that bridges water, forests, painted ground cover, and roadside guardrails, poles, signs "
+         "and lamps. Use it as a template for a complete drivable level.",
+         ["Order matters: Water -> Roads -> Foliage -> Ground Cover -> Roadside.",
+          "Bridges appear in cyan on the road overlay; Road Network > Bridges controls them.",
+          "Each road gets its own width within the class's Width Variation %. In BeamNG, roads get edge "
+          "blends (grass or dirt from the ground beside them), wear overlays, and dirt tracked onto the "
+          "asphalt where trails join.",
+          "File > Create BeamNG Level builds a complete level from it; asset fields use official game "
+          "content, so it loads with no extra mods."])
+def Lake_District():
+    root = terrain(4000, resolution="1024")
+    root.add_child(gen("Hills", {"Type": "Perlin Noise", "Scale": 800.0, "Amplitude": 110.0, "Seed": 2024}))
+    root.add_child(gen("Basins", {"Type": "Voronoi", "Voronoi Scale": 450.0, "Amplitude": 35.0, "Seed": 8,
+                                  "Operation": "Subtract"}))
+    root.add_child(gen("Detail", {"Type": "Simplex Noise", "Scale": 150.0, "Amplitude": 6.0, "Seed": 99}))
+    root.add_child(flt("Erosion", {"Type": "Erosion", "H-Iterations": 50}))
+    root.add_child(P(named(WaterEntity(), "Lakes & Rivers"),
+                     {"Min Catchment (km2)": 0.8, "Lake Min Area (ha)": 2.0, "Lake Deepen": 3.0,
+                      "Swamps": True, "Swamp Wetness": 0.55, "Swamp Max Slope": 6.0}))
+    root.add_child(P(named(RoadNetworkEntity(), "Roads"),
+                     {"A Count": 4, "A Through Roads": 2, "B Count": 8, "C Count": 8, "Seed": 3,
+                      "Water Crossing Cost": 15.0, "Bridge Max Span": 300.0}))
+    root.add_child(P(named(FoliageEntity(), "Forests"),
+                     {"Forest Coverage %": 50.0, "Patch Scale": 400.0, "Moisture Influence": 0.6}))
+    gc = named(GroundCoverEntity(), "Ground Cover")
+    P(gc, {"L6 Water": "Shore", "L6 Moisture Min": 0.5, "L6 Curvature": "Any", "Shore Width": 6.0})
+    root.add_child(gc)
+    root.add_child(named(RoadsideEntity(), "Roadside"))
+    return root
+
+
+# ---------------------------------------------------------------------------
+# Preview rendering
+# ---------------------------------------------------------------------------
+
+_entities = enabled_entities
+
+
+# ---------------------------------------------------------------------------
+# Build
+# ---------------------------------------------------------------------------
+
+def stats(root):
+    out = []
+    for w in _entities(root, EntityType.WATER):
+        ws = w.water
+        lakes = sum(b.kind == "lake" for b in ws.bodies)
+        swamps = sum(b.kind == "swamp" for b in ws.bodies)
+        out.append(f"{len(ws.rivers)} river segments, {lakes} lakes, {swamps} swamp pools"
+                   + (f", sea at {ws.sea_level:g} m" if ws.sea_level is not None else ""))
+    for r in _entities(root, EntityType.ROAD):
+        roads = r.network.roads
+        km = {c: sum(x.length() for x in roads if x.cls == c) / 1000 for c in "ABC"}
+        out.append(f"{len(roads)} roads (A {km['A']:.1f} km, B {km['B']:.1f} km, C {km['C']:.1f} km), "
+                   f"{sum(len(x.bridges) for x in roads)} bridges")
+        widths = {c: [x.width for x in roads if x.cls == c and x.width] for c in "ABC"}
+        out.append("road widths " + ", ".join(f"{c} {min(w):g}-{max(w):g} m" for c, w in widths.items() if w))
+    fols = _entities(root, EntityType.FOLIAGE)
+    fol = sum(f.foliage.count() for f in fols)
+    rocks = [f.foliage.tiers["Rocks"] for f in fols if "Rocks" in f.foliage.tiers]
+    n_rocks = sum(len(t) for t in rocks)
+    if fol:
+        out.append(f"{fol - n_rocks:,} trees, shrubs and plants")
+    if n_rocks:
+        out.append(f"{n_rocks:,} rocks ({sum(int((t.group == 1).sum()) for t in rocks):,} boulders)")
+    for r in _entities(root, EntityType.ROADSIDE):
+        out.append("roadside: " + ", ".join(f"{len(v)} {k.lower()}" for k, v in r.roadside.categories.items()
+                                            if len(v)))
+    return out
+
+
+def build(key, title, fn):
+    root = fn()
+    folder = os.path.join(HERE, key)
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, f"{key}.terrano"), "w") as f:
+        json.dump(SceneSerializer.serialize_tree(root), f, indent=4)
+
+    n = int(root.get_property("Resolution"))
+    size = float(root.get_property("Size"))
+    t = time.time()
+    hm, _ = root.process(xp.zeros((n, n), xp.float32), terrain_size=size, input_version="BUILD")
+    hm = np.asarray(to_cpu(hm), dtype=np.float32)
+    elapsed = time.time() - t
+    render_preview(root, hm, size, os.path.join(folder, "preview.png"))
+    info = stats(root)
+    print(f"{key}: {n}x{n}, {size:g} m, {elapsed:.1f}s, height {hm.min():.0f}..{hm.max():.0f} m")
+    for line in info:
+        print("   ", line)
+    return {"key": key, "title": title, "size": size, "res": n, "time": elapsed, "stats": info,
+            "height": (float(hm.min()), float(hm.max()))}
+
+
+def write_readme(results):
+    lines = ["# Example projects", "",
+             "Open any of these with **File > Open** (pick the `.terrano` file). Each one is a normal project "
+             "folder, so you can edit and save it, or use **Save As** to start your own map from it.", "",
+             "The previews are top-down: terrain shaded by its ground cover (or height), water in blue, "
+             "trees in dark green, boulders as pale grey specks, roads coloured by class (A orange, B white, "
+             "C brown), bridges in cyan, and guardrails as light dots.", "",
+             "Materials, trees, rocks, grass and roadside models use official BeamNG content (the template, "
+             "italy, utah, johnson_valley, west_coast_usa and east_coast_usa levels and the game's common "
+             "art), so **File > Create "
+             "BeamNG Level** turns any of them into a level that needs no extra mods. Browse alternatives "
+             "in the Asset Browser and drop them onto the fields.", "",
+             "To rebuild the examples (for example after changing node defaults), run "
+             "`python examples/build_examples.py` from the repo root.", ""]
+    by_key = {r["key"]: r for r in results}
+    for key, title, blurb, tips, _fn in EXAMPLES:
+        r = by_key[key]
+        lines += [f"## {title}", "", f"![{title}]({key}/preview.png)", "", blurb, "",
+                  f"`{key}/{key}.terrano`: {r['size'] / 1000:g} km map at {r['res']}x{r['res']}, "
+                  f"heights {r['height'][0]:.0f} to {r['height'][1]:.0f} m.", ""]
+        if r["stats"]:
+            lines += ["Generates: " + "; ".join(r["stats"]) + ".", ""]
+        lines += ["Things to try:", ""] + [f"- {t}" for t in tips] + [""]
+    with open(os.path.join(HERE, "README.md"), "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+
+
+if __name__ == "__main__":
+    only = [a for a in sys.argv[1:] if not a.startswith("--")]
+    results = []
+    for key, title, _blurb, _tips, fn in EXAMPLES:
+        if only and key not in only:
+            continue
+        results.append(build(key, title, fn))
+    if not only:
+        write_readme(results)
