@@ -303,7 +303,10 @@ class InspectorPanel(QWidget):
                  draw_layout.addWidget(btn)
                  self.scroll_layout.addWidget(draw_container)
 
-        
+        # 1c. Road editing controls
+        if self.current_entity and self.current_entity.entity_type == EntityType.ROAD and self.editor_window:
+             self.scroll_layout.addWidget(self._build_road_edit_controls())
+
         # 2. Group Properties
         groups = {} # "GroupName" -> CollapsibleGroup
         
@@ -369,6 +372,12 @@ class InspectorPanel(QWidget):
                 widget.setChecked(val)
                 widget.toggled.connect(lambda v, p=prop_name: self.update_prop(p, v))
                 
+            elif dtype == str and prop_data.get("resource") and self._asset_service() is not None:
+                from src.ui.widgets.resource_field import ResourceField
+                widget = ResourceField(self._asset_service(), prop_data["resource"],
+                                       prop_data.get("multi", False), val)
+                widget.valueEdited.connect(lambda v, p=prop_name: self.update_prop(p, v))
+
             elif dtype == str:
                  if prop_name == "Image Path":
                      # File Picker Widget
@@ -405,6 +414,10 @@ class InspectorPanel(QWidget):
             
         # Add Stretch to push everything up
         self.scroll_layout.addStretch()
+
+    def _asset_service(self):
+        from src.ui.asset_service import AssetService
+        return AssetService.instance()
 
     def browse_image(self, line_edit, prop_name):
         file_path, _ = QFileDialog.getOpenFileName(self, "Select Image", "", "Images (*.png *.jpg *.jpeg *.bmp)")
@@ -477,3 +490,63 @@ class InspectorPanel(QWidget):
         if self.current_entity and self.current_entity.name != new_name:
             cmd = RenameEntityCommand(self.current_entity, new_name)
             self.undo_stack.push(cmd)
+
+    def _build_road_edit_controls(self):
+        """Edit toggle + tool/class pickers for hand-placed roads (RoadNetworkEntity)."""
+        from src.ui.road_editor import TOOLS
+        ew = self.editor_window
+        editing = getattr(ew, "is_road_edit_mode", False)
+        box = QWidget()
+        layout = QVBoxLayout()
+        layout.setContentsMargins(4, 4, 4, 10)
+        box.setLayout(layout)
+
+        btn = QPushButton("Stop Editing Roads" if editing else "Edit Roads (Locks UI)")
+        color = "#d9534f" if editing else "#5cb85c"
+        btn.setStyleSheet(f"background-color: {color}; color: white; font-weight: bold; padding: 8px; border-radius: 4px;")
+        btn.clicked.connect(ew.stop_road_edit if editing else ew.start_road_edit)
+        layout.addWidget(btn)
+
+        manual = self.current_entity.manual
+        summary = QLabel(f"Manual: {len(manual['roads'])} roads, {len(manual['destinations'])} destinations")
+        summary.setStyleSheet("color: #a0a0a0;")
+        layout.addWidget(summary)
+
+        if editing:
+            editor = ew.road_editor
+            row = QWidget()
+            row_layout = QHBoxLayout()
+            row_layout.setContentsMargins(0, 0, 0, 0)
+            row.setLayout(row_layout)
+            tool = QComboBox()
+            tool.addItems(TOOLS)
+            tool.setCurrentText(editor.tool)
+            tool.currentTextChanged.connect(editor.set_tool)
+            cls = QComboBox()
+            cls.addItems(["A", "B", "C"])
+            cls.setCurrentText(editor.road_class)
+            cls.currentTextChanged.connect(editor.set_class)
+            row_layout.addWidget(tool, 3)
+            row_layout.addWidget(QLabel("Class"))
+            row_layout.addWidget(cls, 1)
+            layout.addWidget(row)
+
+            hint = QLabel("Click terrain to add points/destinations. Right-click, double-click or Enter "
+                          "finishes a road. Drag a handle to move it; Del deletes the selected handle; "
+                          "Backspace removes the last point. Procedural roads connect to manual ones.")
+            hint.setWordWrap(True)
+            hint.setStyleSheet("color: #a0a0a0; font-size: 11px;")
+            layout.addWidget(hint)
+
+            buttons = QWidget()
+            b_layout = QHBoxLayout()
+            b_layout.setContentsMargins(0, 0, 0, 0)
+            buttons.setLayout(b_layout)
+            finish = QPushButton("Finish Road")
+            finish.clicked.connect(editor.finish_road)
+            clear = QPushButton("Clear Manual")
+            clear.clicked.connect(editor.clear_all)
+            b_layout.addWidget(finish)
+            b_layout.addWidget(clear)
+            layout.addWidget(buttons)
+        return box

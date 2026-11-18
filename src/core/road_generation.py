@@ -1,0 +1,1052 @@
+"""
+Procedural road network layout and vertical profiles.
+
+Layout (2D):
+  1. A coarse routing grid (Gaussian-prefiltered heightmap at `routing_res`).
+  2. Per class, a directed graph over the grid. Edge cost = length * (1 + k*(grade/max)^2),
+     x100 above the class's max grade (so switchbacks emerge on steep slopes), and x20
+     outside the parent mask. Larger move sets (8/16/32 directions) allow straighter roads.
+  3. Destinations: seeded Poisson-disk samples scored by terrain suitability, plus
+     map-edge entries for A roads ("through roads") and manually pinned destinations.
+  4. Hierarchical routing: manual roads seed the network; A destinations join the growing
+     A network (Prim order); then each B, then each C destination joins the nearest point
+     of the whole network. One multi-source Dijkstra per route, so a route ends at its
+     first contact with the network: clean T-junctions, no crossings.
+  5. Paths are smoothed (ends pinned) and the junction end snapped onto the parent road.
+
+Profiles (heights): terrain sampled along each road, Gaussian-smoothed, clamped to the
+class's max grade, with junction ends pinned to the parent road's height.
+"""
+import numpy as np
+from scipy import ndimage as sp_ndimage
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import dijkstra
+
+from src.core.roads import (Road, Destination, RoadNetwork, world_to_pixel, pixel_to_world,
+                            resample_polyline, spline_through, nearest_on_polyline,
+                            value_at_param, road_params)
+
+# Primitive move vectors (gcd 1) for each neighbourhood size
+_OFFSETS_8 = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+_OFFSETS_16 = _OFFSETS_8 + [(dr, dc) for dr, dc in
+                            [(1, 2), (2, 1), (-1, 2), (-2, 1), (1, -2), (2, -1), (-1, -2), (-2, -1)]]
+_OFFSETS_32 = _OFFSETS_16 + [(sr * a, sc * b) for a, b in [(1, 3), (3, 1), (2, 3), (3, 2)]
+                             for sr in (1, -1) for sc in (1, -1)]
+OFFSETS = {8: _OFFSETS_8, 16: _OFFSETS_16, 32: _OFFSETS_32}
+
+STEEP_PENALTY = 100.0
+OUTSIDE_MASK_PENALTY = 20.0
+MANUAL_ROAD_SPACING = 2.0  # metres between samples of manual road curves (layout stage)
+
+
+def _noop():
+    pass
+
+
+class RoutingGrid:
+    def __init__(self, heightmap, size, res, mask=None, water=None, water_cost=0.0):
+        hm = np.asarray(heightmap, dtype=np.float64)
+        n = hm.shape[0]
+        res = int(min(res, n))
+        factor = n / res
+        if factor > 1:
+            hm = sp_ndimage.gaussian_filter(hm, sigma=factor / 2.0)
+        self.heights = sp_ndimage.zoom(hm, res / n, order=1) if res != n else hm
+        self.res = self.heights.shape[0]
+        self.size = float(size)
+        self.cell = self.size / (self.res - 1)
+        if mask is not None:
+            m = np.asarray(mask, dtype=np.float64)
+            self.mask = np.clip(sp_ndimage.zoom(m, self.res / m.shape[0], order=1), 0, 1) \
+                if m.shape[0] != self.res else np.clip(m, 0, 1)
+        else:
+            self.mask = None
+        # Water fraction per cell (0..1): routing pays `water_cost` x length to cross it
+        self.water = None
+        self.water_cost = float(water_cost)
+        if water is not None and self.water_cost > 0:
+            w = np.asarray(water, dtype=np.float64)
+            w = sp_ndimage.zoom(w, self.res / w.shape[0], order=1) if w.shape[0] != self.res else w
+            w = np.clip(w[:self.res, :self.res], 0, 1)
+            self.water = w if w.any() else None
+
+    def cell_to_world(self, rc):
+        rc = np.asarray(rc, dtype=np.float64)
+        # (row, col) -> (x, z)
+        return pixel_to_world(rc[..., ::-1], self.size, self.res)
+
+    def world_to_cell(self, xz):
+        cr = world_to_pixel(xz, self.size, self.res)
+        rc = np.rint(cr[..., ::-1]).astype(np.int64)
+        return np.clip(rc, 0, self.res - 1)
+
+
+MAX_CONTOUR_MOVE = 8
+
+
+def contour_moves(grid, max_grade, neighborhood=32):
+    """
+    Extra shallow moves (1, k) for k = 4..K, so roads can climb steep slopes at their max
+    grade (switchbacks). A move at angle a to the contour climbs slope*sin(a); with the
+    32-direction set the shallowest non-flat move is 18.4 deg, too steep for e.g. a 6% road
+    on a 30% slope. K is chosen from the terrain's 90th-percentile slope (0 on gentle terrain).
+    """
+    gy, gx = np.gradient(grid.heights, grid.cell)
+    steep = float(np.percentile(np.hypot(gx, gy), 90))
+    if steep <= max_grade:
+        return []
+    angle = np.arcsin(min(1.0, max_grade / steep))
+    k_max = int(min(MAX_CONTOUR_MOVE, np.ceil(1.0 / max(np.tan(angle), 1e-6))))
+    moves = []
+    first_k = {8: 2, 16: 3, 32: 4}[neighborhood]  # shallowest (1, k) not in the base set
+    for k in range(first_k, k_max + 1):
+        for a, b in ((1, k), (k, 1)):
+            moves += [(sa * a, sb * b) for sa in (1, -1) for sb in (1, -1)]
+    return moves
+
+
+def build_graph(grid, params):
+    """Directed routing graph for one road class (CSR, node = row*res + col)."""
+    H = grid.heights
+    R = grid.res
+    idx = np.arange(R * R).reshape(R, R)
+    max_grade = max(params.max_grade, 1e-3)
+    srcs, dsts, costs = [], [], []
+    for dr, dc in OFFSETS[params.neighborhood] + contour_moves(grid, max_grade, params.neighborhood):
+        r0, r1 = max(0, -dr), R - max(0, dr)
+        c0, c1 = max(0, -dc), R - max(0, dc)
+        if r1 <= r0 or c1 <= c0:
+            continue
+        src = idx[r0:r1, c0:c1]
+        dst = idx[r0 + dr:r1 + dr, c0 + dc:c1 + dc]
+        length = grid.cell * float(np.hypot(dr, dc))
+        steps = max(abs(dr), abs(dc))
+        if steps > 1:
+            # Long moves: check the grade at every cell step so they can't hop over ridges
+            rr, cc = np.meshgrid(np.arange(r0, r1, dtype=np.float64),
+                                 np.arange(c0, c1, dtype=np.float64), indexing="ij")
+            prev = H[r0:r1, c0:c1]
+            grade = np.zeros_like(prev)
+            for s in range(1, steps + 1):
+                if s == steps:
+                    cur = H[r0 + dr:r1 + dr, c0 + dc:c1 + dc]
+                else:
+                    cur = sp_ndimage.map_coordinates(H, [rr + dr * s / steps, cc + dc * s / steps], order=1)
+                grade = np.maximum(grade, np.abs(cur - prev))
+                prev = cur
+            grade = grade / (length / steps)
+        else:
+            grade = np.abs(H[r0 + dr:r1 + dr, c0 + dc:c1 + dc] - H[r0:r1, c0:c1]) / length
+        cost = length * (1.0 + params.grade_weight * (grade / max_grade) ** 2)
+        cost = np.where(grade > max_grade, cost * STEEP_PENALTY, cost)
+        if grid.mask is not None:
+            m = 0.5 * (grid.mask[r0:r1, c0:c1] + grid.mask[r0 + dr:r1 + dr, c0 + dc:c1 + dc])
+            cost = cost * (1.0 + (OUTSIDE_MASK_PENALTY - 1.0) * (1.0 - m))
+        if grid.water is not None:
+            w = np.maximum(grid.water[r0:r1, c0:c1], grid.water[r0 + dr:r1 + dr, c0 + dc:c1 + dc])
+            cost = cost * (1.0 + grid.water_cost * w)
+        srcs.append(src.ravel())
+        dsts.append(dst.ravel())
+        costs.append(cost.ravel())
+    return csr_matrix((np.concatenate(costs), (np.concatenate(srcs), np.concatenate(dsts))),
+                      shape=(R * R, R * R))
+
+
+# ---------------------------------------------------------------------------
+# Destinations
+# ---------------------------------------------------------------------------
+
+def _suitability(grid, cls):
+    H = grid.heights
+    gy, gx = np.gradient(H, grid.cell)
+    slope = sp_ndimage.gaussian_filter(np.hypot(gx, gy), 1.5)
+    hn = (H - H.min()) / max(float(np.ptp(H)), 1e-6)
+    if cls == "A":
+        score = np.exp(-slope / 0.05) * (1.2 - hn)
+    elif cls == "B":
+        score = np.exp(-slope / 0.10) * (1.1 - 0.5 * hn)
+    else:  # C: remote/high spots are fine, cliffs are not
+        score = np.exp(-slope / 0.40) * (0.3 + hn)
+    if grid.mask is not None:
+        score = score * (grid.mask > 0.5)
+    if grid.water is not None:
+        score = score * (grid.water < 0.05)  # no destinations in lakes or rivers
+    return np.clip(score, 0.0, None)
+
+
+def _poisson_pick(rng, cells_score, count, min_dist_cells, existing, max_candidates=4000):
+    """Greedy weighted Poisson-disk selection. Returns list of (row, col)."""
+    flat = cells_score.ravel()
+    nz = np.flatnonzero(flat > 0)
+    if count <= 0 or nz.size == 0:
+        return []
+    p = flat[nz] / flat[nz].sum()
+    cand = rng.choice(nz, size=min(max_candidates, nz.size), replace=False, p=p)
+    R = cells_score.shape[1]
+    cand_rc = np.column_stack([cand // R, cand % R]).astype(np.float64)
+    chosen = []
+    taken = [np.asarray(e, dtype=np.float64) for e in existing]
+    dist = min_dist_cells
+    for _attempt in range(4):
+        for rc in cand_rc:
+            if len(chosen) >= count:
+                break
+            if taken and np.min(np.hypot(*(np.array(taken) - rc).T)) < dist:
+                continue
+            chosen.append((int(rc[0]), int(rc[1])))
+            taken.append(rc)
+        if len(chosen) >= count:
+            break
+        dist *= 0.7  # relax spacing if the terrain/mask can't fit them all
+    return chosen
+
+
+def sample_destinations(grid, classes, seed, existing_world=()):
+    """Procedural destinations per class (+ map-edge entries for A)."""
+    rng = np.random.RandomState(seed)
+    R = grid.res
+    margin = max(2, int(0.04 * R))
+    total = sum(p.count for p in classes.values() if p.enabled)
+    base = R / np.sqrt(total + 1.0)
+    spacing = {"A": 1.6, "B": 1.0, "C": 0.7}
+    taken = [tuple(grid.world_to_cell(np.asarray(p))) for p in existing_world]
+    out = []
+    for cls in ("A", "B", "C"):
+        params = classes.get(cls)
+        if params is None or not params.enabled:
+            continue
+        score = _suitability(grid, cls)
+        inner = np.zeros_like(score)
+        inner[margin:-margin, margin:-margin] = score[margin:-margin, margin:-margin]
+        picks = _poisson_pick(rng, inner, params.count, base * spacing[cls], taken)
+        if cls == "A" and params.through_roads > 0:
+            edge = np.zeros_like(score)
+            edge[0, :], edge[-1, :], edge[:, 0], edge[:, -1] = (
+                score[0, :], score[-1, :], score[:, 0], score[:, -1])
+            edge += 1e-6 * (edge == 0)  # allow any edge cell if all scores are zero
+            edge[1:-1, 1:-1] = 0
+            if grid.mask is not None:
+                edge = edge * (grid.mask > 0.5)
+            picks += _poisson_pick(rng, edge, params.through_roads, R * 0.3, taken + picks)
+        taken += picks
+        out += [Destination(cls, tuple(grid.cell_to_world(np.array(rc)))) for rc in picks]
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Routing
+# ---------------------------------------------------------------------------
+
+def _chaikin(points, iterations=3):
+    """Chaikin corner cutting (endpoints kept). Rounds the corners of the routed path
+    while staying within ~1/4 move length of it, so roads don't drift sideways onto
+    steeper ground the way Gaussian smoothing does on side slopes."""
+    pts = np.asarray(points, dtype=np.float64)
+    for _ in range(iterations):
+        if len(pts) < 3:
+            break
+        a, b = pts[:-1], pts[1:]
+        q = 0.75 * a + 0.25 * b
+        r = 0.25 * a + 0.75 * b
+        mid = np.empty((2 * len(a), 2))
+        mid[0::2], mid[1::2] = q, r
+        pts = np.vstack([pts[:1], mid[1:-1], pts[-1:]])
+    return pts
+
+
+class _Network:
+    """Routing-grid view of the roads built so far."""
+
+    def __init__(self, grid):
+        self.grid = grid
+        self.owner = np.full((grid.res, grid.res), -1, dtype=np.int64)  # road index, -2 = seed
+        self.roads = []
+
+    def cells(self):
+        return np.flatnonzero(self.owner.ravel() != -1)
+
+    def add_road(self, road):
+        index = len(self.roads)
+        self.roads.append(road)
+        dense = resample_polyline(road.points, self.grid.cell * 0.5)
+        rc = self.grid.world_to_cell(dense)
+        self.owner[rc[:, 0], rc[:, 1]] = index
+        return index
+
+    def add_seed(self, xz):
+        r, c = self.grid.world_to_cell(np.asarray(xz))
+        if self.owner[r, c] == -1:
+            self.owner[r, c] = -2
+
+    def distance_to(self, xz):
+        rc = self.grid.world_to_cell(np.asarray(xz))
+        net = self.owner != -1
+        if not net.any():
+            return np.inf
+        d = sp_ndimage.distance_transform_edt(~net)
+        return float(d[rc[0], rc[1]])
+
+
+def _path_cost(graph, cells, R):
+    flat = cells[:, 0] * R + cells[:, 1]
+    return float(np.asarray(graph[flat[:-1], flat[1:]]).sum())
+
+
+def _group_switchbacks(rc, graph, R, leg_moves):
+    """
+    Turn sawtooth paths into switchbacks with real legs.
+
+    Climbing a slope at max grade needs two shallow moves mirrored about the fall line,
+    e.g. (1, 5) and (1, -5). Their order doesn't change the path cost, so Dijkstra
+    alternates them every step (a ~20 m sawtooth that smoothing flattens straight up the
+    hill). Within windows of 2*leg_moves moves made of exactly two such moves (> 60 deg
+    apart), regroup them into two contiguous legs. Endpoints are unchanged (same moves),
+    and a window is only regrouped if its cost stays within 10% of the original.
+    """
+    if leg_moves < 2 or len(rc) < 4:
+        return rc
+    moves = np.diff(rc, axis=0)
+    out = moves.copy()
+    window = 2 * leg_moves
+    for i in range(0, len(moves), window):
+        win = moves[i:i + window]
+        uniq, first = np.unique(win, axis=0, return_index=True)
+        if len(uniq) != 2:
+            continue
+        a, b = uniq[np.argsort(first)]
+        cos = float(a @ b) / (np.linalg.norm(a) * np.linalg.norm(b))
+        if cos > 0.5:  # near-parallel mix (not a zigzag): keep the straighter interleaving
+            continue
+        counts = {0: int(np.all(win == a, axis=1).sum())}
+        counts[1] = len(win) - counts[0]
+        start = rc[0] + out[:i].sum(axis=0)
+        old_cells = np.vstack([start, start + np.cumsum(win, axis=0)])
+        budget = 1.1 * _path_cost(graph, old_cells, R) + 1e-9
+        best = None
+        # Try both leg orders (one may run off the map, e.g. against an edge)
+        for first, second, n_first in ((a, b, counts[0]), (b, a, counts[1])):
+            new = np.vstack([np.repeat(first[None], n_first, axis=0),
+                             np.repeat(second[None], len(win) - n_first, axis=0)])
+            new_cells = np.vstack([start, start + np.cumsum(new, axis=0)])
+            if new_cells.min() < 0 or new_cells.max() >= R:
+                continue
+            cost = _path_cost(graph, new_cells, R)
+            if cost <= budget and (best is None or cost < best[0]):
+                best = (cost, new)
+        if best is not None:
+            out[i:i + len(win)] = best[1]
+    return np.vstack([rc[:1], rc[0] + np.cumsum(out, axis=0)])
+
+
+def _route(graph, net, dest, cls, params, cancel):
+    """Route destination `dest` to the network; returns a Road or None."""
+    grid = net.grid
+    R = grid.res
+    target_rc = grid.world_to_cell(np.asarray(dest.pos))
+    target = int(target_rc[0] * R + target_rc[1])
+    sources = net.cells()
+    if sources.size == 0 or net.owner.ravel()[target] != -1:
+        return None
+    cancel()
+    dist, pred, _src = dijkstra(graph, directed=True, indices=sources, min_only=True,
+                                return_predecessors=True)
+    if not np.isfinite(dist[target]):
+        return None
+    path = [target]
+    while pred[path[-1]] >= 0:
+        path.append(int(pred[path[-1]]))
+    contact = path[-1]
+    rc = np.column_stack([np.array(path) // R, np.array(path) % R])
+    # Switchback legs: ~30 m for trails up to ~130 m for main roads
+    move_len = float(np.mean(np.linalg.norm(np.diff(rc, axis=0), axis=1))) * grid.cell if len(rc) > 1 else grid.cell
+    # Long legs: a hairpin between legs that diverge at ~20 deg needs ~5 x its radius of straight on each side
+    rc = _group_switchbacks(rc, graph, R, int(round((60.0 + 200.0 * params.straightness) / max(move_len, 1e-6))))
+    pts = grid.cell_to_world(rc)                       # dest ... contact
+    pts[0] = np.asarray(dest.pos, dtype=np.float64)    # exact destination position
+
+    owner = int(net.owner.ravel()[contact])
+    join = None
+    if owner >= 0:
+        jp, _ = nearest_on_polyline(net.roads[owner].points, pts[-1])
+        pts[-1] = jp
+        join = owner
+    if len(pts) < 2:
+        return None
+    # Straights joined by arcs: corner radius grows with straightness; hairpins get at least r_min
+    r_min = hairpin_radius(params)
+    half = grid.size / 2.0
+    pts, fixed = _round_corners(_merge_collinear(pts), r_min * (1.5 + 6.0 * params.straightness), r_min,
+                                tol=grid.cell * (0.3 + 0.4 * params.straightness), half_size=half,
+                                clearance=params.width + 2.0 * params.shoulder + 4.0)
+    # Keep the limiter's fine spacing (r_min / 4): resampling coarser turns the arcs into polygons
+    ds = max(r_min / 4.0, 1.0)
+    pts = _densify(np.clip(pts, -half, half), fixed, ds)[0]
+    # Safety net: no self-crossing loops, nothing tighter than half the minimum radius
+    pts = _remove_cusps(_remove_loops(pts, 30.0 * r_min), 0.5 * r_min)
+    pts = resample_polyline(pts, ds)
+    return Road(cls, pts, source="auto", join_road=join)
+
+
+def generate_layout(heightmap, size, classes, seed=0, routing_res=256, manual_roads=(),
+                    manual_destinations=(), procedural=True, mask=None, cancel=None, water=None,
+                    water_cost=0.0):
+    """
+    Build the 2D road layout.
+
+    classes: {"A"/"B"/"C": RoadClassParams}
+    manual_roads: [{"cls": "A", "points": [[x, z], ...]}] (control points)
+    manual_destinations: [{"cls": "B", "pos": [x, z]}]
+    cancel: callable raising to abort (checked between routes)
+    water: optional square grid of water fraction (0..1); crossing it costs `water_cost` x more
+    Returns RoadNetwork (roads without heights).
+    """
+    cancel = cancel or _noop
+    grid = RoutingGrid(heightmap, size, routing_res, mask, water, water_cost)
+    net = _Network(grid)
+
+    enabled = {c: p for c, p in classes.items() if p.enabled}
+    for mr in manual_roads:
+        if mr["cls"] in enabled and len(mr["points"]) >= 2:
+            pts = spline_through(mr["points"], MANUAL_ROAD_SPACING)
+            if len(pts) >= 2:
+                net.add_road(Road(mr["cls"], pts, source="manual"))
+
+    dests = [Destination(d["cls"], tuple(d["pos"]), manual=True)
+             for d in manual_destinations if d["cls"] in enabled]
+    if procedural:
+        dests += sample_destinations(grid, enabled, seed, [d.pos for d in dests])
+
+    for cls in ("A", "B", "C"):
+        if cls not in enabled:
+            continue
+        params = enabled[cls]
+        pending = [d for d in dests if d.cls == cls]
+        if not pending:
+            continue
+        graph = build_graph(grid, params)
+        if not net.cells().size:
+            net.add_seed(pending.pop(0).pos)
+        while pending:
+            cancel()
+            # Prim order: connect the destination closest to the current network first
+            pending.sort(key=lambda d: net.distance_to(d.pos))
+            dest = pending.pop(0)
+            road = _route(graph, net, dest, cls, params, cancel)
+            if road is not None:
+                net.add_road(road)
+
+    return RoadNetwork(roads=net.roads, destinations=dests)
+
+
+# ---------------------------------------------------------------------------
+# Vertical profiles
+# ---------------------------------------------------------------------------
+
+def hairpin_radius(params):
+    """Centreline radius of switchback turns: wide enough for trucks on main roads, ~7 m on trails."""
+    return max(7.0, 1.5 * float(params.width))
+
+
+def _unit(v):
+    n = float(np.hypot(v[0], v[1]))
+    return v / n if n > 1e-12 else v * 0.0
+
+
+def _rotate(v, ang):
+    c, s = np.cos(ang), np.sin(ang)
+    return np.array([c * v[0] - s * v[1], s * v[0] + c * v[1]])
+
+
+def _tangent_point(q, c, r, ccw, leaving):
+    """Tangent point on circle (c, r) for a straight line through external point q. The road runs
+    q -> T then around the circle (or around, then T -> q when leaving), counter-clockwise if ccw."""
+    dv = c - q
+    dist = float(np.hypot(dv[0], dv[1]))
+    if dist <= r * 1.0001:
+        return None
+    alpha = np.arcsin(r / dist)
+    # Moving counter-clockwise around c keeps the centre on the left of the direction of travel
+    sign = -1.0 if ccw else 1.0
+    if leaving:
+        sign = -sign
+    d = _rotate(dv / dist, sign * alpha)
+    return q + d * np.sqrt(dist * dist - r * r)
+
+
+def _arc(c, r, t1, t2, ccw, step):
+    a1 = np.arctan2(t1[1] - c[1], t1[0] - c[0])
+    a2 = np.arctan2(t2[1] - c[1], t2[0] - c[0])
+    sweep = (a2 - a1) % (2 * np.pi) if ccw else -((a1 - a2) % (2 * np.pi))
+    n = max(2, int(np.ceil(abs(sweep) * r / step)) + 1)
+    ang = a1 + np.linspace(0.0, sweep, n)
+    return np.column_stack([c[0] + r * np.cos(ang), c[1] + r * np.sin(ang)])
+
+
+def _fillet_arc(p, u, v, r, step):
+    """Arc of radius r rounding the corner at p between incoming direction u and outgoing v."""
+    phi = np.pi - np.arccos(float(np.clip(u @ v, -1.0, 1.0)))     # interior angle
+    t = r / np.tan(phi / 2.0)
+    c = p + _unit(v - u) * (r / np.sin(phi / 2.0))
+    ccw = (u[0] * v[1] - u[1] * v[0]) > 0
+    return _arc(c, r, p - u * t, p + v * t, ccw, step)
+
+
+def _bulb(a1, p, b1, radius, step):
+    """'Light bulb' hairpin: a loop of `radius` centred beyond the apex p, reached by straight
+    tangents from a1 (on the incoming leg) and left towards b1 (on the outgoing leg). This is how
+    real switchbacks fit a tight turn between close legs. Returns the arc points or None."""
+    u = _unit(p - a1)
+    v = _unit(b1 - p)
+    cross = u[0] * v[1] - u[1] * v[0]
+    ccw = cross > 0 if abs(cross) > 1e-9 else True
+    w = _unit(u - v)
+    if not w.any():
+        return None
+    # Never shrink the loop (the curvature limiter would collapse an undersized one); with short
+    # legs, move it further out instead so a1 and b1 stay outside the circle.
+    r = radius
+    legs = min(np.hypot(*(p - a1)), np.hypot(*(b1 - p)))
+    c = p + w * max(0.5 * r, 1.25 * r - legs)
+    t1 = _tangent_point(a1, c, r, ccw, leaving=False)
+    t2 = _tangent_point(b1, c, r, ccw, leaving=True)
+    if t1 is None or t2 is None:
+        return None
+    return _arc(c, r, t1, t2, ccw, step)
+
+
+def _simplify(pts, tol):
+    """Douglas-Peucker (iterative); keeps both ends."""
+    pts = np.asarray(pts, dtype=np.float64)
+    if len(pts) < 3:
+        return pts
+    keep = np.zeros(len(pts), bool)
+    keep[0] = keep[-1] = True
+    stack = [(0, len(pts) - 1)]
+    while stack:
+        i, j = stack.pop()
+        if j <= i + 1:
+            continue
+        a, b = pts[i], pts[j]
+        ab = b - a
+        L = np.hypot(*ab)
+        rel = pts[i + 1:j] - a
+        if L < 1e-12:
+            d = np.hypot(rel[:, 0], rel[:, 1])
+        else:
+            d = np.abs(ab[0] * rel[:, 1] - ab[1] * rel[:, 0]) / L
+        k = int(np.argmax(d))
+        if d[k] > tol:
+            m = i + 1 + k
+            keep[m] = True
+            stack += [(i, m), (m, j)]
+    return pts[keep]
+
+
+def _drop_tight_corners(p, r_min, hairpin_deg):
+    """Remove vertices of ordinary corners (not hairpins) whose straights are too short for a
+    0.8 * r_min arc, tightest first: the serpentine wiggles grid routing leaves on steep ground.
+    The road then cuts those little corners instead of wiggling through them."""
+    p = [np.asarray(q, dtype=np.float64) for q in p]
+    while len(p) > 3:
+        worst, worst_r = None, 0.8 * r_min
+        for i in range(1, len(p) - 1):
+            a, b = p[i] - p[i - 1], p[i + 1] - p[i]
+            la, lb = np.hypot(*a), np.hypot(*b)
+            if la < 1e-9 or lb < 1e-9:
+                worst, worst_r = i, -1.0
+                break
+            turn = np.arccos(float(np.clip((a @ b) / (la * lb), -1.0, 1.0)))
+            if np.degrees(turn) > hairpin_deg or turn < 1e-3:
+                continue
+            room = min(la * (0.9 if i == 1 else 0.5), lb * (0.9 if i == len(p) - 2 else 0.5))
+            r_fit = room * np.tan((np.pi - turn) / 2.0)
+            if r_fit < worst_r:
+                worst, worst_r = i, r_fit
+        if worst is None:
+            break
+        del p[worst]
+    return np.array(p)
+
+
+def _seg_dist(pts, a, b):
+    """Distance from each point to segment a-b."""
+    ab = b - a
+    t = np.clip(((pts - a) @ ab) / max(float(ab @ ab), 1e-12), 0.0, 1.0)
+    d = pts - (a + t[:, None] * ab)
+    return np.hypot(d[:, 0], d[:, 1])
+
+
+def _round_corners(pts, r_pref, r_min, tol, hairpin_deg=120.0, step=2.0, half_size=None, bulbs=True,
+                   clearance=0.0):
+    """
+    Road geometry from a routed grid path: simplify it (Douglas-Peucker, `tol`) into straights,
+    then join them with circular arcs, as road design does. Each corner gets `r_pref` (shrunk only
+    where the straights are too short for it); hairpins (turns sharper than hairpin_deg) that can't
+    get at least `r_min` that way become light-bulb loops of `r_min` (see _bulb). The result has
+    no cusps, so vehicles can drive it and offset lines (markings) stay clean.
+    """
+    p = _simplify(pts, tol)
+    if len(p) < 3:
+        return p, np.ones(len(p), bool)
+    p = _drop_tight_corners(p, r_min, hairpin_deg)
+    n = len(p)
+    seg = np.hypot(*np.diff(p, axis=0).T)
+
+    def room(k):        # length of segment k (p[k] -> p[k+1]) a corner at either end may use
+        if k == 0 or k == n - 2:
+            return 0.9 * seg[k]
+        return 0.5 * seg[k]
+
+    # Pass 1: hairpins, found and built over a stretch of road rather than one vertex (routed paths
+    # often turn through a short stub of two corners). Each gets a fixed arc: a fillet of r_min where
+    # the legs allow it, else a light bulb clear of the rest of the road, else the largest fillet
+    # that fits.
+    s_cum = np.concatenate([[0.0], np.cumsum(seg)])
+    total = s_cum[-1]
+    probe = 2.0 * r_min
+    cands = []
+    for i in range(1, n - 1):
+        if s_cum[i] < 1e-6 or total - s_cum[i] < 1e-6:
+            continue
+        u = _unit(p[i] - _point_at(p, s_cum, max(s_cum[i] - probe, 0.0)))
+        v = _unit(_point_at(p, s_cum, min(s_cum[i] + probe, total)) - p[i])
+        turn = np.degrees(np.arccos(float(np.clip(u @ v, -1.0, 1.0))))
+        if turn > hairpin_deg:
+            cands.append((i, turn))
+    apexes = []                                     # strongest turn among candidates within `probe`
+    for i, turn in cands:
+        if apexes and s_cum[i] - s_cum[apexes[-1][0]] < probe:
+            if turn > apexes[-1][1]:
+                apexes[-1] = (i, turn)
+            continue
+        apexes.append((i, turn))
+    turns = []                                      # (s0, s1, a1, arc, b1)
+    placed = []
+    for k, (i, _turn) in enumerate(apexes):
+        s = s_cum[i]
+        lo = 0.9 * s if k == 0 else 0.5 * (s - s_cum[apexes[k - 1][0]])
+        hi = 0.9 * (total - s) if k == len(apexes) - 1 else 0.5 * (s_cum[apexes[k + 1][0]] - s)
+        L = min(6.0 * r_min, lo, hi)
+        if L < 0.5:
+            continue
+        a1, b1 = _point_at(p, s_cum, s - L), _point_at(p, s_cum, s + L)
+        u, v = _unit(p[i] - a1), _unit(b1 - p[i])
+        if not u.any() or not v.any():
+            continue
+        phi = np.pi - np.arccos(float(np.clip(u @ v, -1.0, 1.0)))
+        legs = min(np.hypot(*(p[i] - a1)), np.hypot(*(b1 - p[i])))
+        arc = None
+        t_fillet = r_min / np.tan(phi / 2.0) if phi > 1e-3 else np.inf
+        # A fillet on legs that meet at a narrow V cuts its tip off (t ~ 5 r at 20 deg), losing the
+        # length the climb needs; a bulb keeps it. Short fillets are fine.
+        if t_fillet <= min(2.5 * r_min, 0.95 * legs):
+            arc = _fillet_arc(p[i], u, v, r_min, step)
+        if arc is None and bulbs:
+            arc = _bulb(a1, p[i], b1, r_min, step)
+            if arc is not None and half_size is not None and np.abs(arc).max() > half_size:
+                arc = None
+            if arc is not None and clearance > 0:
+                outside = [kk for kk in range(n - 1) if s_cum[kk + 1] < s - L or s_cum[kk] > s + L]
+                d = [_seg_dist(arc, p[kk], p[kk + 1]).min() for kk in outside]
+                d += [np.hypot(*(arc[:, None, :] - q[None, :, :]).transpose(2, 0, 1)).min() for q in placed]
+                if d and min(d) < clearance:
+                    arc = None
+        if arc is None and phi > 1e-3:
+            arc = _fillet_arc(p[i], u, v, max(min(r_min, 0.95 * legs * np.tan(phi / 2.0)), 0.05), step)
+        if arc is None:
+            continue
+        placed.append(arc)
+        turns.append((s - L, s + L, a1, arc, b1))
+    verts = [(p[0], False)]
+    for i in range(1, n - 1):
+        if any(t[0] - 1e-9 <= s_cum[i] <= t[1] + 1e-9 for t in turns):
+            continue
+        # turns starting before this vertex go in first
+        while turns and turns[0][0] < s_cum[i]:
+            s0, s1, a1, arc, b1 = turns.pop(0)
+            verts += [(a1, False)] + [(q, True) for q in arc] + [(b1, False)]
+        verts.append((p[i], False))
+    for s0, s1, a1, arc, b1 in turns:
+        verts += [(a1, False)] + [(q, True) for q in arc] + [(b1, False)]
+    verts.append((p[-1], False))
+
+    # Pass 2: fillet every free interior vertex. Merge coincident points first (two bulbs on one
+    # short leg share their join point), so each corner sees its real neighbours.
+    merged = [verts[0]]
+    for pt, fx in verts[1:]:
+        if np.hypot(*(pt - merged[-1][0])) < 1e-6:
+            merged[-1] = (merged[-1][0], merged[-1][1] and fx)
+            continue
+        merged.append((pt, fx))
+    verts = merged
+    q = np.array([v[0] for v in verts])
+    fixed = [v[1] for v in verts]
+    m = len(q)
+    out, out_fixed = [q[0][None]], [[True]]
+
+    def emit(points, is_fixed):
+        out.append(points)
+        out_fixed.append([is_fixed] * len(points))
+
+    for j in range(1, m - 1):
+        if fixed[j]:
+            emit(q[j][None], True)
+            continue
+        lp = np.hypot(*(q[j] - q[j - 1]))
+        ln = np.hypot(*(q[j + 1] - q[j]))
+        if lp < 1e-9 or ln < 1e-9:
+            continue
+        u = (q[j] - q[j - 1]) / lp
+        v = (q[j + 1] - q[j]) / ln
+        turn = np.arccos(float(np.clip(u @ v, -1.0, 1.0)))
+        if turn < np.radians(0.5):
+            emit(q[j][None], False)
+            continue
+        share_p = 1.0 if fixed[j - 1] else (0.9 if j - 1 == 0 else 0.5)
+        share_n = 1.0 if fixed[j + 1] else (0.9 if j + 1 == m - 1 else 0.5)
+        phi = np.pi - turn
+        # Gentle bends get the preferred radius; sharp ones r_min (a big radius there would cut the
+        # corner deeply and lose the length a switchback needs for its grade)
+        blend = float(np.clip((np.radians(hairpin_deg) - turn) / np.radians(90.0), 0.0, 1.0))
+        r_target = r_min + (max(r_pref, r_min) - r_min) * blend
+        t = min(r_target / max(np.tan(phi / 2.0), 1e-9), share_p * lp, share_n * ln)  # phi 0: full reversal
+        r = t * np.tan(phi / 2.0)
+        if r < 0.05:
+            emit(q[j][None], False)
+            continue
+        # Arcs that already have r_min or more are final (the curvature limiter leaves them alone)
+        emit(_fillet_arc(q[j], u, v, r, step), r >= r_min * 0.999)
+    out.append(q[-1][None])
+    out_fixed.append([True])
+    pts_out, fx_out = np.vstack(out), np.concatenate(out_fixed).astype(bool)
+    keep = np.concatenate([[True], np.hypot(*np.diff(pts_out, axis=0).T) > 1e-6])
+    keep[-1] = True
+    return pts_out[keep], fx_out[keep]
+
+
+def _densify(pts, fixed, ds):
+    """Subdivide segments longer than ds (new points are free); keeps every input point."""
+    out, out_fixed = [pts[:1]], [fixed[:1]]
+    for i in range(1, len(pts)):
+        L = float(np.hypot(*(pts[i] - pts[i - 1])))
+        k = int(np.ceil(L / ds))
+        if k > 1:
+            f = np.arange(1, k)[:, None] / k
+            out.append(pts[i - 1] + (pts[i] - pts[i - 1]) * f)
+            out_fixed.append(np.zeros(k - 1, bool))
+        out.append(pts[i:i + 1])
+        out_fixed.append(fixed[i:i + 1])
+    return np.vstack(out), np.concatenate(out_fixed)
+
+
+def _limit_curvature(pts, r_min, fixed=None, iters=3000):
+    """Relax the points where the path turns tighter than r_min (Laplacian steps on the offending
+    points and their neighbours; endpoints and `fixed` points never move, so finished arcs such as
+    switchback loops can't shrink). Removes the short serpentine wiggles that grid routing leaves on
+    steep ground, at the cost of a little length there."""
+    ds = max(r_min / 4.0, 1.0)
+    pts = np.asarray(pts, dtype=np.float64)
+    if fixed is None:
+        p = resample_polyline(pts, ds)
+        movable = np.ones(len(p), bool)
+    else:
+        p, fx = _densify(pts, np.asarray(fixed, bool), ds)
+        movable = ~fx
+    if len(p) < 3:
+        return p
+    movable = movable[1:-1]
+    kmax = 1.05 / r_min
+    # Each point may move at most this far: enough to iron out a wiggle, never enough to pull a
+    # whole stretch onto the chord between two fixed arcs (which would leave reversals there)
+    p0 = p.copy()
+    max_move = 0.75 * r_min
+    for it in range(iters):
+        d = np.diff(p, axis=0)
+        L = np.maximum(np.hypot(d[:, 0], d[:, 1]), 1e-9)
+        ang = np.abs(np.arctan2(d[1:, 0] * d[:-1, 1] - d[1:, 1] * d[:-1, 0], np.einsum("ij,ij->i", d[1:], d[:-1])))
+        bad = ang / (0.5 * (L[1:] + L[:-1])) > kmax
+        if not bad.any():
+            break
+        sel = bad.copy()
+        sel[1:] |= bad[:-1]
+        sel[:-1] |= bad[1:]
+        sel &= movable
+        if not sel.any():
+            break
+        mid = 0.5 * (p[:-2] + p[2:])
+        inner = p[1:-1]
+        inner[sel] += 0.5 * (mid[sel] - inner[sel])
+        off = p - p0
+        dist = np.hypot(off[:, 0], off[:, 1])
+        far = dist > max_move
+        if far.any():
+            p[far] = p0[far] + off[far] * (max_move / dist[far])[:, None]
+    return p
+
+
+def _segments_cross(p1, p2, q1, q2):
+    """Intersection point of segments p1-p2 and q1-q2, or None."""
+    d1, d2 = p2 - p1, q2 - q1
+    den = d1[0] * d2[1] - d1[1] * d2[0]
+    if abs(den) < 1e-12:
+        return None
+    w = q1 - p1
+    t = (w[0] * d2[1] - w[1] * d2[0]) / den
+    u = (w[0] * d1[1] - w[1] * d1[0]) / den
+    if 0.0 <= t <= 1.0 and 0.0 <= u <= 1.0:
+        return p1 + d1 * t
+    return None
+
+
+def _remove_loops(p, max_loop):
+    """Cut out self-intersection loops shorter than max_loop (m): keep the crossing point."""
+    from scipy.spatial import cKDTree
+    for _ in range(50):
+        if len(p) < 4:
+            return p
+        seg = np.hypot(*np.diff(p, axis=0).T)
+        s_cum = np.concatenate([[0.0], np.cumsum(seg)])
+        mid = 0.5 * (p[:-1] + p[1:])
+        pairs = cKDTree(mid).query_pairs(float(seg.max()) * 1.01 + 1e-6, output_type="ndarray")
+        best = None
+        for i, j in pairs:
+            i, j = (int(i), int(j)) if i < j else (int(j), int(i))
+            if j - i < 2 or s_cum[j] - s_cum[i + 1] > max_loop:
+                continue
+            x = _segments_cross(p[i], p[i + 1], p[j], p[j + 1])
+            if x is not None and (best is None or i < best[0]):
+                best = (i, j, x)
+        if best is None:
+            return p
+        i, j, x = best
+        p = np.vstack([p[:i + 1], x[None], p[j + 1:]])
+    return p
+
+
+def _remove_cusps(p, r_limit):
+    """Remove the sharpest vertex while any turns tighter than r_limit (the corner gets cut a little
+    more each time). A last line of defence: real turns are built as arcs before this runs."""
+    p = [q for q in np.asarray(p, dtype=np.float64)]
+    k_max = 1.0 / r_limit
+    while len(p) > 2:
+        a = np.asarray(p)
+        d = np.diff(a, axis=0)
+        L = np.maximum(np.hypot(d[:, 0], d[:, 1]), 1e-9)
+        ang = np.abs(np.arctan2(d[1:, 0] * d[:-1, 1] - d[1:, 1] * d[:-1, 0], np.einsum("ij,ij->i", d[1:], d[:-1])))
+        k = ang / (0.5 * (L[1:] + L[:-1]))
+        i = int(np.argmax(k))
+        if k[i] <= k_max:
+            break
+        del p[i + 1]
+    return np.asarray(p)
+
+
+def _point_at(pts, s_cum, s):
+    i = int(np.clip(np.searchsorted(s_cum, s) - 1, 0, len(pts) - 2))
+    seg = s_cum[i + 1] - s_cum[i]
+    f = 0.0 if seg <= 1e-12 else (s - s_cum[i]) / seg
+    return pts[i] + (pts[i + 1] - pts[i]) * f
+
+
+def _merge_collinear(pts):
+    """Drop interior path nodes where the move direction doesn't change, so straight runs
+    become single segments (Chaikin then only rounds the real corners)."""
+    if len(pts) < 3:
+        return pts
+    d = np.diff(pts, axis=0)
+    d = d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-12)
+    turn = np.abs(d[1:, 0] * d[:-1, 1] - d[1:, 1] * d[:-1, 0]) > 1e-6
+    keep = np.concatenate([[True], turn, [True]])
+    return pts[keep]
+
+
+def _clamp_grade(h, max_dh, pin_end=None):
+    """Limit |h[i+1]-h[i]| <= max_dh[i] (per segment); forward then backward pass.
+    The backward pass starts at the (optionally pinned) end, so the result satisfies
+    every limit and keeps the pin."""
+    h = h.tolist()
+    max_dh = np.broadcast_to(np.asarray(max_dh, dtype=np.float64), (len(h) - 1,)).tolist()
+    n = len(h)
+    for i in range(1, n):
+        lo, hi = h[i - 1] - max_dh[i - 1], h[i - 1] + max_dh[i - 1]
+        if h[i] < lo:
+            h[i] = lo
+        elif h[i] > hi:
+            h[i] = hi
+    if pin_end is not None:
+        h[-1] = pin_end
+    for i in range(n - 2, -1, -1):
+        lo, hi = h[i + 1] - max_dh[i], h[i + 1] + max_dh[i]
+        if h[i] < lo:
+            h[i] = lo
+        elif h[i] > hi:
+            h[i] = hi
+    return np.asarray(h)
+
+
+def _vertical_curves(h, sigma, max_dh, pin=None, spans=(), env=None):
+    """Round the profile's crests and dips (the grade clamp leaves kinks there, which throw cars
+    at speed): a Gaussian pass of `sigma` samples, which never steepens the profile past its
+    max grade. The junction end stays pinned, bridge decks stay straight and above water."""
+    if sigma < 0.5 or len(h) < 3:
+        return h
+    hs = sp_ndimage.gaussian_filter1d(np.asarray(h, dtype=np.float64), sigma, mode="nearest")
+    if pin is not None:
+        w = np.clip(1.0 - (len(hs) - 1 - np.arange(len(hs))) / max(3.0 * sigma, 1.0), 0.0, 1.0)
+        hs = hs + (pin - hs[-1]) * w
+    for a, b in spans:
+        hs[a:b + 1] = np.linspace(hs[a], hs[b], b - a + 1)
+    if env is not None:
+        hs = np.maximum(hs, env)
+    # Deck ends, the junction blend and uneven sample spacing: back within max grade
+    hs = _clamp_grade(hs, max_dh, pin)
+    if env is not None:
+        hs = np.maximum(hs, env)
+    return hs
+
+
+def sample_spacing(size, n):
+    """Centreline sample spacing used for profiles and carving."""
+    px = size / (n - 1)
+    return float(np.clip(px * 0.5, 0.1, 2.0))
+
+
+def _runs(flags):
+    """[(first, last)] inclusive index ranges where flags is True."""
+    f = np.concatenate([[False], np.asarray(flags, bool), [False]])
+    d = np.diff(f.astype(np.int8))
+    return list(zip(np.flatnonzero(d == 1), np.flatnonzero(d == -1) - 1))
+
+
+def _lipschitz_envelope(m, max_dh):
+    """Smallest profile >= m whose per-segment change stays within max_dh (two passes)."""
+    out = np.array(m, dtype=np.float64)
+    for i in range(1, len(out)):
+        out[i] = max(out[i], out[i - 1] - max_dh[i - 1])
+    for i in range(len(out) - 2, -1, -1):
+        out[i] = max(out[i], out[i + 1] - max_dh[i])
+    return out
+
+
+def find_bridge_spans(pts, terrain, h_free, water, ds, bridge, join_end):
+    """
+    Bridge spans (inclusive sample ranges) where the grade-limited road would ride far above
+    the ground or crosses water. Gaps under ~20 m between candidate runs are merged, each
+    span is extended by the abutment length, and spans that are too long, touch the road's
+    ends or sit within `junction_gap` of a junction end are rejected.
+    """
+    if bridge is None or not bridge.enabled or len(pts) < 4:
+        return []
+    cond = h_free - terrain > bridge.min_clearance
+    if water is not None:
+        cond |= water > terrain + 0.05
+    runs = _runs(cond)
+    if not runs:
+        return []
+    merge_gap = int(np.ceil(20.0 / ds))
+    merged = [list(runs[0])]
+    for a, b in runs[1:]:
+        if a - merged[-1][1] <= merge_gap:
+            merged[-1][1] = b
+        else:
+            merged.append([a, b])
+    ext = int(np.ceil(bridge.abutment / ds))
+    last = len(pts) - 1
+    end_gap = int(np.ceil(bridge.junction_gap / ds)) if join_end else 1
+    spans = []
+    for a, b in merged:
+        a, b = a - ext, b + ext
+        if a <= 0 or b >= last - end_gap + 1 or b >= last:
+            continue
+        if (b - a) * ds > bridge.max_span:
+            continue
+        if spans and a <= spans[-1][1] + 1:
+            spans[-1] = (spans[-1][0], b)
+        else:
+            spans.append((int(a), int(b)))
+    return spans
+
+
+def compute_profiles(network, heightmap, size, classes, max_deviation=None, cancel=None, bridge=None,
+                     water_level=None):
+    """
+    Resample each road for carving and compute its surface heights (in place).
+
+    max_deviation: if set, the profile is kept within +-max_deviation metres of the terrain
+        under the centreline (alternating with the grade clamp; the grade wins where the
+        two conflict). Stops smoothing from producing huge cuttings and embankments.
+    bridge: BridgeParams or None. Where the grade-limited (unclamped) profile rides more
+        than `min_clearance` above the ground, or the road crosses water, the road becomes
+        a bridge: the deck runs straight between the span ends, at least `water_clearance`
+        above water, and the deviation clamp is lifted there. Spans are stored in
+        `road.bridges` (sample index ranges) and left uncarved by carve_roads.
+    water_level: optional square grid of water surface heights (NaN where dry).
+    """
+    cancel = cancel or _noop
+    hm = np.asarray(heightmap, dtype=np.float64)
+    n = hm.shape[0]
+    ds = sample_spacing(size, n)
+    wl = None
+    if water_level is not None:
+        wl = np.nan_to_num(np.asarray(water_level, dtype=np.float64), nan=-1e9)
+    for road in network.roads:
+        cancel()
+        params = road_params(road, classes)
+        pts = resample_polyline(road.points, ds)
+        road.points = pts
+        road.bridges = []
+        cr = world_to_pixel(pts, size, n)
+        terrain = sp_ndimage.map_coordinates(hm, [cr[:, 1], cr[:, 0]], order=1, mode="nearest")
+        h = sp_ndimage.gaussian_filter1d(terrain, max(params.profile_smoothing / ds, 0.1),
+                                         mode="nearest")
+        pin = None
+        if road.join_road is not None:
+            parent = network.roads[road.join_road]
+            # Parent was resampled for carving: re-snap onto its final centreline
+            jp, param = nearest_on_polyline(parent.points, pts[-1])
+            pts[-1] = jp
+            road.join_param = param
+            pin = value_at_param(parent.heights, param)
+            s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
+            blend = max(2.0 * params.profile_smoothing, 10.0)
+            w = np.clip(1.0 - (s[-1] - s) / blend, 0.0, 1.0)
+            h = h + (pin - h[-1]) * w
+        max_dh = params.max_grade * np.linalg.norm(np.diff(pts, axis=0), axis=1)
+        h = _clamp_grade(h, max_dh, pin)
+
+        water = None
+        if wl is not None:
+            wcr = world_to_pixel(pts, size, wl.shape[0])
+            water = sp_ndimage.map_coordinates(wl, [wcr[:, 1], wcr[:, 0]], order=0, mode="nearest")
+        spans = find_bridge_spans(pts, terrain, h, water, ds, bridge, road.join_road is not None)
+
+        if spans:
+            # Straight deck between the span ends, clear of water
+            h = h.copy()
+            lift = np.full(len(h), -np.inf)
+            dev = np.full(len(h), np.inf if max_deviation is None else float(max_deviation))
+            for a, b in spans:
+                # Deck ends sit on the ground at the abutments (the smoothed profile dips
+                # towards the gap), straight in between
+                ha, hb = max(h[a], terrain[a]), max(h[b], terrain[b])
+                h[a:b + 1] = np.linspace(ha, hb, b - a + 1)
+                dev[a:b + 1] = np.inf
+                if water is not None:
+                    wet = water[a:b + 1] > terrain[a:b + 1]
+                    lift[a:b + 1] = np.where(wet, water[a:b + 1] + bridge.water_clearance, -np.inf)
+            env = _lipschitz_envelope(lift, max_dh) if np.isfinite(lift).any() else None
+            if env is not None:
+                h = np.maximum(h, env)
+            if max_deviation is not None:
+                for _ in range(3):
+                    h = _clamp_grade(np.clip(h, terrain - dev, terrain + dev), max_dh, pin)
+                    if env is not None:
+                        h = np.maximum(h, env)
+            road.bridges = spans
+        elif max_deviation is not None:
+            for _ in range(3):
+                h = _clamp_grade(np.clip(h, terrain - max_deviation, terrain + max_deviation),
+                                 max_dh, pin)
+        h = _vertical_curves(h, params.profile_smoothing / ds, max_dh, pin, road.bridges, env if spans else None)
+        road.heights = h
+    return network

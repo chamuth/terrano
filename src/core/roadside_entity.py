@@ -1,0 +1,144 @@
+"""RoadsideEntity: guardrails, poles, signs and lamps along the roads of earlier Road Networks."""
+import numpy as np
+
+from src.core.backend import to_cpu
+from src.core.scene import Entity, EntityType, ProcessCancelled
+from src.core.roadside import CATEGORIES, RoadsideParams, RoadsideSet, place_roadside
+
+# Defaults: game-wide shapes (common content, available in every level); the lamp is a forest item from
+# the official east_coast_usa level (a new level copies its datablock).
+GUARDRAIL_SHAPE = "/art/shapes/objects/italy_guardrails_highway_bridge_heavy.dae"
+POLE_SHAPE = "/assets/meshes/props/assembly_kit/ak_wood_pole_old_001/ak_root_wood_pole_old_001.dae"
+BEND_LEFT_SHAPE = "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_warn_bend_l.dae"
+BEND_RIGHT_SHAPE = "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_warn_bend_r.dae"
+
+# prefix, enabled, classes, numeric fields {attr: (label, default, min, max)}, object slots [(label, default)]
+SPEC = {
+    "Guardrails": ("Guardrail", True, "A,B", {
+        "offset": ("Offset", 0.3, 0.0, 20.0),
+        "segment_length": ("Segment Length", 3.25, 0.5, 50.0),
+        "min_drop": ("Min Drop", 2.0, 0.1, 100.0),
+        "curve_radius": ("Curve Radius", 80.0, 5.0, 2000.0),
+        "min_run": ("Min Run", 20.0, 0.0, 1000.0),
+    }, [("Object", GUARDRAIL_SHAPE), ("End Object", "")]),
+    "Poles": ("Pole", True, "A,B", {
+        "spacing": ("Spacing", 33.0, 0.0, 500.0),
+        "offset": ("Offset", 3.0, 0.0, 50.0),
+    }, [("Object", POLE_SHAPE)]),
+    "Curve Signs": ("Curve Sign", True, "A,B", {
+        "curve_radius": ("Warn Radius", 60.0, 5.0, 2000.0),
+        "advance": ("Advance", 40.0, 5.0, 500.0),
+        "offset": ("Offset", 1.0, 0.0, 20.0),
+    }, [("Left Object", BEND_LEFT_SHAPE), ("Right Object", BEND_RIGHT_SHAPE)]),
+    "Speed Signs": ("Speed Sign", False, "A,B", {
+        "repeat": ("Repeat", 1000.0, 100.0, 20000.0),
+        "offset": ("Offset", 1.0, 0.0, 20.0),
+    }, [("A Object", ""), ("B Object", ""), ("C Object", "")]),
+    "Junction Lamps": ("Lamp", True, "A,B", {
+        "count": ("Per Junction", 2, 0, 10),
+        "spacing": ("Spacing", 0.0, 0.0, 500.0),
+        "offset": ("Offset", 1.5, 0.0, 20.0),
+    }, [("Object", "eca_lamppost")]),
+    "Delineators": ("Delineator", False, "A,B", {
+        "spacing": ("Spacing", 50.0, 0.0, 500.0),
+        "offset": ("Offset", 0.5, 0.0, 20.0),
+    }, [("Object", "")]),
+}
+
+
+def _parse_classes(text):
+    return tuple(c for c in ("A", "B", "C") if c in str(text).upper())
+
+
+class RoadsideEntity(Entity):
+    """
+    Leaf pipeline node. Passes the heightmap through unchanged (same version) and stores
+    the placed objects as `roadside` (RoadsideSet) for the overlay and exporters. It dresses
+    the roads of Road Network nodes earlier in the stack (place it after them, and after
+    Water). Object names, scale and yaw/height offsets are export-only.
+
+    An object string containing "/" (a .dae path) is exported as a TSStatic; a plain name
+    is a forest item type (forest/<type>.forest4.json).
+    """
+
+    def __init__(self, name="Roadside"):
+        super().__init__(name, entity_type=EntityType.ROADSIDE)
+        if name in ("Roadside", "New Roadside"):
+            self.set_name_automatic("Roadside")
+
+        self.define_property("Seed", int, 1, 0, 99999, group="General")
+        for cat in CATEGORIES:
+            prefix, enabled, classes, fields, slots = SPEC[cat]
+            self.define_property(f"{cat} Enabled", bool, enabled, group=cat)
+            self.define_property(f"{prefix} Classes", str, classes, group=cat)
+            for attr, (label, default, lo, hi) in fields.items():
+                dtype = int if isinstance(default, int) else float
+                self.define_property(f"{prefix} {label}", dtype, default, lo, hi, group=cat)
+            for label, default in slots:
+                self.define_property(f"{prefix} {label}", str, default, group=cat, affects_output=False,
+                                     resource="shape|forest_item")
+            self.define_property(f"{prefix} Scale", float, 1.0, 0.05, 20.0, group=cat, affects_output=False)
+            self.define_property(f"{prefix} Yaw Offset", float, 0.0, -360.0, 360.0, group=cat,
+                                 affects_output=False)
+            self.define_property(f"{prefix} Height Offset", float, 0.0, -10.0, 10.0, group=cat,
+                                 affects_output=False)
+
+        self.roadside = RoadsideSet()
+        self.terrain_size = 1000.0
+        self._placement_key = None
+
+    # --- Parameters -------------------------------------------------------
+
+    def category_params(self):
+        out = {}
+        for cat in CATEGORIES:
+            prefix, _e, _c, fields, _s = SPEC[cat]
+            kw = {attr: self.get_property(f"{prefix} {label}") for attr, (label, *_r) in fields.items()}
+            out[cat] = RoadsideParams(name=cat, enabled=bool(self.get_property(f"{cat} Enabled")),
+                                      classes=_parse_classes(self.get_property(f"{prefix} Classes")), **kw)
+        return out
+
+    def export_settings(self, cat):
+        """(object strings per slot, scale, yaw offset in radians, height offset) for a category."""
+        prefix, _e, _c, _f, slots = SPEC[cat]
+        g = self.get_property
+        return ([str(g(f"{prefix} {label}")).strip() for label, _d in slots], float(g(f"{prefix} Scale")),
+                np.radians(float(g(f"{prefix} Yaw Offset"))), float(g(f"{prefix} Height Offset")))
+
+    # --- Pipeline ---------------------------------------------------------
+
+    def process(self, input_heightmap, mask=None, terrain_size=1000.0, input_version=None,
+                mask_version=None, cancel=None):
+        if cancel is not None and cancel():
+            raise ProcessCancelled()
+        if not self.get_property("Enabled") or input_heightmap is None:
+            return input_heightmap, input_version
+
+        epoch = self._dirty_epoch
+        roads = self.preceding(EntityType.ROAD)
+        key = (input_version, mask_version, self._revision, float(terrain_size), tuple(input_heightmap.shape),
+               tuple((r.id, r._revision) for r in roads))
+        cacheable = input_version is not None and (mask is None or mask_version is not None)
+        if not (cacheable and self._placement_key == key):
+            self._cancel = cancel
+            try:
+                self._place(input_heightmap, mask, terrain_size, roads)
+            finally:
+                self._cancel = None
+            self._placement_key = key if cacheable else None
+        self._set_clean(epoch)
+        return input_heightmap, input_version
+
+    def _place(self, heightmap, mask, terrain_size, roads):
+        from src.core.ground_cover import road_distance_field
+        from src.core.water import merge_water
+        hm = np.asarray(to_cpu(heightmap), dtype=np.float32)
+        mask_cpu = None if mask is None else np.asarray(to_cpu(mask), dtype=np.float32)
+        n = hm.shape[0]
+        _level, wet = merge_water(self.preceding(EntityType.WATER), min(n, 1024))
+        dist = road_distance_field(roads, n, terrain_size)
+        self.check_cancelled()
+        self.roadside = place_roadside(hm, terrain_size, roads, self.category_params(),
+                                       seed=int(self.get_property("Seed")), mask=mask_cpu, wet=wet,
+                                       road_distance=dist)
+        self.terrain_size = float(terrain_size)

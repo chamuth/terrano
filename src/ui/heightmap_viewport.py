@@ -53,6 +53,8 @@ class HeightmapViewport(QWidget):
         self.mask_data = mask_data
         
         if self.mask_data is not None:
+             self.lbl_mask_status.setText("GROUND COVER" if getattr(mask_data, "ndim", 2) == 3 else "MASK VIEW")
+             self.lbl_mask_status.adjustSize()
              self.lbl_mask_status.show()
              self.lbl_mask_status.raise_()
         else:
@@ -135,9 +137,17 @@ class HeightmapViewport(QWidget):
         if self.mask_data is not None:
              # Render Mask (ensure CPU)
              mask_cpu = to_cpu(self.mask_data)
-             self.image.set_data(mask_cpu)
-             self.image.clim = (0, 1)
-             self.image.cmap = 'grays' # Black=0, White=1
+             if mask_cpu.ndim == 3:
+                 # Colour overlay (ground cover preview)
+                 rgb = mask_cpu[:, :, :3]
+                 if rgb.dtype == np.uint8:
+                     rgb = rgb.astype(np.float32) / 255.0
+                 self.image.set_data(rgb)
+                 self.image.clim = (0, 1)
+             else:
+                 self.image.set_data(mask_cpu)
+                 self.image.clim = (0, 1)
+                 self.image.cmap = 'grays' # Black=0, White=1
              
         elif hasattr(self.terrain_data, 'heightmap'):
             data = self.terrain_data.heightmap

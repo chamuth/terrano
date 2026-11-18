@@ -118,3 +118,20 @@ class ApplyPresetCommand(QUndoCommand):
     def undo(self):
         for key, value in self.old_properties.items():
             self.entity.set_property(key, value)
+
+
+class EditRoadDataCommand(QUndoCommand):
+    """Snapshot-based undo for hand-placed road data (RoadNetworkEntity.manual)."""
+
+    def __init__(self, entity, old_data, new_data, text="Edit Roads"):
+        super().__init__(text)
+        import copy
+        self.entity = entity
+        self.old_data = copy.deepcopy(old_data)
+        self.new_data = copy.deepcopy(new_data)
+
+    def redo(self):
+        self.entity.set_manual_data(self.new_data)
+
+    def undo(self):
+        self.entity.set_manual_data(self.old_data)
