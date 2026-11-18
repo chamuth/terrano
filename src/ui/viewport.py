@@ -1,5 +1,6 @@
 from PyQt6.QtWidgets import QWidget, QVBoxLayout
-from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtCore import pyqtSignal, QTimer
+from vispy.geometry import MeshData
 import vispy.scene
 import vispy.scene.cameras
 import vispy.scene.visuals as visuals
@@ -12,11 +13,23 @@ class TerrainViewport(QWidget):
     mesh_stats_changed = pyqtSignal(int, int)
     light_direction_changed = pyqtSignal(float, float, float)
 
-    def __init__(self, terrain_data, road_network, on_click_callback=None, on_paint_callback=None, parent=None):
+    # The 3D preview mesh is capped at this grid size (VisPy uploads ~3 vertices per
+    # triangle, so 4096^2 would be ~100M vertices). Exports always use full resolution.
+    PREVIEW_MAX_RESOLUTION = 1024
+    BASE_COLOR = (0.5, 0.5, 0.5, 1.0)
+    MASK_UPDATE_INTERVAL = 0.05  # seconds; mask texture uploads are throttled to this
+
+    _texcoord_faces_shape = None
+
+    def __init__(self, terrain_data, on_click_callback=None, on_paint_callback=None, parent=None):
         super().__init__(parent)
         self.terrain_data = terrain_data
         self.mask_data = None # Store mask for visualization
-        self.road_network = road_network
+        # Road editing: an object with begin_drag/drag/end_drag/click/double_click/key
+        # (see src/ui/road_editor.py), or None
+        self.road_edit = None
+        self._edit_press = None      # (canvas pos, button) of a potential click
+        self._edit_dragging = False
         self.on_click_callback = on_click_callback
         self.on_paint_callback = on_paint_callback
         
@@ -112,8 +125,45 @@ class TerrainViewport(QWidget):
         self.mask_filter = None
         
         # Road Visuals
-        self.road_line = visuals.Line(pos=np.array([[0,0,0], [0,0,0]]), color='red', width=10, parent=self.view.scene, method='gl')
-        self.road_nodes = visuals.Markers(parent=self.view.scene)
+        # Road overlay: centrelines (per-vertex class colours), destinations, edit handles
+        self.road_lines = visuals.Line(pos=np.zeros((2, 3), np.float32), color=(0, 0, 0, 0), width=3,
+                                       connect='segments', parent=self.view.scene, method='gl')
+        self.road_dests = visuals.Markers(parent=self.view.scene)
+        self.road_handle_lines = visuals.Line(pos=np.zeros((2, 3), np.float32), color=(0, 0, 0, 0), width=1,
+                                              connect='segments', parent=self.view.scene, method='gl')
+        self.road_handles = visuals.Markers(parent=self.view.scene)
+        for v in (self.road_lines, self.road_dests, self.road_handle_lines, self.road_handles):
+            v.visible = False
+            v.set_gl_state('translucent', depth_test=False)  # draw on top of the terrain
+        self.show_road_overlay = True
+
+        # Foliage overlay: one marker per instance. Drawn on top like the road overlay: the
+        # scene's depth precision is too coarse for points sitting a metre above the ground.
+        self.foliage_markers = visuals.Markers(parent=self.view.scene)
+        self.foliage_markers.visible = False
+        self.foliage_markers.set_gl_state('translucent', depth_test=False)
+        self.show_foliage_overlay = True
+
+        # Water overlay: translucent surface over lakes/sea/swamps, river centrelines on top.
+        # Drawn without depth testing like the other overlays: the scene's depth precision is too
+        # coarse for a surface this close to the ground (it z-fights into stripes).
+        self.water_mesh = visuals.Mesh(parent=self.view.scene, color=(0.15, 0.45, 0.85, 0.6))
+        self.water_mesh.visible = False
+        self.water_mesh.set_gl_state('translucent', depth_test=False, cull_face=False)
+        self.river_lines = visuals.Line(pos=np.zeros((2, 3), np.float32), color=(0, 0, 0, 0), width=3,
+                                        connect='segments', parent=self.view.scene, method='gl')
+        self.river_lines.visible = False
+        self.river_lines.set_gl_state('translucent', depth_test=False)
+        self.show_water_overlay = True
+
+        # Roadside overlay: markers per object, guardrails as segments
+        self.roadside_markers = visuals.Markers(parent=self.view.scene)
+        self.roadside_lines = visuals.Line(pos=np.zeros((2, 3), np.float32), color=(0, 0, 0, 0), width=2,
+                                           connect='segments', parent=self.view.scene, method='gl')
+        for v in (self.roadside_markers, self.roadside_lines):
+            v.visible = False
+            v.set_gl_state('translucent', depth_test=False)
+        self.show_roadside_overlay = True
         
         # Brush Cursor (Circle on terrain)
         self.brush_cursor = None
@@ -135,6 +185,8 @@ class TerrainViewport(QWidget):
         self.canvas.events.mouse_move.connect(self.on_mouse_move)
         self.canvas.events.mouse_release.connect(self.on_mouse_release)
         self.canvas.events.resize.connect(self.on_resize)
+        self.canvas.events.mouse_double_click.connect(self.on_mouse_double_click)
+        self.canvas.events.key_press.connect(self.on_key_press)
         
         # We need to filter camera events for panning
         # By default TurntableCamera handles interaction. We want to override it when Shift is pressed.
@@ -263,7 +315,77 @@ class TerrainViewport(QWidget):
         self.brush_cursor.visible = True
         self.canvas.update()
 
+    def _canvas_ray(self, canvas_pos):
+        """(origin, direction) of the camera ray through a canvas position, in world space."""
+        transform = self.mesh.get_transform(map_from='canvas', map_to='visual')
+        x, y = canvas_pos
+        p1 = np.array(transform.map([x, y, 0]), dtype=np.float64)
+        p2 = np.array(transform.map([x, y, 1]), dtype=np.float64)
+        if p1.shape[0] == 4: p1 = p1[:3] / p1[3]
+        if p2.shape[0] == 4: p2 = p2[:3] / p2[3]
+        return p1, p2 - p1
+
+    def terrain_height(self, x, z):
+        """Bilinear terrain height at world (x, z) from the displayed heightmap (arrays ok)."""
+        from scipy.ndimage import map_coordinates
+        hm = self.terrain_data.heightmap
+        n = hm.shape[0]
+        s = self.terrain_data.scale
+        col = (np.asarray(x, dtype=np.float64) + s / 2) / s * (n - 1)
+        row = (np.asarray(z, dtype=np.float64) + s / 2) / s * (n - 1)
+        return map_coordinates(hm, [np.atleast_1d(row), np.atleast_1d(col)], order=1, mode='nearest')
+
+    def pick_terrain(self, canvas_pos, samples=512):
+        """World point (x, y, z) where the camera ray first hits the terrain, or None."""
+        if self.terrain_data is None:
+            return None
+        try:
+            origin, direction = self._canvas_ray(canvas_pos)
+        except Exception:
+            return None
+        half = self.terrain_data.scale / 2
+        hm = self.terrain_data.heightmap
+        lo = np.array([-half, float(hm.min()) - 1.0, -half])
+        hi = np.array([half, float(hm.max()) + 1.0, half])
+        # Clip the ray to the terrain's bounding box (slab method)
+        with np.errstate(divide='ignore', invalid='ignore'):
+            t1 = (lo - origin) / direction
+            t2 = (hi - origin) / direction
+        t_near = np.nanmax(np.minimum(t1, t2))
+        t_far = np.nanmin(np.maximum(t1, t2))
+        if not np.isfinite(t_near) or not np.isfinite(t_far) or t_far < max(t_near, 0):
+            return None
+        t = np.linspace(max(t_near, 0.0), t_far, samples)
+        pts = origin[None] + t[:, None] * direction[None]
+        above = pts[:, 1] - self.terrain_height(pts[:, 0], pts[:, 2])
+        hit = np.flatnonzero(above <= 0)
+        if hit.size == 0:
+            return None
+        k = hit[0]
+        if k == 0:
+            return pts[0]
+        a, b = t[k - 1], t[k]
+        for _ in range(20):  # bisection refine
+            m = 0.5 * (a + b)
+            q = origin + m * direction
+            if q[1] - self.terrain_height(q[0], q[2])[0] > 0:
+                a = m
+            else:
+                b = m
+        return origin + b * direction
+
+    def pick_radius(self):
+        """World-space radius for picking handles (scales with zoom)."""
+        return float(getattr(self.view.camera, 'distance', 1000.0) or 1000.0) * 0.015
+
     def get_world_position(self, canvas_pos):
+        """World position under the cursor: terrain hit, falling back to the Y=0 plane."""
+        hit = self.pick_terrain(canvas_pos)
+        if hit is not None:
+            return hit
+        return self._plane_position(canvas_pos)
+
+    def _plane_position(self, canvas_pos):
         """Convert canvas position to Mesh Local position on Y=0 plane"""
         try:
             # 1. Get Transform from Canvas (pixels) DIRECTLY to Mesh Local Space
@@ -315,6 +437,12 @@ class TerrainViewport(QWidget):
 
     def on_mouse_move(self, event):
         """Handle panning and brush cursor"""
+        if self._edit_dragging and self.road_edit is not None:
+            hit = self.pick_terrain(event.pos)
+            if hit is not None:
+                self.road_edit.drag((hit[0], hit[2]))
+            event.handled = True
+            return
         
         # 0. Always update brush cursor if not panning/rotating
         if not self.is_rotating_light and not self.is_panning:
@@ -452,6 +580,19 @@ class TerrainViewport(QWidget):
             return
 
     def on_mouse_release(self, event):
+        if self.road_edit is not None:
+            if self._edit_dragging:
+                self._edit_dragging = False
+                self.road_edit.end_drag()
+                self.view.camera.interactive = True
+                event.handled = True
+                return
+            if self._edit_press is not None:
+                pos, button = self._edit_press
+                self._edit_press = None
+                if np.hypot(event.pos[0] - pos[0], event.pos[1] - pos[1]) < 5:  # a click, not a drag
+                    hit = self.pick_terrain(event.pos)
+                    self.road_edit.click(None if hit is None else (hit[0], hit[2]), button, self.pick_radius())
         self.is_painting = False
         self.is_panning = False
         self.is_rotating_light = False
@@ -461,6 +602,18 @@ class TerrainViewport(QWidget):
         self.view.camera.interactive = True
 
     def on_mouse_press(self, event):
+        # Road editing: a press on a handle drags it; otherwise remember it, and a release
+        # without movement counts as a click (dragging still orbits/zooms the camera)
+        if self.road_edit is not None and event.button in (1, 2) and not event.modifiers:
+            if event.button == 1:
+                hit = self.pick_terrain(event.pos)
+                if hit is not None and self.road_edit.begin_drag((hit[0], hit[2]), self.pick_radius()):
+                    self._edit_dragging = True
+                    self.view.camera.interactive = False
+                    event.handled = True
+                    return
+            self._edit_press = (tuple(event.pos), event.button)
+
         # Middle mouse button = panning
         if event.button == 3:
             self.is_panning = True
@@ -488,7 +641,6 @@ class TerrainViewport(QWidget):
             
             # Get world position
             world_pos = self.get_world_position(event.pos)
-            print(f"DEBUG: Mouse Press at {event.pos}, World Pos: {world_pos}")
             
             # Update Brush Cursor (always if not panning/rotating)
             # Update Brush Cursor (always if not panning/rotating)
@@ -503,7 +655,6 @@ class TerrainViewport(QWidget):
                 if world_pos is not None and hasattr(self, 'on_paint_callback') and self.on_paint_callback:
                     # Check if paint was handled (active drawing mode)
                     handled = self.on_paint_callback(world_pos[0], world_pos[2], self.brush_radius)
-                    print(f"DEBUG: on_paint_callback returned {handled}")
                     if handled:
                          self.view.camera.interactive = False # Force disable camera
                          event.handled = True
@@ -512,7 +663,6 @@ class TerrainViewport(QWidget):
                          # Not in drawing mode, allow camera
                          self.is_painting = False
                 else:
-                     print("DEBUG: Painting conditions failed")
                      self.is_painting = False
         
             # Simple approach: Vispy Scene has a method to picking or mapping
@@ -587,81 +737,56 @@ class TerrainViewport(QWidget):
         if not self.terrain_data:
             return
 
-        # 1. Update Geometry
-        vertices, normals, faces = self.terrain_data.get_vertex_data()
-        
-        # Cache for geometry
-        self._cached_vertices = vertices.astype(np.float32)
-        self._cached_faces = faces.astype(np.uint32)
-        
-        # Generate UV coordinates for TextureFilter
-        # Map X/Z from range [-scale/2, scale/2] to [0, 1]
-        scale = self.terrain_data.scale if hasattr(self.terrain_data, 'scale') else 1000.0
-        
-        # x is vertices[:, 0], z is vertices[:, 2] (y is up)
-        u = (vertices[:, 0] + scale/2) / scale
-        v = (vertices[:, 2] + scale/2) / scale
-        # VisPy TextureFilter uses 'texcoords' buffer
-        # Shape (N, 2)
-        texcoords = np.column_stack([u, v]).astype(np.float32)
-        
-        # 3. Upload Geometry + UVs. 
-        # We assume base color is gray.
-        gray = np.array([0.5, 0.5, 0.5, 1.0])
-        colors = np.tile(gray, (len(vertices), 1))
-        
-        # We MUST upload everything once
-        self.mesh.set_data(vertices=self._cached_vertices, faces=self._cached_faces, vertex_colors=colors, color=None)
-        
-        # Attach texcoords separately? set_data doesn't have explicit texcoords arg usually,
-        # but Mesh visual might. 
-        # Vispy Mesh set_data: vertices, faces, vertex_colors, meshdata...
-        # TextureFilter expects 'texcoords' varying. Mesh needs to provide it.
-        # mesh_data.get_vertex_data returns it if present.
-        # We can pass it to Mesh constructor, but here we update.
-        # We need to manually set the texcoords in the underlying mesh data or visual.
-        # mesh.mesh_data.set_texcoords(texcoords)? No.
-        # mesh._meshdata usually.
-        # Best way for visual:
-        # visual.shared_program['texcoord'] = texcoords (Attribute)
-        # But 'texcoords' name depends on filter. TextureFilter uses 'texcoords'.
-        # Let's try explicit attribute setting if set_data fails.
-        # Actually set_data(..., texcoords=texcoords) is supported if Visual allows?
-        # Standard Mesh visual args: vertices, faces, vertex_colors, vertex_values, color.
-        # It does NOT accept texcoords in set_data directly in some versions.
-        # We might need to set it via mesh_data.
-        
-        # Correct way for VisPy Mesh:
-        from vispy.geometry import MeshData
-        # MeshData doesn't store texcoords unless we subclass or it's a newer version?
-        # Standard VisPy MeshData uses vertex_values for attributes?
-        # But we are using a Filter which adds a Varying.
-        # We need to set the varying on the visual or filter.
-        
-        # NOTE: set_vertex_texcoords is NOT standard MeshData method.
-        # We just set data on mesh.
-        self.mesh.set_data(vertices=self._cached_vertices, faces=self._cached_faces, vertex_colors=colors)
-        
-        self._ensure_mask_filter(texcoords=texcoords)
-        self.update_colors() # Updates the Texture
+        # 1. Geometry (decimated for preview; exports use the full-resolution heightmap)
+        vertices, normals, faces = self.terrain_data.get_vertex_data(
+            max_resolution=self.PREVIEW_MAX_RESOLUTION)
+
+        # Hand VisPy our analytic normals: otherwise the ShadingFilter makes it compute
+        # face + vertex normals on the CPU for every rebuild.
+        meshdata = MeshData(vertices=vertices, faces=faces)
+        meshdata._vertex_normals = normals
+
+        # Uniform gray base color (no per-vertex color array; VisPy de-indexes per face,
+        # so per-vertex attributes cost 3x their size on upload)
+        self.mesh.set_data(meshdata=meshdata, color=self.BASE_COLOR)
+
+        # 2. UVs for the mask TextureFilter depend only on the grid size: (re)set on change
+        if faces.shape != self._texcoord_faces_shape:
+            # Map X/Z from [-scale/2, scale/2] to [0, 1]
+            scale = getattr(self.terrain_data, 'scale', 1000.0)
+            texcoords = ((vertices[:, [0, 2]] + scale / 2) / scale).astype(np.float32)
+            if self.mask_filter is None:
+                self._ensure_mask_filter(texcoords=texcoords)
+            else:
+                self.mask_filter.texcoords = texcoords
+            self._texcoord_faces_shape = faces.shape
+
+        self.force_mask_update()  # Updates the Texture
         self.mesh.update()
-        
+
         self.mesh_stats_changed.emit(len(vertices), len(faces))
 
     def update_colors(self):
         """Update only mask texture"""
         if not hasattr(self, '_last_color_update'):
              self._last_color_update = 0
-             
+
         now = time.time()
-        if now - self._last_color_update < 0.05:
+        wait = self.MASK_UPDATE_INTERVAL - (now - self._last_color_update)
+        if wait > 0:
+             # Throttled: defer instead of dropping, so the latest mask always lands
+             if not hasattr(self, '_mask_update_timer'):
+                 self._mask_update_timer = QTimer(self)
+                 self._mask_update_timer.setSingleShot(True)
+                 self._mask_update_timer.timeout.connect(self.update_colors)
+             if not self._mask_update_timer.isActive():
+                 self._mask_update_timer.start(int(wait * 1000) + 1)
              return
         self._last_color_update = now
 
         self._ensure_mask_filter()
 
         if self.mask_data is not None:
-             t_start = time.time()
              from src.core.backend import to_cpu
              mask_cpu = to_cpu(self.mask_data)
              
@@ -675,19 +800,20 @@ class TerrainViewport(QWidget):
              # G, B = 1.0 - mask
              
              # (H, W) -> (H, W, 4)
-             h, w = mask_cpu.shape
-             
-             # Use float32 texture for simplicity? Or Uint8?
-             # Uint8 is 4x smaller bandwidth.
-             # R=255, A=255.
-             # G, B = (1-mask)*255.
-             
-             mask_u8 = (mask_cpu * 255).astype(np.uint8)
-             inv_mask_u8 = 255 - mask_u8
-             
+             h, w = mask_cpu.shape[:2]
              texture_data = np.full((h, w, 4), 255, dtype=np.uint8)
-             texture_data[:, :, 1] = inv_mask_u8 # G
-             texture_data[:, :, 2] = inv_mask_u8 # B
+
+             if mask_cpu.ndim == 3:
+                 # Colour overlay (e.g. ground cover preview): RGB(A), float [0,1] or uint8
+                 rgb = mask_cpu[:, :, :3]
+                 if rgb.dtype != np.uint8:
+                     rgb = np.clip(rgb * 255.0 + 0.5, 0, 255).astype(np.uint8)
+                 texture_data[:, :, :3] = rgb
+             else:
+                 # Red overlay: mask=0 -> white (terrain unchanged), mask=1 -> red
+                 inv_mask_u8 = 255 - (mask_cpu * 255).astype(np.uint8)
+                 texture_data[:, :, 1] = inv_mask_u8 # G
+                 texture_data[:, :, 2] = inv_mask_u8 # B
              
              # Upload Texture
              # set_data is fast for textures
@@ -702,9 +828,6 @@ class TerrainViewport(QWidget):
              # VisPy TextureFilter uses 'u_texture' uniform
              # if self.mask_filter and hasattr(self.mask_filter, 'texture'):
              #    self.mask_filter.texture.set_data(texture_data)
-             
-             t_end = time.time()
-             print(f"DEBUG: update_mask_texture took {(t_end-t_start)*1000:.2f}ms")
              
              self.mesh.update()
         else:
@@ -739,26 +862,131 @@ class TerrainViewport(QWidget):
                  
                  self.mesh.update()
         
-        # Update Road
-        spline = self.road_network.get_spline_points()
-        if len(spline) > 0:
-            # Spline is Nx2 (x,z), need y
-            # For visualization, let's just put it slightly above 0 or at terrain height
-            # For now, y=10 to be visible over 0-flat terrain
-            y_road = np.ones(len(spline)) * 2.0 
-            pos = np.stack([spline[:,0], y_road, spline[:,1]], axis=1).astype(np.float32)
-            self.road_line.set_data(pos=pos, connect='strip')
-        else:
-            self.road_line.set_data(pos=np.array([[0,0,0]], dtype=np.float32))
-            
-        # Update Nodes
-        if len(self.road_network.nodes) > 0:
-            nx = [n.position[0] for n in self.road_network.nodes]
-            nz = [n.position[2] for n in self.road_network.nodes]
-            ny = [2.0] * len(nx)
-            npos = np.stack([nx, ny, nz], axis=1).astype(np.float32)
-            self.road_nodes.set_data(pos=npos, face_color='blue', size=10)
-        else:
-            self.road_nodes.set_data(pos=None)
 
+        self.canvas.update()
+
+    # --- Road editing / overlay ---------------------------------------------
+
+    def on_mouse_double_click(self, event):
+        if self.road_edit is not None:
+            self.road_edit.double_click()
+            event.handled = True
+
+    def on_key_press(self, event):
+        if self.road_edit is not None and event.key is not None:
+            if self.road_edit.key(event.key.name):
+                event.handled = True
+
+    FOLIAGE_MAX_MARKERS = 200_000
+
+    def set_foliage_overlay(self, points=None, colors=None, sizes=None):
+        """points: (N, 3) xyz; colors: (N, 4) rgba; sizes: (N,) pixels. Subsampled beyond the cap."""
+        if points is None or len(points) == 0 or not self.show_foliage_overlay:
+            self.foliage_markers.visible = False
+            self.canvas.update()
+            return
+        if len(points) > self.FOLIAGE_MAX_MARKERS:
+            idx = np.linspace(0, len(points) - 1, self.FOLIAGE_MAX_MARKERS).astype(np.int64)
+            points, colors, sizes = points[idx], colors[idx], sizes[idx]
+        self.foliage_markers.set_data(pos=np.asarray(points, np.float32),
+                                      face_color=np.asarray(colors, np.float32),
+                                      edge_width=0, size=np.asarray(sizes, np.float32), symbol='disc')
+        self.foliage_markers.visible = True
+        self.canvas.update()
+
+    WATER_MESH_MAX = 512
+
+    def set_water_overlay(self, level_map=None, size=None, rivers=()):
+        """
+        level_map: (m, m) water surface heights over the terrain (NaN where dry).
+        rivers: [(N, 3) xyz] centrelines drawn on top.
+        """
+        if not self.show_water_overlay:
+            level_map, rivers = None, ()
+        self.water_mesh.visible = False
+        if level_map is not None and size is not None and np.isfinite(level_map).any():
+            lv = np.asarray(level_map, np.float32)
+            m = lv.shape[0]
+            if m > self.WATER_MESH_MAX:
+                pos = np.rint(np.linspace(0, m - 1, self.WATER_MESH_MAX)).astype(np.intp)
+                lv = lv[np.ix_(pos, pos)]
+                m = lv.shape[0]
+            coords = np.linspace(-size / 2.0, size / 2.0, m, dtype=np.float32)
+            X, Z = np.meshgrid(coords, coords)
+            wet = np.isfinite(lv)
+            quad = wet[:-1, :-1] & wet[1:, :-1] & wet[:-1, 1:] & wet[1:, 1:]
+            if quad.any():
+                verts = np.column_stack([X.ravel(), np.nan_to_num(lv).ravel() + 0.05, Z.ravel()])
+                r, c = np.nonzero(quad)
+                i0 = r * m + c
+                i1, i2, i3 = i0 + 1, i0 + m, i0 + m + 1
+                faces = np.vstack([np.column_stack([i0, i2, i1]), np.column_stack([i1, i2, i3])]).astype(np.uint32)
+                self.water_mesh.set_data(vertices=verts.astype(np.float32), faces=faces,
+                                         color=(0.15, 0.45, 0.85, 0.6))
+                self.water_mesh.visible = True
+        segs = []
+        for pts in rivers:
+            pts = np.asarray(pts, np.float32)
+            if len(pts) >= 2:
+                segs.append(np.repeat(pts, 2, axis=0)[1:-1])
+        self.river_lines.visible = bool(segs)
+        if segs:
+            self.river_lines.set_data(pos=np.vstack(segs), color=(0.2, 0.55, 1.0, 1.0), connect='segments')
+        self.canvas.update()
+
+    def set_roadside_overlay(self, points=None, colors=None, segments=None, segment_colors=None):
+        """points: (N, 3); colors: (N, 4); segments: (M, 2, 3) guardrail pieces."""
+        show = self.show_roadside_overlay
+        has_pts = show and points is not None and len(points) > 0
+        self.roadside_markers.visible = has_pts
+        if has_pts:
+            self.roadside_markers.set_data(pos=np.asarray(points, np.float32), face_color=np.asarray(colors, np.float32),
+                                           edge_width=0, size=7, symbol='disc')
+        has_seg = show and segments is not None and len(segments) > 0
+        self.roadside_lines.visible = has_seg
+        if has_seg:
+            seg = np.asarray(segments, np.float32).reshape(-1, 3)
+            col = np.repeat(np.asarray(segment_colors, np.float32), 2, axis=0)
+            self.roadside_lines.set_data(pos=seg, color=col, connect='segments')
+        self.canvas.update()
+
+    def set_road_overlay(self, lines=(), destinations=(), handles=(), handle_lines=()):
+        """
+        lines: [(rgba, (N, 3) xyz)] road centrelines
+        destinations: [(rgba, (x, y, z))]
+        handles: [(rgba, (x, y, z), size)] editable control points
+        handle_lines: [(rgba, (N, 3) xyz)] control polygons
+        """
+        def segments(polylines):
+            pos, col = [], []
+            for rgba, pts in polylines:
+                pts = np.asarray(pts, dtype=np.float32)
+                if len(pts) < 2:
+                    continue
+                seg = np.repeat(pts, 2, axis=0)[1:-1]
+                pos.append(seg)
+                col.append(np.tile(np.asarray(rgba, np.float32), (len(seg), 1)))
+            if not pos:
+                return None, None
+            return np.vstack(pos), np.vstack(col)
+
+        visible = self.show_road_overlay
+        pos, col = segments(lines)
+        self.road_lines.visible = visible and pos is not None
+        if pos is not None:
+            self.road_lines.set_data(pos=pos, color=col, connect='segments')
+        self.road_dests.visible = visible and len(destinations) > 0
+        if destinations:
+            self.road_dests.set_data(pos=np.array([d[1] for d in destinations], np.float32),
+                                     face_color=np.array([d[0] for d in destinations], np.float32),
+                                     edge_color='black', size=11, symbol='square')
+        pos, col = segments(handle_lines)
+        self.road_handle_lines.visible = pos is not None
+        if pos is not None:
+            self.road_handle_lines.set_data(pos=pos, color=col, connect='segments')
+        self.road_handles.visible = len(handles) > 0
+        if handles:
+            self.road_handles.set_data(pos=np.array([h[1] for h in handles], np.float32),
+                                       face_color=np.array([h[0] for h in handles], np.float32),
+                                       edge_color='black', size=np.array([h[2] for h in handles], np.float32))
         self.canvas.update()

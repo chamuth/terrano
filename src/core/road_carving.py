@@ -1,0 +1,163 @@
+"""
+Carve a road network into a heightmap.
+
+Roads are stamped one at a time in priority order (C, then B, then A; parents after
+their branches), each against the terrain as already modified by earlier stamps. So
+where roads are close (switchback legs, junctions) their earthworks combine into
+continuous banks instead of seams, and main roads win where they overlap.
+
+Per road, pixels near it (tiles within reach of its centreline) are matched to the
+nearest centreline sample with a KD-tree, refined by projecting onto the adjacent
+segments. That gives the lateral distance d and the road surface height h_r. Cross-section:
+
+    d <= w/2              road surface: h_r minus camber (crowned)
+    w/2 < d <= w/2+sh     shoulder: flat at the surface-edge height
+    beyond (e = d-edge)   earthworks: clip(current, edge - fill*e, edge + cut*e)
+                          -> embankment where the road is above the ground (fill),
+                             cutting where below (cut), plus a V-ditch in cuts
+    near max_width        smooth fade back to the current terrain
+
+Pixels whose nearest sample lies in a bridge span (`road.bridges`) are left untouched:
+the valley or river stays open under the deck and no road surface is painted there.
+
+Everything runs on the CPU (scipy); callers move results to the compute device.
+"""
+import numpy as np
+from scipy.ndimage import binary_dilation
+from scipy.spatial import cKDTree
+
+from src.core.roads import ROAD_CLASSES, world_to_pixel, road_params
+
+TILE = 32
+_CLASS_ORDER = {"C": 0, "B": 1, "A": 2}
+
+
+def _smoothstep(x):
+    x = np.clip(x, 0.0, 1.0)
+    return x * x * (3.0 - 2.0 * x)
+
+
+def _candidate_pixels(pts_px, reach_px, n):
+    """Pixels in TILE x TILE tiles within reach of the samples -> (rows, cols)."""
+    nt = (n + TILE - 1) // TILE
+    rt = int(np.ceil(reach_px / TILE))
+    tiles = np.zeros((nt, nt), dtype=bool)
+    t = np.clip((pts_px // TILE).astype(np.int64), 0, nt - 1)
+    tiles[t[:, 1], t[:, 0]] = True
+    if rt > 0:
+        tiles = binary_dilation(tiles, structure=np.ones((2 * rt + 1, 2 * rt + 1), dtype=bool))
+    ty, tx = np.nonzero(tiles)
+    off = np.arange(TILE)
+    rows = (ty[:, None, None] * TILE + off[None, :, None]) * np.ones((1, 1, TILE), dtype=np.int64)
+    cols = (tx[:, None, None] * TILE + off[None, None, :]) * np.ones((1, TILE, 1), dtype=np.int64)
+    rows, cols = rows.ravel(), cols.ravel()
+    inside = (rows < n) & (cols < n)
+    return rows[inside], cols[inside]
+
+
+def project_pixels(pts_px, values, reach_px, n):
+    """
+    Pixels within `reach_px` of a polyline (pixel coords (M, 2) as col/row), each projected
+    onto the nearest point of the polyline. Returns (rows, cols, distance in pixels,
+    nearest sample index, [each array of `values` interpolated at the projection]) or None.
+    """
+    pts_px = np.asarray(pts_px, dtype=np.float64)
+    rows, cols = _candidate_pixels(pts_px, reach_px, n)
+    q = np.column_stack([cols, rows]).astype(np.float64)
+    dist, j = cKDTree(pts_px).query(q, distance_upper_bound=reach_px, workers=-1)
+    near = np.isfinite(dist)
+    rows, cols, q, j = rows[near], cols[near], q[near], j[near]
+    if rows.size == 0:
+        return None
+    values = [np.asarray(v, dtype=np.float64) for v in values]
+    best_d2 = np.full(len(q), np.inf)
+    best_v = [np.zeros(len(q)) for _ in values]
+    last = len(pts_px) - 1
+    # Refine to the nearest point on the two segments adjacent to the nearest sample
+    for j0, j1 in ((np.maximum(j - 1, 0), j), (j, np.minimum(j + 1, last))):
+        a, b = pts_px[j0], pts_px[j1]
+        ab = b - a
+        denom = np.maximum(np.einsum("ij,ij->i", ab, ab), 1e-12)
+        t = np.clip(np.einsum("ij,ij->i", q - a, ab) / denom, 0.0, 1.0)
+        diff = q - (a + ab * t[:, None])
+        d2 = np.einsum("ij,ij->i", diff, diff)
+        better = d2 < best_d2
+        best_d2 = np.where(better, d2, best_d2)
+        for k, v in enumerate(values):
+            best_v[k] = np.where(better, v[j0] * (1.0 - t) + v[j1] * t, best_v[k])
+    return rows, cols, np.sqrt(best_d2), j, best_v
+
+
+def bridge_flags(road):
+    """Bool per centreline sample: inside a bridge span (or None without bridges)."""
+    spans = getattr(road, "bridges", None) or []
+    if not spans:
+        return None
+    flags = np.zeros(len(road.points), dtype=bool)
+    for a, b in spans:
+        flags[a:b + 1] = True
+    return flags
+
+
+def carve_roads(heightmap, size, network, classes, earthworks):
+    """
+    heightmap: (N, N) array (CPU). Not modified.
+    network: RoadNetwork with points/heights from compute_profiles (and optional bridges).
+    classes: {"A": RoadClassParams, ...}; earthworks: EarthworkParams.
+    Returns (carved heightmap float32, {"A"/"B"/"C": uint8 surface coverage mask}).
+    """
+    out = np.array(heightmap, dtype=np.float32, copy=True)
+    n = out.shape[0]
+    masks = {c: np.zeros((n, n), dtype=np.uint8) for c in ROAD_CLASSES}
+    px = size / (n - 1)  # metres per pixel
+
+    order = sorted(
+        (i for i, r in enumerate(network.roads) if r.heights is not None and len(r.points) >= 2),
+        key=lambda i: (_CLASS_ORDER[network.roads[i].cls], -i))
+
+    for i in order:
+        road = network.roads[i]
+        p = road_params(road, classes)
+        hw, edge, dd = p.width / 2.0, p.width / 2.0 + p.shoulder, p.ditch_depth
+        reach = edge + earthworks.max_width
+
+        pts = world_to_pixel(road.points, size, n)
+        hts = np.asarray(road.heights, dtype=np.float64)
+        proj = project_pixels(pts, [hts], reach / px + 1.5, n)
+        if proj is None:
+            continue
+        rows, cols, d_px, j, (best_h,) = proj
+        flags = bridge_flags(road)
+        if flags is not None:
+            keep = ~flags[j]
+            rows, cols, d_px, best_h = rows[keep], cols[keep], d_px[keep], best_h[keep]
+            if rows.size == 0:
+                continue
+
+        d = d_px * px
+        current = out[rows, cols].astype(np.float64)
+        surface_edge = best_h - earthworks.camber * hw
+        e = np.maximum(d - edge, 0.0)
+
+        new_h = np.where(d <= hw, best_h - earthworks.camber * d, surface_edge)
+        slope_h = np.clip(current, surface_edge - earthworks.fill_slope * e,
+                          surface_edge + earthworks.cut_slope * e)
+        if dd > 0:
+            # V-ditch in cut sections: depth dd, side slopes 1:2, starting at the shoulder
+            half = 2.0 * dd
+            v = dd * np.clip(1.0 - np.abs(e - half) / half, 0.0, 1.0)
+            slope_h = np.where(current > surface_edge,
+                               np.minimum(slope_h, surface_edge + earthworks.cut_slope * e - v),
+                               slope_h)
+        new_h = np.where(d > edge, slope_h, new_h)
+
+        # Fade back to the current terrain approaching the earthwork limit
+        fade = _smoothstep((e - 0.75 * earthworks.max_width) / max(0.25 * earthworks.max_width, 1e-6))
+        new_h = new_h * (1.0 - fade) + current * fade
+        out[rows, cols] = new_h.astype(np.float32)
+
+        cover = np.rint(np.clip((hw + 0.5 * px - d) / px, 0.0, 1.0) * 255).astype(np.uint8)
+        m = masks[road.cls]
+        m[rows, cols] = np.maximum(m[rows, cols], cover)
+
+    return out, masks

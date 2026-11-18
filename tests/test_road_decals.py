@@ -1,0 +1,221 @@
+"""Per-road widths and the BeamNG road decal layers (surface, wear overlay, edge blends, junction dirt)."""
+import io
+import unittest
+
+import numpy as np
+from PIL import Image
+
+from src.core.backend import xp, to_cpu
+from src.core.scene import TerrainEntity
+from src.core.road_entity import RoadNetworkEntity, CLASS_DEFAULTS
+from src.core.roads import Road, RoadNetwork, assign_widths, road_params
+from src.exporters import beamng
+from tests.test_water import FixedTerrain
+
+SIZE = 500.0
+N = 512
+
+
+def straight(x0, z0, x1, z1, n=200):
+    return np.column_stack([np.linspace(x0, x1, n), np.linspace(z0, z1, n)])
+
+
+def junction_network(child_cls="C"):
+    """An A road along x (z = 0) and a road coming from -z that ends on it (a T-junction)."""
+    parent = Road("A", straight(-200, 0, 200, 0), np.zeros(200))
+    child = Road(child_cls, straight(0, -100, 0, 0, 100), np.zeros(100), join_road=0)
+    return RoadNetwork(roads=[parent, child])
+
+
+def beam(xz):
+    """Terrano world x/z -> BeamNG x/y."""
+    return np.asarray(xz, float) + SIZE / 2
+
+
+def decals(net, classes, ent, verge_fn=None):
+    flat = lambda xz: np.zeros(len(xz))  # noqa: E731
+    return beamng.decal_roads(net, SIZE, classes, "g", beamng.BeamNGExportOptions(), ent.marking_materials(),
+                              heights_fn=flat, verge_fn=verge_fn)
+
+
+class TestWidths(unittest.TestCase):
+    def test_assign_widths(self):
+        classes = RoadNetworkEntity().class_params()
+        roads = [Road("A", straight(0, 0, 10, 0, 5)) for _ in range(20)] + \
+                [Road("C", straight(0, 0, 10, 0, 5)) for _ in range(20)]
+        assign_widths(roads, classes, seed=3)
+        a = np.array([r.width for r in roads[:20]])
+        c = np.array([r.width for r in roads[20:]])
+        pa, pc = classes["A"], classes["C"]
+        self.assertTrue(np.all(np.abs(a - pa.width) <= pa.width * pa.width_variation + 0.125))
+        self.assertTrue(np.all(np.abs(c - pc.width) <= pc.width * pc.width_variation + 0.125))
+        self.assertGreater(len(np.unique(a)), 3, "main roads differ in width")
+        np.testing.assert_allclose(a * 4, np.round(a * 4))           # quarter metres
+        again = [Road("A", straight(0, 0, 10, 0, 5)) for _ in range(20)]
+        assign_widths(again, classes, seed=3)
+        np.testing.assert_array_equal([r.width for r in again], a)   # stable for a seed
+        assign_widths(again, classes, seed=4)
+        self.assertFalse(np.array_equal([r.width for r in again], a))
+        classes["A"].width_variation = 0.0
+        assign_widths(again, classes, seed=4)
+        self.assertTrue(all(r.width == pa.width for r in again))
+        self.assertEqual(road_params(again[0], classes).width, pa.width)
+
+    def test_carving_uses_each_roads_width(self):
+        root = TerrainEntity()
+        root.set_property("Size", SIZE)
+        root.set_property("Resolution", N)
+        root.add_child(FixedTerrain(np.full((N, N), 50.0, np.float32)))
+        roads = RoadNetworkEntity()
+        roads.set_property("Mode", "Manual Only")
+        roads.set_property("A Width Variation %", 40.0)
+        roads.set_property("A Shoulder", 0.0)
+        roads.set_manual_data({"roads": [{"cls": "A", "points": [[-200, -100], [200, -100]]},
+                                         {"cls": "A", "points": [[-200, 100], [200, 100]]}],
+                               "destinations": []})
+        root.add_child(roads)
+        root.process(xp.zeros((N, N), xp.float32), terrain_size=SIZE, input_version="ROOT")
+        widths = [r.width for r in roads.network.roads]
+        self.assertNotEqual(widths[0], widths[1])
+        px = SIZE / (N - 1)
+        col = roads.road_masks["A"][:, N // 2] > 127
+        for road in roads.network.roads:
+            row = int(round((road.points[0, 1] + SIZE / 2) / px))
+            band = col[row - 20:row + 21]
+            self.assertAlmostEqual(band.sum() * px, road.width, delta=1.6 * px)
+
+
+class TestRoadDecals(unittest.TestCase):
+    def setUp(self):
+        self.ent = RoadNetworkEntity()
+        self.classes = self.ent.class_params()
+
+    def by_name(self, objs, part):
+        return [o for o in objs if part in o["name"]]
+
+    def test_layers_and_order(self):
+        objs = decals(junction_network(), self.classes, self.ent)
+        self.assertTrue(all(o["class"] == "DecalRoad" for o in objs))
+        surf = {o["material"] for o in objs if o["name"] in ("g_A_0", "g_C_1")}
+        self.assertEqual(surf, {CLASS_DEFAULTS["A"]["decal"], CLASS_DEFAULTS["C"]["decal"]})
+        wear = self.by_name(objs, "_wear")
+        self.assertEqual({o["material"] for o in wear}, {CLASS_DEFAULTS["A"]["overlay"], CLASS_DEFAULTS["C"]["overlay"]})
+        prio = lambda part: {o["renderPriority"] for o in self.by_name(objs, part)}  # noqa: E731
+        line, dirt, over, edge = prio("_line"), prio("junction_dirt"), prio("_wear"), prio("_edge")
+        surface = {o["renderPriority"] for o in objs if o["name"] in ("g_A_0", "g_C_1")}
+        self.assertLess(max(line), min(dirt))
+        self.assertLess(max(dirt), min(over))
+        self.assertLess(max(over), min(edge))
+        self.assertLess(max(edge), min(surface))
+        a, c = [next(o for o in objs if o["name"] == n)["renderPriority"] for n in ("g_A_0", "g_C_1")]
+        self.assertLess(a, c, "the main road draws over the trail that joins it")
+        # Decals with their own markings never claim to be drivable
+        self.assertTrue(all(o["drivability"] == -1 for o in objs if o["name"] not in ("g_A_0", "g_C_1")))
+        # The joining road's wear overlay stops at the main road's edge
+        pw = road_params(junction_network().roads[0], self.classes).width
+        cw = next(o for o in wear if o["name"].startswith("g_C_1"))
+        self.assertLess(max(n[1] for n in cw["nodes"]), beam([0, -pw / 2])[1] + 0.01)
+
+    def test_edges_follow_the_verge_and_break_at_the_mouth(self):
+        grass_on_left = lambda xz: np.asarray(xz)[:, 1] > 0  # noqa: E731  (+z = left of the A road)
+        objs = decals(junction_network(), self.classes, self.ent, grass_on_left)
+        p = road_params(junction_network().roads[0], self.classes)
+        left, right = self.by_name(objs, "g_A_0_edgeL"), self.by_name(objs, "g_A_0_edgeR")
+        self.assertEqual({o["material"] for o in left}, {p.grass_edge_material})
+        self.assertEqual({o["material"] for o in right}, {p.dirt_edge_material})
+        for o in left + right:
+            nd = np.array(o["nodes"])
+            self.assertEqual(nd[0, 3], p.edge_width)
+            z = nd[:, 1] - SIZE / 2
+            np.testing.assert_allclose(np.abs(z), p.width / 2, atol=0.05)   # centred on the surface edge
+        self.assertEqual(len(left), 1)
+        self.assertEqual(len(right), 2, "the right edge breaks where the trail comes in")
+        xs = sorted((np.array(o["nodes"])[:, 0] - SIZE / 2).tolist() for o in right)
+        self.assertLess(max(xs[0]), -1.0)
+        self.assertGreater(min(xs[1]), 1.0)
+        # The trail's own edges stop at the main road
+        for o in self.by_name(objs, "g_C_1_edge"):
+            self.assertLess(max(n[1] for n in o["nodes"]), beam([0, -p.width / 2])[1] + 0.01)
+
+    def test_junction_dirt(self):
+        objs = decals(junction_network(), self.classes, self.ent)
+        dirt = self.by_name(objs, "junction_dirt")
+        self.assertEqual(len(dirt), 2, "one track for each turn")
+        self.assertEqual({o["material"] for o in dirt}, {"dirt_road_flows"})
+        pw = road_params(junction_network().roads[0], self.classes).width
+        length = self.ent.marking_materials()["junction_dirt_length"]
+        ends = []
+        for o in dirt:
+            nd = np.array(o["nodes"])[:, :2] - SIZE / 2
+            self.assertLess(nd[0, 1], -pw / 2, "starts up the dirt road")
+            self.assertAlmostEqual(abs(nd[-1, 0]), length, delta=1.0)
+            # Right-hand traffic: heading +x the near lane is at -z, heading -x at +z
+            self.assertAlmostEqual(nd[-1, 1], -np.sign(nd[-1, 0]) * pw / 4, delta=0.2)
+            ends.append(np.sign(nd[-1, 0]))
+            self.assertEqual(o["startEndFade"][0], 2)
+        self.assertEqual(sorted(ends), [-1, 1])
+        # Only unpaved roads joining paved ones
+        self.assertFalse(self.by_name(decals(junction_network("B"), self.classes, self.ent), "junction_dirt"))
+        self.ent.set_property("Junction Dirt Material", "")
+        self.assertFalse(self.by_name(decals(junction_network(), self.classes, self.ent), "junction_dirt"))
+
+    def test_no_edges_on_bridges(self):
+        net = junction_network()
+        net.roads[0].bridges = [(80, 120)]
+        objs = decals(net, self.classes, self.ent)
+        for o in self.by_name(objs, "g_A_0_edge"):
+            x = np.array(o["nodes"])[:, 0] - SIZE / 2
+            span = net.roads[0].points[[80, 120], 0]
+            self.assertFalse(np.any((x > span[0] + 0.5) & (x < span[1] - 0.5)))
+        self.assertTrue(any(o.get("overObjects") for o in self.by_name(objs, "g_A_0_wear")))
+
+
+class _FakeCatalog:
+    """Just enough of AssetCatalog for decal_texture_length: one material with a 256x1024 texture."""
+
+    def __init__(self):
+        buf = io.BytesIO()
+        Image.new("RGB", (256, 1024)).save(buf, "PNG")
+        self.png = buf.getvalue()
+
+    def find(self, kind, name):
+        from types import SimpleNamespace
+        return SimpleNamespace(vpath="levels/x/art/road/main.materials.json") if name == "edge" else None
+
+    def definition(self, asset):
+        return {"Stages": [{"baseColorMap": "/levels/x/art/road/edge_b.color.png"}]}
+
+    @property
+    def vfs(self):
+        from types import SimpleNamespace
+        return SimpleNamespace(exists=lambda p: p == "levels/x/art/road/edge_b.color.png", read=lambda p: self.png)
+
+
+class TestDecalHelpers(unittest.TestCase):
+    def test_texture_length_from_aspect(self):
+        cat = _FakeCatalog()
+        self.assertEqual(beamng.decal_texture_length(cat, "edge", 2.0, 99), 8.0)   # 1:4 texture at 2 m
+        self.assertEqual(beamng.decal_texture_length(cat, "edge", 1.5, 99), 6.0)
+        self.assertEqual(beamng.decal_texture_length(cat, "other", 2.0, 99), 99)
+        self.assertEqual(beamng.decal_texture_length(None, "edge", 2.0, 7), 7)
+
+    def test_verge_sampler(self):
+        class Ground:
+            index_map = np.zeros((64, 64), np.uint8)
+            index_map[:, 32:] = 1
+            index_map[:4, :] = 255                                    # unpainted strip
+
+            def layer_colors(self):
+                return [(0.42, 0.6, 0.29), (0.6, 0.53, 0.34)]         # meadow, dirt/grass verge
+
+        flat = lambda xz: np.zeros(len(xz))  # noqa: E731
+        fn = beamng.verge_sampler([Ground()], flat, SIZE)
+        pts = np.array([[-100.0, 0.0], [100.0, 0.0], [100.0, -248.0]])
+        np.testing.assert_array_equal(fn(pts), [True, False, True])
+        steep = lambda xz: np.asarray(xz)[:, 0] * 1.0  # noqa: E731   (45 degrees)
+        np.testing.assert_array_equal(beamng.verge_sampler([Ground()], steep, SIZE)(pts), [False, False, False])
+        np.testing.assert_array_equal(beamng.verge_sampler([], flat, SIZE)(pts), [True, True, True])
+
+
+if __name__ == "__main__":
+    unittest.main()

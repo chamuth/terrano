@@ -135,6 +135,38 @@ class ExportPanel(QWidget):
                         (entity.entity_type == EntityType.ROOT or 
                          entity.entity_type == EntityType.MASK))
         
+        # Road networks: one-click export of centrelines (JSON) + surface mask (PNG)
+        if entity is not None and entity.entity_type == EntityType.ROAD:
+            self.form_widget.setVisible(False)
+            self.no_selection_label.setVisible(False)
+            self.export_button.setVisible(True)
+            self.title_label.setText("Export Roads")
+            self.export_button.setText("Export Roads (JSON + Mask)")
+            return
+        if entity is not None and entity.entity_type == EntityType.GROUND_COVER:
+            self.form_widget.setVisible(False)
+            self.no_selection_label.setVisible(False)
+            self.export_button.setVisible(True)
+            self.title_label.setText("Export Ground Cover")
+            self.export_button.setText("Export Ground Cover (Index + Preview PNG)")
+            return
+        quick = {EntityType.WATER: ("Export Water", "Export Water (JSON + Mask)"),
+                 EntityType.ROADSIDE: ("Export Roadside Objects", "Export Roadside Objects (JSON)")}
+        if entity is not None and entity.entity_type in quick:
+            self.form_widget.setVisible(False)
+            self.no_selection_label.setVisible(False)
+            self.export_button.setVisible(True)
+            self.title_label.setText(quick[entity.entity_type][0])
+            self.export_button.setText(quick[entity.entity_type][1])
+            return
+        if entity is not None and entity.entity_type == EntityType.FOLIAGE:
+            self.form_widget.setVisible(False)
+            self.no_selection_label.setVisible(False)
+            self.export_button.setVisible(True)
+            self.title_label.setText("Export Foliage")
+            self.export_button.setText("Export Foliage (JSON + Density)")
+            return
+        
         # Show/hide appropriate widgets
         self.form_widget.setVisible(is_exportable)
         self.export_button.setVisible(is_exportable)
@@ -329,6 +361,32 @@ class ExportPanel(QWidget):
     def on_export_clicked(self):
         """Handle export button click."""
         if not self.current_entity or not self.editor_window:
+            return
+        
+        if self.current_entity.entity_type in (EntityType.ROAD, EntityType.FOLIAGE, EntityType.GROUND_COVER,
+                                               EntityType.WATER, EntityType.ROADSIDE):
+            from src.core.exporter import (export_roads, export_foliage, export_ground_cover, export_water,
+                                           export_roadside)
+            base = self.editor_window.project_manager.current_project_path or ""
+            out_dir = os.path.join(base, "output") if base else "output"
+            if self.current_entity.entity_type == EntityType.ROAD:
+                ok, msg, files = export_roads(self.current_entity, out_dir)
+            elif self.current_entity.entity_type == EntityType.GROUND_COVER:
+                ok, msg, files = export_ground_cover(self.current_entity, out_dir)
+            elif self.current_entity.entity_type == EntityType.WATER:
+                ok, msg, files = export_water(self.current_entity, out_dir)
+            elif self.current_entity.entity_type == EntityType.ROADSIDE:
+                rd = self.editor_window.render_data
+                ok, msg, files = export_roadside(self.current_entity, out_dir,
+                                                 rd.heightmap if rd is not None else None)
+            else:
+                rd = self.editor_window.render_data
+                ok, msg, files = export_foliage(self.current_entity, out_dir,
+                                                rd.heightmap if rd is not None else None)
+            if ok:
+                QMessageBox.information(self, "Export Complete", msg + ":\n" + "\n".join(files))
+            else:
+                QMessageBox.critical(self, "Export Error", msg)
             return
         
         # Get export settings

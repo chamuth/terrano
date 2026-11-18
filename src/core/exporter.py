@@ -258,6 +258,199 @@ def get_export_filename(entity, format_str):
     return filename + ext
 
 
+def export_roads(road_entity, output_dir, basename=None):
+    """
+    Export a RoadNetworkEntity's last generated network:
+      <basename>_roads.json    centrelines per road: class, width, material, [x, y(height), z]
+      <basename>_roadmask.png  RGB surface coverage (R = A, G = B, B = C roads)
+    Returns (success, message, files).
+    """
+    import json
+    try:
+        os.makedirs(output_dir, exist_ok=True)
+        if basename is None:
+            basename = road_entity.name if road_entity._has_custom_name else road_entity.id
+        basename = basename.replace("/", "_").replace("\\", "_")
+        classes = road_entity.class_params()
+        data = road_entity.network.to_dict(size=road_entity.terrain_size)
+        for road, r in zip(data["roads"], road_entity.network.roads):
+            from src.core.roads import road_params
+            p = road_params(r, classes)
+            road["width"] = p.width
+            road["shoulder"] = p.shoulder
+            road["decal_material"] = p.decal_material
+            road["lanes"] = p.lanes
+        json_path = os.path.join(output_dir, f"{basename}_roads.json")
+        with open(json_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=1)
+        files = [json_path]
+        masks = road_entity.road_masks
+        if masks:
+            rgb = np.dstack([masks.get(c, np.zeros_like(next(iter(masks.values())))) for c in "ABC"])
+            png_path = os.path.join(output_dir, f"{basename}_roadmask.png")
+            Image.fromarray(rgb.astype(np.uint8), mode="RGB").save(png_path)
+            files.append(png_path)
+        return True, f"Exported {len(data['roads'])} roads", files
+    except Exception as e:
+        return False, f"Road export failed: {e}", []
+
+
+def export_foliage(foliage_entity, output_dir, heightmap=None, basename=None):
+    """
+    Export a FoliageEntity's last placement:
+      <basename>_foliage.json          per tier: item types and columns x, y (height), z, yaw, scale, type
+      <basename>_foliage_density.png   RGBA relative density (R canopy, G small trees, B shrubs, A clutter)
+      <basename>_rocks_density.png     greyscale relative density of the Rocks tier
+    heightmap: final heightmap (CPU) for instance heights; omitted -> no "y" column.
+    Returns (success, message, files).
+    """
+    import json
+    from src.core.foliage import bilinear_heights
+    try:
+        os.makedirs(output_dir, exist_ok=True)
+        if basename is None:
+            basename = foliage_entity.name if foliage_entity._has_custom_name else foliage_entity.id
+        basename = basename.replace("/", "_").replace("\\", "_")
+        fol, size = foliage_entity.foliage, foliage_entity.terrain_size
+        heights_fn = None
+        if heightmap is not None:
+            hm = np.asarray(to_cpu(heightmap), dtype=np.float32)
+            heights_fn = lambda xz: bilinear_heights(hm, xz, size)
+        data = fol.to_dict(foliage_entity.tier_params(), heights_fn, size)
+        json_path = os.path.join(output_dir, f"{basename}_foliage.json")
+        with open(json_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, separators=(",", ":"))
+        files = [json_path]
+        if fol.density:
+            shape = next(iter(fol.density.values())).shape
+            to8 = lambda a: np.clip(a * 255.0 + 0.5, 0, 255).astype(np.uint8)  # noqa: E731
+            rgba = np.dstack([fol.density.get(t, np.zeros(shape, np.float32))
+                              for t in ("Canopy", "Small Trees", "Shrubs", "Clutter")])
+            png_path = os.path.join(output_dir, f"{basename}_foliage_density.png")
+            Image.fromarray(to8(rgba), mode="RGBA").save(png_path)
+            files.append(png_path)
+            if "Rocks" in fol.density:
+                png_path = os.path.join(output_dir, f"{basename}_rocks_density.png")
+                Image.fromarray(to8(fol.density["Rocks"]), mode="L").save(png_path)
+                files.append(png_path)
+        return True, f"Exported {fol.count():,} foliage instances", files
+    except Exception as e:
+        return False, f"Foliage export failed: {e}", []
+
+
+def export_ground_cover(entity, output_dir, basename=None):
+    """
+    Export a GroundCoverEntity's last painting:
+      <basename>_groundcover.png          8-bit layer index per pixel (255 = unpainted)
+      <basename>_groundcover_preview.png  RGB preview colours
+      <basename>_groundcover.json         legend: index -> layer, material, colour
+    Returns (success, message, files).
+    """
+    import json
+    from src.core.ground_cover import preview_rgb
+    try:
+        if entity.index_map is None:
+            return False, "Ground cover has not been generated yet", []
+        os.makedirs(output_dir, exist_ok=True)
+        if basename is None:
+            basename = entity.name if entity._has_custom_name else entity.id
+        basename = basename.replace("/", "_").replace("\\", "_")
+        idx = entity.index_map
+        files = []
+        p = os.path.join(output_dir, f"{basename}_groundcover.png")
+        Image.fromarray(idx, mode="L").save(p)
+        files.append(p)
+        rgb = preview_rgb(idx, entity.layer_colors(), max_resolution=idx.shape[0])
+        p = os.path.join(output_dir, f"{basename}_groundcover_preview.png")
+        Image.fromarray(np.clip(rgb * 255.0 + 0.5, 0, 255).astype(np.uint8), mode="RGB").save(p)
+        files.append(p)
+        counts = np.bincount(idx.ravel(), minlength=256)
+        legend = {"terrain_size": entity.terrain_size, "unpainted": 255, "layers": []}
+        for i, layer in enumerate(entity.layer_params()):
+            legend["layers"].append({"index": i, "layer": layer.name, "material": layer.material,
+                                     "enabled": layer.enabled, "color": layer.color,
+                                     "coverage": round(float(counts[i]) / idx.size, 4)})
+        p = os.path.join(output_dir, f"{basename}_groundcover.json")
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(legend, f, indent=1)
+        files.append(p)
+        return True, "Exported ground cover", files
+    except Exception as e:
+        return False, f"Ground cover export failed: {e}", []
+
+
+def _basename(entity, basename):
+    if basename is None:
+        basename = entity.name if entity._has_custom_name else entity.id
+    return basename.replace("/", "_").replace("\\", "_")
+
+
+def export_water(entity, output_dir, basename=None):
+    """
+    Export a WaterEntity's last result:
+      <basename>_water.json   rivers (x, surface, z points with width/depth), lakes/swamps
+                              (level, area, water blocks) and the sea level
+      <basename>_water.png    8-bit wet mask (255 = water)
+    Returns (success, message, files).
+    """
+    import json
+    try:
+        ws = entity.water
+        if ws.level_map is None:
+            return False, "Water has not been generated yet", []
+        os.makedirs(output_dir, exist_ok=True)
+        basename = _basename(entity, basename)
+        files = []
+        p = os.path.join(output_dir, f"{basename}_water.json")
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(ws.to_dict(), f, separators=(",", ":"))
+        files.append(p)
+        p = os.path.join(output_dir, f"{basename}_water.png")
+        Image.fromarray((ws.wet_map.astype(np.uint8) * 255), mode="L").save(p)
+        files.append(p)
+        return True, (f"Exported {len(ws.rivers)} rivers and {len(ws.bodies)} lakes/swamps"
+                      + (f", sea at {ws.sea_level:g} m" if ws.sea_level is not None else "")), files
+    except Exception as e:
+        return False, f"Water export failed: {e}", []
+
+
+def export_roadside(entity, output_dir, heightmap=None, basename=None):
+    """
+    Export a RoadsideEntity's placement as <basename>_roadside.json: per category the object
+    names per slot and columns x, y (height; road height for guardrails), z, yaw, pitch, slot.
+    """
+    import json
+    from src.core.foliage import bilinear_heights
+    try:
+        os.makedirs(output_dir, exist_ok=True)
+        basename = _basename(entity, basename)
+        size = entity.terrain_size
+        hm = None if heightmap is None else np.asarray(to_cpu(heightmap), dtype=np.float32)
+        out = {"terrain_size": size, "categories": {}}
+        total = 0
+        for cat, items in entity.roadside.categories.items():
+            objects, scale, yaw_off, h_off = entity.export_settings(cat)
+            y = np.array(items.z, dtype=np.float64)
+            ground = np.isnan(y)
+            if ground.any() and hm is not None:
+                y[ground] = bilinear_heights(hm, items.xz[ground], size)
+            out["categories"][cat] = {
+                "objects": objects, "scale": scale,
+                "x": np.round(items.xz[:, 0], 3).tolist(), "y": [None if np.isnan(v) else round(float(v + h_off), 3)
+                                                                 for v in y],
+                "z": np.round(items.xz[:, 1], 3).tolist(),
+                "yaw": np.round(items.yaw + yaw_off, 5).tolist(), "pitch": np.round(items.pitch, 5).tolist(),
+                "slot": items.variant.astype(int).tolist(),
+            }
+            total += len(items)
+        p = os.path.join(output_dir, f"{basename}_roadside.json")
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(out, f, separators=(",", ":"))
+        return True, f"Exported {total:,} roadside objects", [p]
+    except Exception as e:
+        return False, f"Roadside export failed: {e}", []
+
+
 def export_all(root_entity, render_data, output_folder, progress_callback=None):
     """
     Batch export all terrain and mask entities.
@@ -286,6 +479,16 @@ def export_all(root_entity, render_data, output_folder, progress_callback=None):
             elif entity.entity_type == EntityType.MASK:
                 # Export mask
                 exportable.append(('mask', entity))
+            elif entity.entity_type == EntityType.ROAD:
+                exportable.append(('roads', entity))
+            elif entity.entity_type == EntityType.FOLIAGE:
+                exportable.append(('foliage', entity))
+            elif entity.entity_type == EntityType.GROUND_COVER:
+                exportable.append(('ground', entity))
+            elif entity.entity_type == EntityType.WATER:
+                exportable.append(('water', entity))
+            elif entity.entity_type == EntityType.ROADSIDE:
+                exportable.append(('roadside', entity))
             
             # Recurse
             for child in entity.get_children():
@@ -301,6 +504,40 @@ def export_all(root_entity, render_data, output_folder, progress_callback=None):
         total = len(exportable)
         
         for idx, (entity_type, entity) in enumerate(exportable):
+            if entity_type == 'roads':
+                if progress_callback:
+                    progress_callback(entity.name, idx + 1, total)
+                success, msg, files = export_roads(entity, output_folder)
+                if success:
+                    exported_files += files
+                continue
+            if entity_type == 'ground':
+                if progress_callback:
+                    progress_callback(entity.name, idx + 1, total)
+                success, msg, files = export_ground_cover(entity, output_folder)
+                if success:
+                    exported_files += files
+                continue
+            if entity_type in ('water', 'roadside'):
+                if progress_callback:
+                    progress_callback(entity.name, idx + 1, total)
+                if entity_type == 'water':
+                    success, msg, files = export_water(entity, output_folder)
+                else:
+                    hm = render_data.heightmap if render_data is not None else None
+                    success, msg, files = export_roadside(entity, output_folder, hm)
+                if success:
+                    exported_files += files
+                continue
+            if entity_type == 'foliage':
+                if progress_callback:
+                    progress_callback(entity.name, idx + 1, total)
+                hm = render_data.heightmap if render_data is not None else None
+                success, msg, files = export_foliage(entity, output_folder, hm)
+                if success:
+                    exported_files += files
+                continue
+            
             # Get export settings from entity
             resolution = int(entity.get_property("Export Resolution"))
             format_str = entity.get_property("Export Format")

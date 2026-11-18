@@ -69,6 +69,31 @@ class HierarchyPanel(QWidget):
         self.add_mask_action.setToolTip("Add Mask")
         self.add_mask_action.triggered.connect(lambda: self.add_entity_to_selection(EntityType.MASK))
         
+        # Road Network (no asset: painted icon)
+        self.add_road_action = self.toolbar.addAction(self._road_icon(), "")
+        self.add_road_action.setToolTip("Add Road Network")
+        self.add_road_action.triggered.connect(lambda: self.add_entity_to_selection(EntityType.ROAD))
+
+        # Foliage (no asset: painted icon)
+        self.add_foliage_action = self.toolbar.addAction(self._foliage_icon(), "")
+        self.add_foliage_action.setToolTip("Add Foliage")
+        self.add_foliage_action.triggered.connect(lambda: self.add_entity_to_selection(EntityType.FOLIAGE))
+
+        # Ground Cover (no asset: painted icon)
+        self.add_ground_action = self.toolbar.addAction(self._ground_icon(), "")
+        self.add_ground_action.setToolTip("Add Ground Cover")
+        self.add_ground_action.triggered.connect(lambda: self.add_entity_to_selection(EntityType.GROUND_COVER))
+
+        # Water (no asset: painted icon)
+        self.add_water_action = self.toolbar.addAction(self._water_icon(), "")
+        self.add_water_action.setToolTip("Add Water (place before Road Networks)")
+        self.add_water_action.triggered.connect(lambda: self.add_entity_to_selection(EntityType.WATER))
+
+        # Roadside objects (no asset: painted icon)
+        self.add_roadside_action = self.toolbar.addAction(self._roadside_icon(), "")
+        self.add_roadside_action.setToolTip("Add Roadside Objects (place after Road Networks)")
+        self.add_roadside_action.triggered.connect(lambda: self.add_entity_to_selection(EntityType.ROADSIDE))
+        
         # Tree
         self.tree = QTreeWidget()
         self.tree.setHeaderLabel("Hierarchy")
@@ -126,10 +151,15 @@ class HierarchyPanel(QWidget):
 
     def set_root(self, root_entity):
         """Replace the root entity and refresh"""
-        self.root_entity = root_entity
-        # Note: We connect structure_changed recursively in add_node, 
-        # so we don't strictly need to connect root here, but it's safe.
-        # self.root_entity.structure_changed.connect(self.refresh_tree)
+        if root_entity is not self.root_entity:
+            if self.root_entity is not None:
+                try:
+                    self.root_entity.structure_changed.disconnect(self.refresh_tree)
+                except TypeError:
+                    pass
+            self.root_entity = root_entity
+            # Only the root drives refresh_tree (structure changes bubble up to it)
+            self.root_entity.structure_changed.connect(self.refresh_tree)
         self.refresh_tree()
 
     def add_node(self, entity, parent_item):
@@ -142,17 +172,16 @@ class HierarchyPanel(QWidget):
         self.entity_lookup[entity.id] = entity
         
         # Connect to changes
-        try:
-            entity.changed.disconnect(self.on_entity_changed)
-            entity.renamed.disconnect(self.on_entity_renamed)
-            entity.structure_changed.disconnect(self.refresh_tree)
-            entity.status_changed.disconnect(self.on_entity_status_changed)
-        except:
-            pass
-        entity.changed.connect(self.on_entity_changed)
-        entity.renamed.connect(self.on_entity_renamed)
-        entity.structure_changed.connect(self.refresh_tree)
-        entity.status_changed.connect(self.on_entity_status_changed)
+        # structure_changed is NOT connected per entity: it bubbles up to the root, which
+        # alone triggers refresh_tree (connecting every level rebuilt the tree once per level).
+        for signal, slot in ((entity.changed, self.on_entity_changed),
+                             (entity.renamed, self.on_entity_renamed),
+                             (entity.status_changed, self.on_entity_status_changed)):
+            try:
+                signal.disconnect(slot)
+            except TypeError:
+                pass  # wasn't connected yet
+            signal.connect(slot)
         
         parent_item.addChild(item)
         
@@ -242,7 +271,8 @@ class HierarchyPanel(QWidget):
         pt = parent_entity.entity_type
         
         # Leaves
-        if pt == EntityType.GENERATOR or pt == EntityType.FILTER:
+        if pt in (EntityType.GENERATOR, EntityType.FILTER, EntityType.ROAD, EntityType.FOLIAGE,
+                  EntityType.GROUND_COVER, EntityType.WATER, EntityType.ROADSIDE):
             return False
             
         # Containers
@@ -423,6 +453,11 @@ class HierarchyPanel(QWidget):
             self.add_gen_action.setEnabled(False)
             self.add_filter_action.setEnabled(False)
             self.add_mask_action.setEnabled(False)
+            self.add_road_action.setEnabled(False)
+            self.add_foliage_action.setEnabled(False)
+            self.add_ground_action.setEnabled(False)
+            self.add_water_action.setEnabled(False)
+            self.add_roadside_action.setEnabled(False)
             return
             
         ent = self.get_entity_from_item(items[0])
@@ -435,6 +470,11 @@ class HierarchyPanel(QWidget):
         self.add_gen_action.setEnabled(can_add)
         self.add_filter_action.setEnabled(can_add)
         self.add_mask_action.setEnabled(can_add)
+        self.add_road_action.setEnabled(can_add)
+        self.add_foliage_action.setEnabled(can_add)
+        self.add_ground_action.setEnabled(can_add)
+        self.add_water_action.setEnabled(can_add)
+        self.add_roadside_action.setEnabled(can_add)
 
     def add_entity_to_selection(self, e_type):
         items = self.tree.selectedItems()
@@ -479,7 +519,131 @@ class HierarchyPanel(QWidget):
             return FilterEntity("New Filter")
         elif e_type == EntityType.MASK:
             return MaskEntity("New Mask")
+        elif e_type == EntityType.ROAD:
+            from src.core.road_entity import RoadNetworkEntity
+            return RoadNetworkEntity("New Road Network")
+        elif e_type == EntityType.FOLIAGE:
+            from src.core.foliage_entity import FoliageEntity
+            return FoliageEntity("New Foliage")
+        elif e_type == EntityType.GROUND_COVER:
+            from src.core.ground_cover_entity import GroundCoverEntity
+            return GroundCoverEntity("New Ground Cover")
+        elif e_type == EntityType.WATER:
+            from src.core.water_entity import WaterEntity
+            return WaterEntity("New Water")
+        elif e_type == EntityType.ROADSIDE:
+            from src.core.roadside_entity import RoadsideEntity
+            return RoadsideEntity("New Roadside")
         return None
+
+    @staticmethod
+    def _road_icon(size=32):
+        """Toolbar icon for road networks (there is no asset): a curved road with a dashed centre line."""
+        from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor, QPainterPath
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        path = QPainterPath()
+        path.moveTo(size * 0.15, size * 0.9)
+        path.cubicTo(size * 0.2, size * 0.45, size * 0.8, size * 0.6, size * 0.85, size * 0.1)
+        painter.setPen(QPen(QColor("#c8c8c8"), size * 0.28))
+        painter.drawPath(path)
+        dash = QPen(QColor("#f0b429"), size * 0.06)
+        dash.setDashPattern([2.0, 2.0])
+        painter.setPen(dash)
+        painter.drawPath(path)
+        painter.end()
+        return QIcon(pixmap)
+
+    @staticmethod
+    def _foliage_icon(size=32):
+        """Toolbar icon for foliage (there is no asset): two conifers."""
+        from PyQt6.QtGui import QPixmap, QPainter, QColor, QPolygonF
+        from PyQt6.QtCore import QPointF
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        for cx, top, w, color in ((0.35, 0.08, 0.5, "#3f8f46"), (0.7, 0.3, 0.4, "#6cbf5a")):
+            painter.setBrush(QColor("#7a5230"))
+            painter.drawRect(int(size * (cx - 0.04)), int(size * 0.8), int(size * 0.08), int(size * 0.15))
+            painter.setBrush(QColor(color))
+            painter.drawPolygon(QPolygonF([QPointF(size * cx, size * top),
+                                           QPointF(size * (cx - w / 2), size * 0.84),
+                                           QPointF(size * (cx + w / 2), size * 0.84)]))
+        painter.end()
+        return QIcon(pixmap)
+
+    @staticmethod
+    def _ground_icon(size=32):
+        """Toolbar icon for ground cover (there is no asset): grass blades on a soil strip."""
+        from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#8a6a44"))
+        painter.drawRect(int(size * 0.08), int(size * 0.74), int(size * 0.84), int(size * 0.16))
+        for i, (x, h, c) in enumerate(((0.2, 0.45, "#6cbf5a"), (0.35, 0.6, "#3f8f46"), (0.5, 0.5, "#8db35a"),
+                                       (0.65, 0.62, "#3f8f46"), (0.8, 0.42, "#6cbf5a"))):
+            painter.setPen(QPen(QColor(c), size * 0.08))
+            lean = -0.06 if i % 2 else 0.06
+            painter.drawLine(int(size * x), int(size * 0.76), int(size * (x + lean)), int(size * (0.76 - h)))
+        painter.end()
+        return QIcon(pixmap)
+
+    @staticmethod
+    def _water_icon(size=32):
+        """Toolbar icon for water (there is no asset): a drop above waves."""
+        from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor, QPainterPath
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#3d8fe0"))
+        drop = QPainterPath()
+        drop.moveTo(size * 0.5, size * 0.06)
+        drop.cubicTo(size * 0.62, size * 0.25, size * 0.75, size * 0.38, size * 0.75, size * 0.5)
+        drop.cubicTo(size * 0.75, size * 0.66, size * 0.25, size * 0.66, size * 0.25, size * 0.5)
+        drop.cubicTo(size * 0.25, size * 0.38, size * 0.38, size * 0.25, size * 0.5, size * 0.06)
+        painter.drawPath(drop)
+        painter.setPen(QPen(QColor("#7fc0ff"), size * 0.07))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        for y in (0.76, 0.9):
+            wave = QPainterPath()
+            wave.moveTo(size * 0.08, size * y)
+            wave.cubicTo(size * 0.3, size * (y - 0.08), size * 0.4, size * (y + 0.08), size * 0.5, size * y)
+            wave.cubicTo(size * 0.6, size * (y - 0.08), size * 0.7, size * (y + 0.08), size * 0.92, size * y)
+            painter.drawPath(wave)
+        painter.end()
+        return QIcon(pixmap)
+
+    @staticmethod
+    def _roadside_icon(size=32):
+        """Toolbar icon for roadside objects (there is no asset): a warning sign and a guardrail."""
+        from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor, QPolygonF
+        from PyQt6.QtCore import QPointF
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(QColor("#9a9a9a"), size * 0.07))
+        painter.drawLine(int(size * 0.5), int(size * 0.45), int(size * 0.5), int(size * 0.75))
+        painter.setPen(QPen(QColor("#202020"), size * 0.04))
+        painter.setBrush(QColor("#f0b429"))
+        painter.drawPolygon(QPolygonF([QPointF(size * 0.5, size * 0.05), QPointF(size * 0.2, size * 0.5),
+                                       QPointF(size * 0.8, size * 0.5)]))
+        painter.setPen(QPen(QColor("#d0d0d8"), size * 0.09))
+        painter.drawLine(int(size * 0.05), int(size * 0.8), int(size * 0.95), int(size * 0.8))
+        painter.setPen(QPen(QColor("#8a8a90"), size * 0.06))
+        for x in (0.15, 0.5, 0.85):
+            painter.drawLine(int(size * x), int(size * 0.8), int(size * x), int(size * 0.96))
+        painter.end()
+        return QIcon(pixmap)
 
     def open_context_menu(self, position):
         item = self.tree.itemAt(position)
@@ -496,6 +660,11 @@ class HierarchyPanel(QWidget):
             menu.addAction("Add Generator", lambda: self.safe_add(entity, EntityType.GENERATOR))
             menu.addAction("Add Filter", lambda: self.safe_add(entity, EntityType.FILTER))
             menu.addAction("Add Mask", lambda: self.safe_add(entity, EntityType.MASK))
+            menu.addAction("Add Road Network", lambda: self.safe_add(entity, EntityType.ROAD))
+            menu.addAction("Add Foliage", lambda: self.safe_add(entity, EntityType.FOLIAGE))
+            menu.addAction("Add Ground Cover", lambda: self.safe_add(entity, EntityType.GROUND_COVER))
+            menu.addAction("Add Water", lambda: self.safe_add(entity, EntityType.WATER))
+            menu.addAction("Add Roadside Objects", lambda: self.safe_add(entity, EntityType.ROADSIDE))
             menu.addSeparator()
             
         # Toggle Enable

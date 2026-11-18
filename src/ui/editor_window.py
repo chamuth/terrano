@@ -1,5 +1,6 @@
 import sys
 import os
+import numpy as np
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QDockWidget, QStatusBar, QLabel, QProgressBar, QWidget,
                              QMenuBar, QMenu, QInputDialog, QMessageBox, QDialog, QListWidget, QDialogButtonBox, QVBoxLayout, QPushButton)
 from PyQt6.QtCore import Qt, QTimer, QSettings
@@ -12,7 +13,8 @@ from src.ui.panels.inspector import InspectorPanel
 from src.ui.panels.export import ExportPanel
 from src.ui.viewport import TerrainViewport
 from src.ui.heightmap_viewport import HeightmapViewport
-from src.core.roads import RoadNetwork
+from src.core.roads import CLASS_COLORS
+from src.ui.road_editor import RoadEditController
 from src.ui.terrain_worker import TerrainWorker
 from src.ui.panels.resources import ResourcesPanel
 from src.ui.terrain_worker import TerrainWorker
@@ -39,26 +41,36 @@ class EditorWindow(QMainWindow):
         
         # We also need the raw TerrainData for the Viewport to render
         self.render_data = TerrainData(size=512)
-        self.road_net = RoadNetwork()
         
         # Project Management
         self.project_manager = ProjectManager()
+
+        # BeamNG asset library (game content, mods, project assets), indexed in the background
+        from src.ui.asset_service import AssetService
+        self.asset_service = AssetService(self.settings)
         
         # Undo Stack
         self.undo_stack = QUndoStack(self)
         
-        # Threading
+        # Threading: at most one worker runs at a time. A request made while one is running
+        # cancels it and sets pending_update; the next run starts once it has exited.
         self.terrain_worker = None
         self.pending_update = False
         self.initial_fit_done = False
-        
+
         # Debounce timer (wait for user to stop adjusting before regenerating)
         self.update_timer = QTimer()
         self.update_timer.setSingleShot(True)
         self.update_timer.timeout.connect(self.reprocess_terrain)
+
+        # Mask preview is computed on the UI thread; coalesce bursts of change signals
+        self.mask_view_timer = QTimer()
+        self.mask_view_timer.setSingleShot(True)
+        self.mask_view_timer.timeout.connect(self.update_mask_view)
         
         # Draw Mode State
         self.is_drawing_mode = False
+        self.is_road_edit_mode = False
         
         self.init_ui()
         
@@ -90,6 +102,9 @@ class EditorWindow(QMainWindow):
         
         # Generate initial terrain
         self.reprocess_terrain()
+
+        # Index BeamNG assets in the background (cached; only changed zips are re-read)
+        self.asset_service.rescan()
     
     def init_ui(self):
         # 1. Dock Viewports (No Central Widget)
@@ -102,7 +117,8 @@ class EditorWindow(QMainWindow):
         # 3D Viewport Dock
         self.dock_viewport_3d = QDockWidget("3D Scene", self)
         self.dock_viewport_3d.setObjectName("Viewport3D")
-        self.viewport_3d = TerrainViewport(self.render_data, self.road_net, on_paint_callback=self.on_paint)
+        self.viewport_3d = TerrainViewport(self.render_data, on_paint_callback=self.on_paint)
+        self.road_editor = RoadEditController(self.undo_stack, self.refresh_road_overlay)
         self.dock_viewport_3d.setWidget(self.viewport_3d)
         self.dock_viewport_3d.setMinimumSize(0, 0)
         self.addDockWidget(Qt.DockWidgetArea.TopDockWidgetArea, self.dock_viewport_3d)
@@ -162,6 +178,18 @@ class EditorWindow(QMainWindow):
         
         # Tabify with Hierarchy
         self.tabifyDockWidget(self.dock_hierarchy, self.dock_resources)
+
+        # 3d. Asset Browser (Dock Bottom): BeamNG game / mod / project assets
+        from src.ui.panels.asset_browser_panel import AssetBrowserPanel
+        self.dock_assets = QDockWidget("Asset Browser", self)
+        self.dock_assets.setObjectName("AssetBrowser")
+        self.asset_browser = AssetBrowserPanel(self.asset_service, self)
+        self.dock_assets.setWidget(self.asset_browser)
+        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.dock_assets)
+        self.project_manager.resource_manager.resources_changed.connect(
+            lambda: self.asset_service.set_project_dir(self.project_manager.current_project_path))
+        self.asset_service.scan_progress.connect(self._on_asset_scan_progress)
+        self.asset_service.catalog_changed.connect(self._on_assets_indexed)
         
         # 4. Status Bar
         self.status_bar = QStatusBar()
@@ -265,6 +293,18 @@ class EditorWindow(QMainWindow):
         export_all_action.setShortcut("Ctrl+E")
         export_all_action.triggered.connect(self.export_all_dialog)
         file_menu.addAction(export_all_action)
+
+        import_asset_action = QAction("&Import Asset...", self)
+        import_asset_action.triggered.connect(self.import_asset_dialog)
+        file_menu.addAction(import_asset_action)
+
+        new_level_action = QAction("Create BeamNG &Level...", self)
+        new_level_action.triggered.connect(self.create_beamng_level_dialog)
+        file_menu.addAction(new_level_action)
+
+        beamng_action = QAction("Export into Existing &BeamNG Level...", self)
+        beamng_action.triggered.connect(self.export_beamng_dialog)
+        file_menu.addAction(beamng_action)
         
         file_menu.addSeparator()
         
@@ -289,7 +329,12 @@ class EditorWindow(QMainWindow):
         edit_menu.addAction(redo_action)
         
         edit_menu.addSeparator()
-        edit_menu.addAction(QAction("Preferences...", self, enabled=False))
+        prefs_action = QAction("Preferences...", self)
+        prefs_action.triggered.connect(self.show_preferences)
+        edit_menu.addAction(prefs_action)
+        rescan_action = QAction("Rescan BeamNG Assets", self)
+        rescan_action.triggered.connect(self.asset_service.rescan)
+        edit_menu.addAction(rescan_action)
         
         # -- View Menu --
         view_menu = menu_bar.addMenu("&View")
@@ -297,6 +342,23 @@ class EditorWindow(QMainWindow):
         fit_action.setShortcut("F")
         fit_action.triggered.connect(self.fit_to_view)
         view_menu.addAction(fit_action)
+
+        self.road_overlay_action = QAction("Show Road Overlay", self, checkable=True)
+        self.road_overlay_action.setChecked(True)
+        self.road_overlay_action.toggled.connect(self.set_road_overlay_visible)
+        view_menu.addAction(self.road_overlay_action)
+        self.foliage_overlay_action = QAction("Show Foliage Overlay", self, checkable=True)
+        self.foliage_overlay_action.setChecked(True)
+        self.foliage_overlay_action.toggled.connect(self.set_foliage_overlay_visible)
+        view_menu.addAction(self.foliage_overlay_action)
+        self.water_overlay_action = QAction("Show Water", self, checkable=True)
+        self.water_overlay_action.setChecked(True)
+        self.water_overlay_action.toggled.connect(self.set_water_overlay_visible)
+        view_menu.addAction(self.water_overlay_action)
+        self.roadside_overlay_action = QAction("Show Roadside Overlay", self, checkable=True)
+        self.roadside_overlay_action.setChecked(True)
+        self.roadside_overlay_action.toggled.connect(self.set_roadside_overlay_visible)
+        view_menu.addAction(self.roadside_overlay_action)
 
         # -- Window Menu --
         self.window_menu = menu_bar.addMenu("&Window")
@@ -313,7 +375,8 @@ class EditorWindow(QMainWindow):
         self.window_menu.clear()
         
         # 1. Dock Visibility Toggles
-        docks = [self.dock_viewport_3d, self.dock_viewport_2d, self.dock_hierarchy, self.dock_inspector]
+        docks = [self.dock_viewport_3d, self.dock_viewport_2d, self.dock_hierarchy, self.dock_inspector,
+                 self.dock_assets]
         for dock in docks:
             action = dock.toggleViewAction()
             self.window_menu.addAction(action)
@@ -458,13 +521,23 @@ class EditorWindow(QMainWindow):
         if self.is_drawing_mode:
             return
 
-        self.schedule_update()
-        self.update_mask_view()
+        self.schedule_update()  # also schedules the mask preview
+
+    def schedule_mask_view(self, delay_ms=50):
+        """Debounced update_mask_view (one change can emit several signals)"""
+        if not self.mask_view_timer.isActive():
+            self.mask_view_timer.start(delay_ms)
 
     def update_mask_view(self):
         """Check if selected entity is a mask and update 2D viewport"""
         entity = self.inspector.current_entity
-        if entity and entity.entity_type == EntityType.MASK:
+        if entity and entity.entity_type == EntityType.GROUND_COVER:
+            # Colour preview of the painted materials (recolours instantly; repaints after regeneration)
+            rgb = entity.preview(max_resolution=1024)
+            self.viewport_2d.set_mask(rgb)
+            if hasattr(self, 'viewport_3d'):
+                self.viewport_3d.set_mask(rgb)
+        elif entity and entity.entity_type == EntityType.MASK:
             # Generate mask preview
             # We need the terrain size and resolution
             # Resolution comes from root terrain
@@ -496,9 +569,9 @@ class EditorWindow(QMainWindow):
              if ent.id in self.hierarchy.items_map:
                  item = self.hierarchy.items_map[ent.id]
                  self.hierarchy.update_item_style(item, ent)
-        
-        self.update_mask_view()
-        
+
+        self.schedule_mask_view()
+
         # Pause update if drawing
         if self.is_drawing_mode:
             return
@@ -508,61 +581,73 @@ class EditorWindow(QMainWindow):
 
     def reprocess_terrain(self):
         """Generate terrain in background thread"""
-        # Cancel existing worker if running
-        if self.terrain_worker and self.terrain_worker.isRunning():
-            self.terrain_worker.stop()
-            try:
-                self.terrain_worker.finished.disconnect()
-            except:
-                pass
-            # Connect to deleteLater to ensure cleanup
-            self.terrain_worker.finished.connect(self.terrain_worker.deleteLater)
-            # DO NOT WAIT: blocking call freezes UI
-            # self.terrain_worker.wait()
-        
         # UI Feedback
         self.status_label.setText("Generating Terrain...")
         self.progress_indicator.startAnimation()
-        
-        # Start new worker
-        self.terrain_worker = TerrainWorker(self.root_terrain)
-        self.terrain_worker.finished.connect(self.on_terrain_generated)
-        self.terrain_worker.start()
-    
+
+        # Never run two workers concurrently: they would compete for CPU/GPU and race on
+        # the entity caches. Cancel the running one; _on_worker_finished starts the next.
+        if self.terrain_worker is not None and self.terrain_worker.isRunning():
+            self.terrain_worker.stop()
+            self.pending_update = True
+            return
+
+        self._start_worker()
+
+    def _start_worker(self):
+        self.pending_update = False
+        worker = TerrainWorker(self.root_terrain)
+        worker.result_ready.connect(self.on_terrain_generated)
+        worker.finished.connect(lambda w=worker: self._on_worker_finished(w))
+        self.terrain_worker = worker
+        worker.start()
+
+    def _on_worker_finished(self, worker):
+        """QThread.finished: the thread has exited (completed, cancelled or failed)"""
+        worker.deleteLater()
+        if worker is self.terrain_worker:
+            self.terrain_worker = None
+        if self.pending_update:
+            self._start_worker()
+        else:
+            self.progress_indicator.stopAnimation()
+
     def on_terrain_generated(self, heightmap, phys_size, elapsed_time=0.0):
         """Called when background terrain generation completes"""
-        
+
         # Check if resolution or scale changed
         if self.render_data.heightmap.shape != heightmap.shape or self.render_data.scale != phys_size:
-            # Re-initialize render data with new size
-            current_scale = phys_size
-            new_size = heightmap.shape[0]
-            
-            # Create new container
-            self.render_data = TerrainData(size=new_size, scale=current_scale)
-            
-            # Update viewport reference
-            if hasattr(self.viewport_3d, 'set_data'):
-                self.viewport_3d.set_data(self.render_data)
-                
+            # New container; set_data below rebuilds the viewports
+            self.render_data = TerrainData(size=heightmap.shape[0], scale=phys_size)
+            self.render_data.heightmap[:] = heightmap
+            self.viewport_3d.set_data(self.render_data)
             self.viewport_2d.set_data(self.render_data)
+        else:
+            self.render_data.heightmap[:] = heightmap
+            self.viewport_3d.update_mesh()
+            self.viewport_2d.update_image()
 
-        # Update render data content
-        self.render_data.heightmap[:] = heightmap
-        
-        # Update viewports
-        self.viewport_3d.update_mesh()
-        self.viewport_2d.update_image()
-        
+        self.refresh_road_overlay()
+        self.refresh_foliage_overlay()
+        self.refresh_water_overlay()
+        self.refresh_roadside_overlay()
+
+        # Feature masks depend on the heightmap: refresh the preview against the new one
+        ent = self.inspector.current_entity
+        if ent is not None and ent.entity_type == EntityType.MASK and ent.get_property("Type") == "Feature":
+            self.schedule_mask_view()
+        elif ent is not None and ent.entity_type == EntityType.GROUND_COVER:
+            self.schedule_mask_view()  # repainted: refresh the colour preview
+
         # UI Feedback
         self.status_label.setText(f"Ready ({elapsed_time*1000:.1f} ms)")
-        self.progress_indicator.stopAnimation()
-        
+        if not self.pending_update:
+            self.progress_indicator.stopAnimation()
+
         # Initial Fit
         if not self.initial_fit_done:
             self.fit_to_view()
-        if not self.initial_fit_done:
-            self.fit_to_view()
+            self.fit_to_view()  # second pass as before (one-time; may settle layout)
             self.initial_fit_done = True
 
     def start_drawing(self):
@@ -646,11 +731,298 @@ class EditorWindow(QMainWindow):
         return True
 
 
+    # --- Roads -------------------------------------------------------------------
+
+    def road_entities(self, enabled_only=True):
+        return self._entities_of_type(EntityType.ROAD, enabled_only)
+
+    def ground_cover_entities(self, enabled_only=True):
+        return self._entities_of_type(EntityType.GROUND_COVER, enabled_only)
+
+    def foliage_entities(self, enabled_only=True):
+        return self._entities_of_type(EntityType.FOLIAGE, enabled_only)
+
+    def water_entities(self, enabled_only=True):
+        return self._entities_of_type(EntityType.WATER, enabled_only)
+
+    def roadside_entities(self, enabled_only=True):
+        return self._entities_of_type(EntityType.ROADSIDE, enabled_only)
+
+    # --- Water / roadside overlays --------------------------------------------------
+
+    def set_water_overlay_visible(self, visible):
+        self.viewport_3d.show_water_overlay = visible
+        self.refresh_water_overlay()
+
+    def refresh_water_overlay(self):
+        if not hasattr(self, 'viewport_3d'):
+            return
+        vp = self.viewport_3d
+        waters = self.water_entities()
+        if not waters or not vp.show_water_overlay:
+            vp.set_water_overlay()
+            return
+        from src.core.water import merge_water
+        m = max((w.water.level_map.shape[0] for w in waters if w.water.level_map is not None), default=0)
+        level, _wet = merge_water(waters, m) if m else (None, None)
+        if level is not None:
+            # Rivers are drawn as lines; the surface mesh covers standing water
+            level = level.copy()
+        rivers = []
+        for w in waters:
+            for r in w.water.rivers:
+                step = max(1, len(r.points) // 1500)
+                rivers.append(np.column_stack([r.points[::step, 0], r.surface[::step] + 0.3, r.points[::step, 1]]))
+        vp.set_water_overlay(level, self.root_terrain.get_property("Size"), rivers)
+
+    def set_roadside_overlay_visible(self, visible):
+        self.viewport_3d.show_roadside_overlay = visible
+        self.refresh_roadside_overlay()
+
+    def refresh_roadside_overlay(self):
+        if not hasattr(self, 'viewport_3d'):
+            return
+        from src.core.roadside import CATEGORY_COLORS
+        vp = self.viewport_3d
+        pts, cols, segs, seg_cols = [], [], [], []
+        for ent in self.roadside_entities():
+            for cat, items in ent.roadside.categories.items():
+                if len(items) == 0:
+                    continue
+                y = np.array(items.z, dtype=np.float64)
+                ground = np.isnan(y)
+                if ground.any():
+                    y[ground] = vp.terrain_height(items.xz[ground, 0], items.xz[ground, 1])
+                rgba = np.asarray(CATEGORY_COLORS[cat], np.float32)
+                rail = items.length > 0
+                if rail.any():
+                    half = 0.5 * items.length[rail]
+                    yaw, pitch = items.yaw[rail], items.pitch[rail]
+                    d = np.column_stack([np.cos(yaw) * np.cos(pitch), np.sin(pitch), np.sin(yaw) * np.cos(pitch)])
+                    c = np.column_stack([items.xz[rail, 0], y[rail] + 0.8, items.xz[rail, 1]])
+                    segs.append(np.stack([c - d * half[:, None], c + d * half[:, None]], axis=1))
+                    seg_cols.append(np.tile(rgba, (int(rail.sum()), 1)))
+                other = ~rail
+                if other.any():
+                    pts.append(np.column_stack([items.xz[other, 0], y[other] + 2.0, items.xz[other, 1]]))
+                    cols.append(np.tile(rgba, (int(other.sum()), 1)))
+        vp.set_roadside_overlay(np.vstack(pts) if pts else None, np.vstack(cols) if cols else None,
+                                np.vstack(segs) if segs else None, np.vstack(seg_cols) if seg_cols else None)
+
+    def _entities_of_type(self, entity_type, enabled_only=True):
+        out = []
+        def walk(e):
+            if enabled_only and not e.get_property("Enabled"):
+                return
+            if e.entity_type == entity_type:
+                out.append(e)
+            for c in e.get_children():
+                walk(c)
+        walk(self.root_terrain)
+        return out
+
+    # --- Foliage -----------------------------------------------------------------
+
+    def set_foliage_overlay_visible(self, visible):
+        self.viewport_3d.show_foliage_overlay = visible
+        self.refresh_foliage_overlay()
+
+    def refresh_foliage_overlay(self):
+        if not hasattr(self, 'viewport_3d'):
+            return
+        from src.core.foliage import TIER_COLORS, TIER_MARKER_SIZE
+        vp = self.viewport_3d
+        if not vp.show_foliage_overlay or vp.terrain_data is None or vp.terrain_data.heightmap is None:
+            vp.set_foliage_overlay()
+            return
+        pts, cols, sizes = [], [], []
+        for ent in self.foliage_entities():
+            for name, tier in ent.foliage.tiers.items():
+                if len(tier) == 0:
+                    continue
+                y = vp.terrain_height(tier.xz[:, 0], tier.xz[:, 1])
+                pts.append(np.column_stack([tier.xz[:, 0], y + 1.0 * tier.scale, tier.xz[:, 1]]))
+                cols.append(np.tile(np.asarray(TIER_COLORS[name], np.float32), (len(tier), 1)))
+                sizes.append(TIER_MARKER_SIZE[name] * tier.scale * np.where(tier.group == 1, 2.5, 1.0))  # boulders
+        if not pts:
+            vp.set_foliage_overlay()
+            return
+        vp.set_foliage_overlay(np.vstack(pts), np.vstack(cols), np.concatenate(sizes))
+
+    def start_road_edit(self):
+        ent = self.inspector.current_entity
+        if ent is None or ent.entity_type != EntityType.ROAD:
+            return
+        self.is_road_edit_mode = True
+        self.road_editor.attach(ent)
+        self.viewport_3d.road_edit = self.road_editor
+        self.viewport_3d.canvas.native.setFocus()
+        self.dock_hierarchy.setDisabled(True)
+        self.dock_resources.setDisabled(True)
+        self.status_label.setText("ROAD EDIT: click to add points, right-click/Enter to finish a road, "
+                                  "drag a handle to move it, Del to delete, Backspace to undo a point")
+        self.inspector.build_ui()
+
+    def stop_road_edit(self):
+        if not self.is_road_edit_mode:
+            return
+        self.is_road_edit_mode = False
+        self.viewport_3d.road_edit = None
+        self.road_editor.detach()
+        self.dock_hierarchy.setDisabled(False)
+        self.dock_resources.setDisabled(False)
+        self.status_label.setText("Ready")
+        self.inspector.build_ui()
+
+    def set_road_overlay_visible(self, visible):
+        self.viewport_3d.show_road_overlay = visible
+        self.refresh_road_overlay()
+
+    def refresh_road_overlay(self):
+        if not hasattr(self, 'viewport_3d'):
+            return
+        vp = self.viewport_3d
+        lines, dests = [], []
+        for ent in self.road_entities():
+            net = ent.network
+            for road in net.roads:
+                if road.heights is None or len(road.points) < 2:
+                    continue
+                step = max(1, len(road.points) // 1500)
+                pts, h = road.points[::step], road.heights[::step]
+                if len(pts) < 2:
+                    continue
+                lines.append((CLASS_COLORS[road.cls], np.column_stack([pts[:, 0], h + 0.6, pts[:, 1]])))
+                for a, b in road.bridges:  # bridge decks in cyan
+                    bp = road.points[a:b + 1]
+                    lines.append(((0.2, 0.9, 1.0, 1.0),
+                                  np.column_stack([bp[:, 0], road.heights[a:b + 1] + 0.9, bp[:, 1]])))
+            for d in net.destinations:
+                y = float(vp.terrain_height(np.array([d.pos[0]]), np.array([d.pos[1]]))[0]) + 2.0
+                dests.append((CLASS_COLORS[d.cls], (d.pos[0], y, d.pos[1])))
+        handles, handle_lines = self.road_editor.overlay(vp.terrain_height)
+        vp.set_road_overlay(lines, dests, handles, handle_lines)
+
+    def import_asset_dialog(self):
+        from src.ui.dialogs.import_asset import ImportAssetDialog
+        ImportAssetDialog(self).exec()
+
+    def create_beamng_level_dialog(self):
+        from src.ui.dialogs.new_level import NewLevelDialog
+        if self.render_data is None or self.render_data.heightmap is None:
+            return
+        NewLevelDialog(self).exec()
+
+    def export_beamng_dialog(self):
+        from src.exporters.beamng import BeamNGExportOptions, export_level
+        from PyQt6.QtWidgets import QFormLayout, QLineEdit, QComboBox, QCheckBox
+        if self.render_data is None or self.render_data.heightmap is None:
+            return
+        start_dir = self.settings.value("beamng/last_level_dir", "")
+        level_dir = QFileDialog.getExistingDirectory(
+            self, "Select BeamNG level folder (e.g. a copy of a template level)", start_dir)
+        if not level_dir:
+            return
+        self.settings.setValue("beamng/last_level_dir", level_dir)
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Export to BeamNG")
+        form = QFormLayout(dialog)
+        from src.ui.widgets.resource_field import ResourceField
+        base = ResourceField(self.asset_service, "terrain_material", False,
+                             self.settings.value("beamng/base_material", "Grass"))
+        res = QComboBox()
+        res.addItems(["Auto", "512", "1024", "2048", "4096", "8192"])
+        block = QCheckBox("Write TerrainBlock (uncheck to export roads only)")
+        block.setChecked(True)
+        markings = QCheckBox("Road line markings (per-class settings on the Road Network)")
+        markings.setChecked(self.settings.value("beamng/markings", "true") == "true")
+        bridges = QCheckBox("Bridge decks (MeshRoad)")
+        bridges.setChecked(self.settings.value("beamng/bridges", "true") == "true")
+        water = QCheckBox("Export water (rivers, lakes, swamps, sea)")
+        water.setChecked(self.settings.value("beamng/water", "true") == "true")
+        water.setEnabled(bool(self.water_entities()))
+        roadside = QCheckBox("Export roadside objects (guardrails, poles, signs, lamps)")
+        roadside.setChecked(self.settings.value("beamng/roadside", "true") == "true")
+        roadside.setEnabled(bool(self.roadside_entities()))
+        foliage = QCheckBox("Export foliage (forest items)")
+        foliage.setChecked(self.settings.value("beamng/foliage", "true") == "true")
+        foliage.setEnabled(bool(self.foliage_entities()))
+        forest_mode = QComboBox()
+        forest_mode.addItems(["Replace level's forest (backed up)", "Keep level's forest and add"])
+        forest_mode.setCurrentIndex(1 if self.settings.value("beamng/forest_mode", "replace") == "merge" else 0)
+        form.addRow(QLabel(f"Level: {level_dir}\nTerrain, road, forest item and shape names must exist in this "
+                           "level (or the game's common content)."))
+        form.addRow("Base terrain material", base)
+        form.addRow("Resolution", res)
+        form.addRow(block)
+        form.addRow(markings)
+        form.addRow(bridges)
+        form.addRow(water)
+        form.addRow(roadside)
+        form.addRow(foliage)
+        form.addRow("Level forest", forest_mode)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        form.addRow(buttons)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self.settings.setValue("beamng/base_material", base.text())
+        mode = "merge" if forest_mode.currentIndex() == 1 else "replace"
+        self.settings.setValue("beamng/foliage", "true" if foliage.isChecked() else "false")
+        self.settings.setValue("beamng/forest_mode", mode)
+        for key, box in (("markings", markings), ("bridges", bridges), ("water", water), ("roadside", roadside)):
+            self.settings.setValue(f"beamng/{key}", "true" if box.isChecked() else "false")
+
+        options = BeamNGExportOptions(
+            resolution=0 if res.currentText() == "Auto" else int(res.currentText()),
+            base_material=base.text().strip() or "Grass",
+            write_terrain_block=block.isChecked(), markings=markings.isChecked(), bridges=bridges.isChecked(),
+            water=water.isChecked(), roadside=roadside.isChecked(),
+            foliage=foliage.isChecked(), forest_mode=mode)
+        if self.asset_service.scanned:
+            options.catalog = self.asset_service.catalog
+        size = self.root_terrain.get_property("Size")
+        ok, msg, _files = export_level(level_dir, self.render_data.heightmap, size,
+                                       self.road_entities(), options, self.foliage_entities(),
+                                       self.ground_cover_entities(), self.water_entities(),
+                                       self.roadside_entities())
+        if ok:
+            from src.exporters.beamng_level import install_project_assets
+            copied = install_project_assets(self.project_manager.current_project_path, level_dir)
+            if copied:
+                msg += f"\n\nCopied {copied} project asset files into art/terrano/."
+            QMessageBox.information(self, "BeamNG Export", msg)
+        else:
+            QMessageBox.critical(self, "BeamNG Export", msg)
+
+    def show_preferences(self):
+        from src.ui.dialogs.preferences import PreferencesDialog
+        PreferencesDialog(self.asset_service, self).exec()
+
+    def _on_asset_scan_progress(self, i, n, label):
+        if n and i < n:
+            self.status_label.setText(f"Indexing BeamNG assets {i}/{n}...")
+
+    def _on_assets_indexed(self):
+        st = self.asset_service.catalog.scan_stats
+        if st:
+            self.status_label.setText(f"Indexed {st.get('assets', 0):,} BeamNG assets")
+
     def closeEvent(self, event):
         if not self.check_unsaved_changes():
             event.ignore()
             return
             
+        # Don't destroy a running QThread
+        if self.terrain_worker is not None and self.terrain_worker.isRunning():
+            self.pending_update = False
+            self.terrain_worker.stop()
+            self.terrain_worker.wait()
+
+        self.asset_service.shutdown()
+
         # Save Session State
         self.settings.setValue("window/state", self.saveState())
         self.settings.setValue("window/geometry", self.saveGeometry())
@@ -760,6 +1132,7 @@ class EditorWindow(QMainWindow):
             
     def reload_scene(self, new_root):
         """Apply new root entity to the application state"""
+        self.stop_road_edit()
         self.root_terrain = new_root
         
         # Reconnect Global Signals
