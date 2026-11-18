@@ -20,6 +20,11 @@ class SceneSerializer:
         # We assume backward compatibility handling will be in deserialize/class code.
         for prop_name, prop_data in entity.properties.items():
             data["properties"][prop_name] = prop_data["value"]
+
+        # Non-property state (e.g. hand-placed road control points)
+        extra = entity.get_extra_data()
+        if extra is not None:
+            data["data"] = extra
             
         # Recurse
         for child in entity.get_children():
@@ -50,6 +55,21 @@ class SceneSerializer:
             entity = FilterEntity(name)
         elif type_str == "MASK":
             entity = MaskEntity(name)
+        elif type_str == "ROAD":
+            from src.core.road_entity import RoadNetworkEntity
+            entity = RoadNetworkEntity(name)
+        elif type_str == "FOLIAGE":
+            from src.core.foliage_entity import FoliageEntity
+            entity = FoliageEntity(name)
+        elif type_str == "GROUND_COVER":
+            from src.core.ground_cover_entity import GroundCoverEntity
+            entity = GroundCoverEntity(name)
+        elif type_str == "WATER":
+            from src.core.water_entity import WaterEntity
+            entity = WaterEntity(name)
+        elif type_str == "ROADSIDE":
+            from src.core.roadside_entity import RoadsideEntity
+            entity = RoadsideEntity(name)
         else:
             # Fallback or error
             print(f"Unknown entity type: {type_str}")
@@ -66,7 +86,10 @@ class SceneSerializer:
             # Safe set: only if property exists
             if key in entity.properties:
                 entity.set_property(key, value)
-                
+
+        if "data" in data:
+            entity.set_extra_data(data["data"])
+
         # 4. Restore Children
         children_data = data.get("children", [])
         for child_data in children_data:
