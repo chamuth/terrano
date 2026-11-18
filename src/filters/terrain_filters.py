@@ -46,9 +46,9 @@ class DistortByNoiseFilter:
             gen = PerlinNoiseGenerator(self.element_size, 4, 0.5, 2.0, self.seed, 1.0)
             potential = gen.generate(size, terrain_size)
             
-            # Compute gradients
+            # Compute gradients (on the backend the generator produced)
             # Gradient returns list [gy, gx] for 2D
-            grads = np.gradient(potential)
+            grads = xp.gradient(potential)
             gy, gx = grads[0], grads[1]
             
             # Curl: rotate 90 degrees
@@ -77,29 +77,27 @@ class DistortByNoiseFilter:
         result = heightmap.copy()
         step_size = 1.0 / self.substeps
         
+        # Pixel coordinates as broadcastable row/column vectors (built once, not per substep)
+        x_coords = xp.arange(size, dtype=xp.float32)[None, :]
+        y_coords = xp.arange(size, dtype=xp.float32)[:, None]
+        disp_x = (disp_x * step_size).astype(xp.float32)
+        disp_y = (disp_y * step_size).astype(xp.float32)
+
         for step in range(self.substeps):
-            # Create coordinate grids
-            # xp.mgrid works like np.mgrid
-            # but usually it returns a list/array of grids.
-            # dense meshgrid:
-            y_coords, x_coords = xp.mgrid[0:size, 0:size]
-            
-            # Apply displacement
-            x_new = x_coords + disp_x * step_size
-            y_new = y_coords + disp_y * step_size
-            
-            # Clamp to valid range
-            x_new = xp.clip(x_new, 0, size - 1)
-            y_new = xp.clip(y_new, 0, size - 1)
-            
+            # Apply displacement, clamped to valid range
+            x_new = xp.clip(x_coords + disp_x, 0, size - 1)
+            y_new = xp.clip(y_coords + disp_y, 0, size - 1)
+
             # Bilinear interpolation
-            x0 = xp.floor(x_new).astype(int)
-            x1 = xp.clip(x0 + 1, 0, size - 1)
-            y0 = xp.floor(y_new).astype(int)
-            y1 = xp.clip(y0 + 1, 0, size - 1)
+            x0f = xp.floor(x_new)
+            x0 = x0f.astype(xp.int32)
+            x1 = xp.minimum(x0 + 1, size - 1)
+            y0f = xp.floor(y_new)
+            y0 = y0f.astype(xp.int32)
+            y1 = xp.minimum(y0 + 1, size - 1)
             
-            wx = x_new - x0
-            wy = y_new - y0
+            wx = x_new - x0f  # float32 (float - int32 would promote to float64)
+            wy = y_new - y0f
             
             # Sample and interpolate
             # Note: indexing with arrays works in CuPy

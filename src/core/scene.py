@@ -1,18 +1,41 @@
 import numpy as np
 from src.core.backend import xp, ndimage, to_cpu, to_device, synchronize
 from PIL import Image
-# from scipy.ndimage import gaussian_filter, laplace # Removed, using backend.ndimage
+import hashlib
+import math
 import os
 import uuid
-import time
 from enum import Enum
 from PyQt6.QtCore import QObject, pyqtSignal
+
+
+class ProcessCancelled(Exception):
+    """Raised inside Entity.process when the caller's cancel check returns True."""
+
+
+def _make_version(entity_id, key):
+    """Deterministic version id for the data state produced by `entity_id` under `key`."""
+    return hashlib.blake2b(repr((entity_id, key)).encode(), digest_size=16).hexdigest()
+
+
+def _blend(heightmap, result, mask):
+    """Write `result` into `heightmap` in place, weighted by `mask` when present."""
+    if mask is not None:
+        heightmap[:] = heightmap * (1.0 - mask) + result * mask
+    else:
+        heightmap[:] = result
+
 
 class EntityType(Enum):
     ROOT = 0
     GENERATOR = 1
     FILTER = 2
     MASK = 3
+    ROAD = 4
+    FOLIAGE = 5
+    GROUND_COVER = 6
+    WATER = 7
+    ROADSIDE = 8
 
 class Entity(QObject):
     # Signal when properties change so Inspector/Viewport can update
@@ -45,58 +68,43 @@ class Entity(QObject):
 
         if parent:
             self.set_parent(parent)
-            
-        # Caching
+
+        # Caching (in memory only).
+        # _revision changes whenever an output-affecting property changes; together with the
+        # incoming data version it forms the cache key, so results are reused only when
+        # neither the input nor this node's settings changed.
         self.is_dirty = True
-        self._cached_output = None
-        self.last_input_version = None
+        self._dirty_epoch = 0
+        self._revision = 0
+        self._self_cache = None  # (key, output array of this node's own on_process)
         self.cache_dir = os.path.join(os.getcwd(), ".cache")
-        if not os.path.exists(self.cache_dir):
-            os.makedirs(self.cache_dir, exist_ok=True)
-            
+
     def set_cache_dir(self, directory, recursive=True):
-        """Update cache directory (e.g. when project is saved/loaded)"""
+        """Record the project cache directory (kept for project bookkeeping; nothing is written)."""
         self.cache_dir = directory
-        if not os.path.exists(self.cache_dir):
-             os.makedirs(self.cache_dir, exist_ok=True)
-             
         if recursive:
             for child in self._children:
                 child.set_cache_dir(directory, recursive=True)
-            
+
     def mark_dirty(self):
-        # Always emit changed because properties changed
+        # Emitting `changed` also dirties ancestors: each parent listens via on_child_changed.
+        self._dirty_epoch += 1
         self.changed.emit()
-        
-        if self.is_dirty:
-            return
-            
-        self.is_dirty = True
-        self.status_changed.emit(self)
-        
-        if self._parent:
-            self._parent.mark_dirty()
-        
-    def get_cache_path(self):
-        return os.path.join(self.cache_dir, f"{self.id}.npy")
+        if not self.is_dirty:
+            self.is_dirty = True
+            self.status_changed.emit(self)
 
-    def save_cache(self, data):
-        try:
-            # Validating data is on CPU before saving (numpy.save requires it)
-            cpu_data = to_cpu(data)
-            np.save(self.get_cache_path(), cpu_data)
-        except Exception as e:
-            print(f"Failed to save cache for {self.name}: {e}")
+    def _set_clean(self, epoch):
+        """Clear the dirty flag unless the entity was edited again while it was processing."""
+        if self.is_dirty and self._dirty_epoch == epoch:
+            self.is_dirty = False
+            self.status_changed.emit(self)
 
-    def load_cache(self):
-        path = self.get_cache_path()
-        if os.path.exists(path):
-            try:
-                return np.load(path)
-            except:
-                return None
-        return None
-            
+    def invalidate(self):
+        """Force recomputation of this node's own output (e.g. after external data changed)."""
+        self._revision += 1
+        self.mark_dirty()
+
     @property
     def name(self):
         return self._name
@@ -169,73 +177,113 @@ class Entity(QObject):
     def get_children(self):
         return self._children
 
-    def process(self, input_heightmap, mask=None, terrain_size=1000.0, input_version=None):
+    def preceding(self, entity_type):
+        """
+        Enabled entities of `entity_type` processed before this one: a pre-order walk from the
+        root that stops at self and skips disabled subtrees. Leaf nodes use it to read the
+        results of earlier nodes (e.g. roads, water, foliage).
+        """
+        root = self
+        while root._parent is not None:
+            root = root._parent
+        found = []
+
+        def walk(e):
+            if e is self:
+                return True
+            if not e.get_property("Enabled"):
+                return False
+            if e.entity_type == entity_type:
+                found.append(e)
+            for c in list(e._children):
+                if walk(c):
+                    return True
+            return False
+
+        walk(root)
+        return found
+
+    def process(self, input_heightmap, mask=None, terrain_size=1000.0, input_version=None,
+                mask_version=None, cancel=None):
         """
         Recursive processing pipeline.
-        input_heightmap: Input array (READ ONLY ideally, or copy).
-        mask: The current scoped mask.
+
+        input_heightmap: Input array. Never mutated; nodes work on a copy.
+        mask: The current scoped mask (from an ancestor MaskEntity), or None.
         terrain_size: Physical size.
-        input_version: Unique ID of the input data state.
-        Returns: (output_heightmap, output_version)
+        input_version: Deterministic id of the input data state. None means "unknown",
+            which disables caching for this node and everything downstream.
+        mask_version: Deterministic id of `mask` (None when unknown or no mask).
+        cancel: Optional callable; when it returns True, ProcessCancelled is raised.
+
+        Returns: (output_heightmap, output_version). Returned arrays may be cache entries,
+        so callers must copy before mutating.
         """
+        if cancel is not None and cancel():
+            raise ProcessCancelled()
+
         if not self.get_property("Enabled"):
-            # Pass through input
             return input_heightmap, input_version
 
-        # 1. Caching Check
-        if not self.is_dirty and input_version is not None and input_version == self.last_input_version:
-            if self._cached_output is not None:
-                # Ensure cached output is on the correct device
-                return to_device(self._cached_output), self.id
-            
-            loaded = self.load_cache()
-            if loaded is not None:
-                self._cached_output = loaded
-                return to_device(loaded), self.id
+        # Capture state up front: edits made while we compute must not be marked as cached.
+        epoch = self._dirty_epoch
+        shape = tuple(input_heightmap.shape) if input_heightmap is not None else None
+        key = (input_version, mask_version, self._revision, float(terrain_size), shape)
+        cacheable = input_version is not None and (mask is None or mask_version is not None)
 
-        # 2. Process
-        # Copy input to avoid mutating ancestor's buffer
-        if input_heightmap is not None:
-             # Ensure input is on device
-             input_heightmap = to_device(input_heightmap)
-             current_heightmap = input_heightmap.copy()
+        if cacheable and self._self_cache is not None and self._self_cache[0] == key:
+            current_heightmap = self._self_cache[1]
         else:
-             current_heightmap = None
-        
-        # Self Logic
-        if current_heightmap is not None:
-             self.on_process(current_heightmap, mask, terrain_size)
-        
-        # Children Logic
-        # We generate a strict version ID for the flow between children
-        current_version = str(uuid.uuid4())
-        
-        if self.entity_type != EntityType.MASK:
-            for child in self._children:
-                current_heightmap, current_version = child.process(current_heightmap, mask, terrain_size, current_version)
-                
-        # 3. Update Cache
-        # Store on CPU to save VRAM? Or keep on GPU for speed?
-        # Let's keep on CPU for cache to save VRAM, but this means to_cpu every time?
-        # Actually, self._cached_output should probably match output device for speed.
-        # But if VRAM is tight... let's keep it on same device as execution.
-        self._cached_output = current_heightmap
-        self.last_input_version = input_version
-        
-        if self.is_dirty:
-            self.is_dirty = False
-            self.status_changed.emit(self) # Notify UI we are clean
-            
-        self.save_cache(current_heightmap)
-        
-        # Our output version is roughly our ID + input_version? 
-        # Or just a new unique ID since we just recomputed.
-        return current_heightmap, str(uuid.uuid4())
+            if input_heightmap is not None:
+                current_heightmap = to_device(input_heightmap).copy()
+                self._cancel = cancel  # lets long on_process loops call check_cancelled()
+                # Versions of this run's inputs, for nodes keeping finer-grained caches
+                self._process_input_version = input_version if cacheable else None
+                self._process_mask_version = mask_version if cacheable else None
+                try:
+                    self.on_process(current_heightmap, mask, terrain_size)
+                finally:
+                    self._cancel = None
+            else:
+                current_heightmap = None
+            self._self_cache = (key, current_heightmap) if cacheable else None
+
+        current_version = _make_version(self.id, key) if cacheable else None
+
+        # Children are applied in order, each on the previous one's output.
+        # Iterate over a snapshot: the UI thread may edit the tree while we run.
+        for child in list(self._children):
+            current_heightmap, current_version = child.process(
+                current_heightmap, mask, terrain_size, current_version, mask_version, cancel)
+
+        self._set_clean(epoch)
+        return current_heightmap, current_version
 
     def on_process(self, heightmap, mask, terrain_size):
         pass
 
-    def define_property(self, name, dtype, value, min_val=None, max_val=None, options=None, group="General"):
+    def get_extra_data(self):
+        """Non-property state to serialize (JSON-compatible), or None."""
+        return None
+
+    def set_extra_data(self, data):
+        """Restore state returned by get_extra_data()."""
+        pass
+
+    def check_cancelled(self):
+        """For iterative on_process implementations: abort if the current run was cancelled."""
+        cancel = getattr(self, "_cancel", None)
+        if cancel is not None and cancel():
+            raise ProcessCancelled()
+
+    def define_property(self, name, dtype, value, min_val=None, max_val=None, options=None, group="General",
+                        affects_output=True, resource=None, multi=False):
+        """
+        resource: for str properties that name a BeamNG asset, the accepted asset kind(s) as in
+        src/assets/catalog.spec_kinds ("forest_item", "terrain_material", "decal_material", "material",
+        "shape|forest_item"). The value stays a plain string (comma-separated when multi=True); the
+        inspector shows a resource picker with validation instead of a text box.
+        """
         self.properties[name] = {
             "type": dtype,
             "value": value,
@@ -243,17 +291,20 @@ class Entity(QObject):
             "max": max_val,
             "options": options, # For Dropdowns (list of strings)
             "visible": True,
-            "group": group
+            "group": group,
+            # False for UI/export-only settings, so changing them doesn't invalidate the cache
+            "affects_output": affects_output and group != "Export Settings",
+            "resource": resource,
+            "multi": multi,
         }
 
     def set_property(self, name, value):
         if name in self.properties:
-            # Type safety check could go here
             self.properties[name]["value"] = value
+            if self.properties[name]["affects_output"]:
+                self._revision += 1
             self.on_property_changed(name, value)
-
             self.mark_dirty()
-            # self.changed.emit() # mark_dirty emits changed
             
     def set_property_visible(self, name, visible):
         if name in self.properties:
@@ -361,9 +412,6 @@ class GeneratorEntity(Entity):
         if name == "Type":
             self.update_property_visibility()
             self.set_name_automatic(value)
-        # Mark dirty on any property change
-
-        self.mark_dirty()
 
     def update_property_visibility(self):
         gen_type = self.get_property("Type")
@@ -589,7 +637,6 @@ class FilterEntity(Entity):
         if name == "Type":
             self.update_visibility()
             self.set_name_automatic(value)
-        self.mark_dirty()
 
     def update_visibility(self):
         f_type = self.get_property("Type")
@@ -651,24 +698,16 @@ class FilterEntity(Entity):
         if f_type == "River":
             from src.core.hydrology import fill_sinks, compute_flow_accumulation, carve_rivers
             
-            # 1. Fill Sinks (CPU-heavy)
+            # Flow is routed over the whole terrain; the mask only limits where carving applies.
             filled = fill_sinks(heightmap)
-            
-            # 2. Flow Accumulation (CPU-heavy)
             acc = compute_flow_accumulation(filled)
-            
-            # 3. Carve (GPU/CPU)
+
             threshold = self.get_property("River Threshold")
             strength = self.get_property("River Strength")
             width = self.get_property("River Width")
-            
+
             result = carve_rivers(heightmap, acc, threshold, strength, width)
-            
-            # Update heightmap in place (or copy back)
-            # Since carve_rivers likely returns a new array (on device), we copy it back
-            # Ensure shape matches
-            heightmap[:] = result
-            
+            _blend(heightmap, result, mask)
             return
 
         if f_type == "Erosion":
@@ -689,6 +728,7 @@ class FilterEntity(Entity):
             # N, S, W, E
             
             for _ in range(passes):
+                self.check_cancelled()
                 # 1. Add Water (Rain)
                 # Normalize water to prevent explosion
                 xp.clip(water, 0, 1000.0, out=water)
@@ -727,24 +767,15 @@ class FilterEntity(Entity):
                 # If sum > water, scale down magnitude
                 scale_factor = xp.minimum(1.0, water / flux_sum_safe)
                 
-                # Sanity check scale factor
+                # Sanity check scale factor (fluxes are finite once this is)
                 scale_factor = xp.nan_to_num(scale_factor)
-                
+
                 flux_n *= scale_factor
                 flux_s *= scale_factor
                 flux_w *= scale_factor
                 flux_e *= scale_factor
-                
-                # Clamp fluxes to be safe
-                flux_n = xp.nan_to_num(flux_n)
-                flux_s = xp.nan_to_num(flux_s)
-                flux_w = xp.nan_to_num(flux_w)
-                flux_e = xp.nan_to_num(flux_e)
-                
+
                 # 3. Water Transport
-                # Calculate inflow from neighbors (Note: Inflow N comes from S neighbor of N-shifted cell)
-                inflow = xp.zeros_like(water)
-                
                 # Outflow
                 outflow = flux_n + flux_s + flux_w + flux_e
                 
@@ -833,9 +864,9 @@ class FilterEntity(Entity):
                 
                 sediment += (sem_in - sem_out)
                 
-                # Stability Check for Sediment
-                if xp.any(xp.isnan(sediment)) or xp.any(xp.isinf(sediment)):
-                    sediment = xp.nan_to_num(sediment)
+                # Stability: unconditional nan_to_num is a no-op on finite data and, unlike
+                # `if xp.any(...)`, doesn't force a GPU->CPU sync every iteration.
+                sediment = xp.nan_to_num(sediment)
                 
                 # Clamp again - Tight bounds to prevent spikes
                 xp.clip(sediment, 0, 5.0, out=sediment)
@@ -843,9 +874,8 @@ class FilterEntity(Entity):
                 # 6. Evaporation
                 water *= (1.0 - k_evap)
                 
-                # Stability Check for Water
-                if xp.any(xp.isnan(water)) or xp.any(xp.isinf(water)):
-                    water = xp.nan_to_num(water)
+                # Stability (no host sync, see sediment above)
+                water = xp.nan_to_num(water)
             
             # Final Step: Pass (discard sediment)
             pass
@@ -859,9 +889,10 @@ class FilterEntity(Entity):
             # Convert degrees to slope threshold (dy/dx)
             # Assuming dx=1 for simplicity, or we can use terrain_size if needed.
             # Using pixel-space gradient for now
-            talus_threshold = xp.tan(xp.radians(talus_deg))
+            talus_threshold = math.tan(math.radians(talus_deg))
             
             for _ in range(iterations):
+                self.check_cancelled()
                 # Calculate gradients to neighbors (N, S, E, W)
                 padded = xp.pad(heightmap, 1, mode='edge')
                 
@@ -922,27 +953,20 @@ class FilterEntity(Entity):
                 
                 change += (in_n + in_s + in_w + in_e)
                 
-                # Stability Check
-                if xp.any(xp.isnan(change)) or xp.any(xp.isinf(change)):
-                    change = xp.nan_to_num(change)
-                
-                # Clamp Thermal Change
+                # Stability (no host sync) + clamp
+                change = xp.nan_to_num(change)
                 xp.clip(change, -100.0, 100.0, out=change)
-                
+
                 if mask is not None:
-                    heightmap[:] += change * mask
-                else:
-                    heightmap[:] += change
+                    change *= mask
+                heightmap += change
 
         elif f_type == "Smooth":
             sigma = self.get_property("Smooth Sigma")
             # Apply Gaussian Filter (using backend ndimage)
             smoothed = ndimage.gaussian_filter(heightmap, sigma=sigma)
             
-            if mask is not None:
-                heightmap[:] = heightmap * (1.0 - mask) + smoothed * mask
-            else:
-                heightmap[:] = smoothed
+            _blend(heightmap, smoothed, mask)
         
         elif f_type == "Sharpen":
             # Unsharp mask
@@ -956,10 +980,7 @@ class FilterEntity(Entity):
             mask_detail = heightmap - blurred
             sharpened = heightmap + mask_detail * strength
             
-            if mask is not None:
-                heightmap[:] = heightmap * (1.0 - mask) + sharpened * mask
-            else:
-                heightmap[:] = sharpened
+            _blend(heightmap, sharpened, mask)
         
         elif f_type == "Distort by Noise":
             from src.filters.terrain_filters import DistortByNoiseFilter
@@ -972,10 +993,7 @@ class FilterEntity(Entity):
             filter_op = DistortByNoiseFilter(noise_type, amplitude, element_size, substeps, seed)
             result = filter_op.apply(heightmap, terrain_size)
             
-            if mask is not None:
-                heightmap[:] = heightmap * (1.0 - mask) + result * mask
-            else:
-                heightmap[:] = result
+            _blend(heightmap, result, mask)
         
         elif f_type == "Terrace":
             from src.filters.terrain_filters import TerraceFilter
@@ -985,10 +1003,7 @@ class FilterEntity(Entity):
             filter_op = TerraceFilter(step_count, None, smoothness)
             result = filter_op.apply(heightmap, terrain_size)
             
-            if mask is not None:
-                heightmap[:] = heightmap * (1.0 - mask) + result * mask
-            else:
-                heightmap[:] = result
+            _blend(heightmap, result, mask)
         
         elif f_type == "Clip":
             from src.filters.terrain_filters import ClipFilter
@@ -1001,10 +1016,7 @@ class FilterEntity(Entity):
             filter_op = ClipFilter(min_h, max_h, soft_strength)
             result = filter_op.apply(heightmap, terrain_size)
             
-            if mask is not None:
-                heightmap[:] = heightmap * (1.0 - mask) + result * mask
-            else:
-                heightmap[:] = result
+            _blend(heightmap, result, mask)
 
 
 class MaskEntity(Entity):
@@ -1018,9 +1030,9 @@ class MaskEntity(Entity):
         self.define_property("Invert", bool, False, group="General")
 
         # Draw Settings
-        self.define_property("Brush Size", float, 50.0, 1.0, 500.0, group="Draw Settings")
-        self.define_property("Brush Strength", float, 0.5, 0.0, 1.0, group="Draw Settings")
-        self.define_property("Brush Opacity", float, 1.0, 0.0, 1.0, group="Draw Settings")
+        self.define_property("Brush Size", float, 50.0, 1.0, 500.0, group="Draw Settings", affects_output=False)
+        self.define_property("Brush Strength", float, 0.5, 0.0, 1.0, group="Draw Settings", affects_output=False)
+        self.define_property("Brush Opacity", float, 1.0, 0.0, 1.0, group="Draw Settings", affects_output=False)
         self.define_property("Mask Resolution", int, 512, options=[512, 1024, 2048, 4096], group="Draw Settings")
         
         # Internal Data
@@ -1092,53 +1104,43 @@ class MaskEntity(Entity):
         self.set_property_visible("Max Val", show_feat)
         self.set_property_visible("Ramp", show_feat)
 
-    def process(self, input_heightmap, parent_mask=None, terrain_size=1000.0, input_version=None):
-        if not self.get_property("Enabled"):
-             return input_heightmap, input_version
-             
-        # Mask process is slightly different:
-        # It doesn't cache the *heightmap* result of itself (since it doesn't modify it),
-        # but it caches the result of its children?
-        # Actually, MaskEntity behaves like a pass-through that modifies the MASK context for children.
-        # But if we want to cache the result of the *entire mask branch*, we should handle it same as Entity.
-        
-        # 1. Caching Check
-        if not self.is_dirty and input_version is not None and input_version == self.last_input_version:
-             if self._cached_output is not None:
-                 return self._cached_output, self.id
-             loaded = self.load_cache()
-             if loaded is not None:
-                 self._cached_output = loaded
-                 return loaded, self.id
+    def process(self, input_heightmap, parent_mask=None, terrain_size=1000.0, input_version=None,
+                mask_version=None, cancel=None):
+        """
+        A mask doesn't modify the heightmap itself: it narrows the mask context for its
+        children. Only the (effective) mask is cached; children cache their own outputs.
+        """
+        if cancel is not None and cancel():
+            raise ProcessCancelled()
 
-        # 2. Compute
-        current_heightmap = input_heightmap.copy() if input_heightmap is not None else None
-        
-        # Generate local mask
-        local_mask = self.generate_mask(current_heightmap, terrain_size)
-        
-        # Combine with parent mask
-        effective_mask = local_mask
-        if parent_mask is not None:
-            effective_mask = local_mask * parent_mask
-            
-        current_version = str(uuid.uuid4())
-            
-        # Process children with this NEW mask
-        for child in self._children:
-            current_heightmap, current_version = child.process(current_heightmap, effective_mask, terrain_size, current_version)
-            
-        # 3. Update Cache
-        self._cached_output = current_heightmap
-        self.last_input_version = input_version
-        
-        if self.is_dirty:
-            self.is_dirty = False
-            self.status_changed.emit(self)
-            
-        self.save_cache(current_heightmap)
-        
-        return current_heightmap, str(uuid.uuid4())
+        if not self.get_property("Enabled") or input_heightmap is None:
+            return input_heightmap, input_version
+
+        epoch = self._dirty_epoch
+        # Only Feature masks read the heightmap; others are independent of upstream edits.
+        uses_heightmap = self.get_property("Type") == "Feature"
+        key = (input_version if uses_heightmap else None, mask_version, self._revision,
+               float(terrain_size), tuple(input_heightmap.shape))
+        cacheable = ((parent_mask is None or mask_version is not None)
+                     and (input_version is not None or not uses_heightmap))
+
+        if cacheable and self._self_cache is not None and self._self_cache[0] == key:
+            effective_mask = self._self_cache[1]
+        else:
+            local_mask = self.generate_mask(input_heightmap, terrain_size)
+            effective_mask = local_mask * parent_mask if parent_mask is not None else local_mask
+            self._self_cache = (key, effective_mask) if cacheable else None
+
+        effective_mask_version = _make_version(self.id, key) if cacheable else None
+
+        current_heightmap, current_version = input_heightmap, input_version
+        for child in list(self._children):
+            current_heightmap, current_version = child.process(
+                current_heightmap, effective_mask, terrain_size, current_version,
+                effective_mask_version, cancel)
+
+        self._set_clean(epoch)
+        return current_heightmap, current_version
             
     def generate_mask(self, heightmap, terrain_size):
         # Allow passing shape tuple or full heightmap array
@@ -1271,8 +1273,6 @@ class MaskEntity(Entity):
         return mask
 
     def paint(self, world_x, world_z, radius, strength, opacity, erase=False, terrain_size=1000.0):
-        t0 = time.time()
-        
         res = self.get_property("Mask Resolution")
         if self.mask_data is None:
             self.mask_data = xp.zeros((res, res), dtype=xp.float32)
@@ -1330,13 +1330,10 @@ class MaskEntity(Entity):
             target += change
             
         xp.clip(target, 0.0, 1.0, out=target)
-        t1 = time.time()
-        print(f"DEBUG: MaskEntity.paint took {(t1-t0)*1000:.2f} ms")
         self.mask_data[y0:y1, x0:x1] = target
-        
-        # Mark dirty to update previews
-        self.is_dirty = True
-        self.changed.emit()
+
+        # mask_data changed outside the property system: invalidate the cached mask
+        self.invalidate()
 
     def save_data(self, project_path):
         if self.mask_data is not None:
@@ -1361,9 +1358,10 @@ class MaskEntity(Entity):
                 # Convert to Float32
                 data = data.astype(np.float32)
                 self.mask_data = to_device(data)
-                
-                # Sync resolution property
+
+                # Sync resolution property (also bumps the revision, invalidating the cache)
                 self.set_property("Mask Resolution", data.shape[0])
+                self.invalidate()
             except Exception as e:
                 print(f"Failed to load mask data: {e}")
 
