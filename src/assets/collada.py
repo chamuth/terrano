@@ -253,35 +253,68 @@ def _detail(path):
     return int(m.group(1)) if m else None
 
 
+AUTOBILLBOARD_RE = re.compile(r"^bb_+autobillboard(\d+)", re.IGNORECASE)
+
+
+class _Parsed:
+    """A dae read once: its document, mesh instances and units, for building any of its LODs."""
+
+    def __init__(self, data):
+        root = _strip_ns(ET.fromstring(data))
+        self.doc = _Doc(root)
+        self.up = (root.findtext("asset/up_axis") or "Z_UP").strip().upper()
+        unit = root.find("asset/unit")
+        self.meter = float(unit.get("meter", 1.0)) if unit is not None else 1.0
+        scene = root.find("scene/instance_visual_scene")
+        vs = self.doc.ref(scene.get("url")) if scene is not None else root.find("library_visual_scenes/visual_scene")
+        instances = []
+        self.billboard = None
+        if vs is not None:
+            for node in vs.findall("node"):
+                _collect(self.doc, node, np.eye(4), [], instances)
+            # BeamNG's runtime imposter: shown below this many pixels (no geometry in the file)
+            for node in vs.iter("node"):
+                m = AUTOBILLBOARD_RE.match(node.get("name") or node.get("id") or "")
+                if m:
+                    self.billboard = int(m.group(1))
+                    break
+        self.instances = [i for i in instances if not _skipped(i[0])]
+        self.beamng = any(p.lower().startswith(("base", "start")) for i in self.instances for p in i[0][:-1])
+        self.details = sorted({d for d in (_detail(i[0]) for i in self.instances) if d is not None})             if self.beamng else []
+
+    def choose(self, lod):
+        if not self.details:
+            return None
+        if lod == "highest":
+            return self.details[-1]
+        if lod == "lowest":
+            return self.details[0]
+        return min(self.details, key=lambda d: abs(d - int(lod)))
+
+    def model(self, chosen_lod):
+        instances = self.instances
+        if chosen_lod is not None:
+            instances = [i for i in instances if _detail(i[0]) in (chosen_lod, None)]
+        return _build_model(self.doc, instances, self.up, self.meter, chosen_lod)
+
+
 def parse_collada(data, lod="highest"):
     """Parse .dae bytes into a ColladaModel. lod: 'highest', 'lowest' or an int detail size."""
-    root = _strip_ns(ET.fromstring(data))
-    doc = _Doc(root)
-    up = (root.findtext("asset/up_axis") or "Z_UP").strip().upper()
-    unit = root.find("asset/unit")
-    meter = float(unit.get("meter", 1.0)) if unit is not None else 1.0
+    parsed = _Parsed(data)
+    return parsed.model(parsed.choose(lod))
 
-    scene = root.find("scene/instance_visual_scene")
-    vs = doc.ref(scene.get("url")) if scene is not None else root.find("library_visual_scenes/visual_scene")
-    instances = []
-    if vs is not None:
-        for node in vs.findall("node"):
-            _collect(doc, node, np.eye(4), [], instances)
 
-    instances = [i for i in instances if not _skipped(i[0])]
-    beamng = any(p.lower().startswith(("base", "start")) for i in instances for p in i[0][:-1])
-    chosen_lod = None
-    if beamng:
-        details = sorted({d for d in (_detail(i[0]) for i in instances) if d is not None})
-        if details:
-            if lod == "highest":
-                chosen_lod = details[-1]
-            elif lod == "lowest":
-                chosen_lod = details[0]
-            else:
-                chosen_lod = min(details, key=lambda d: abs(d - int(lod)))
-            instances = [i for i in instances if _detail(i[0]) in (chosen_lod, None)]
+def parse_collada_lods(data):
+    """
+    Every detail level of a dae: ([(detail size, ColladaModel)] highest detail first, autobillboard
+    pixel size or None). A file without BeamNG detail levels gives one model with size None.
+    """
+    parsed = _Parsed(data)
+    sizes = list(reversed(parsed.details)) or [None]
+    return [(d, parsed.model(d)) for d in sizes], parsed.billboard
 
+
+def _build_model(doc, instances, up, meter, chosen_lod):
     up_fix = np.eye(4)
     if up == "Y_UP":            # to Z up: (x, y, z) -> (x, -z, y)
         up_fix = np.array([[1, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0], [0, 0, 0, 1]], np.float64)

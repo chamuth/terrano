@@ -339,7 +339,17 @@ class TerrainEntity(Entity):
         self.set_property_visible("Export Format", False)
         self.set_property_visible("Export Filename", False)
         self.set_property_visible("Export Directory", False)
-        
+
+        # Last File > Create BeamNG Level settings (title, id, output, content), saved with the project
+        self.beamng_level = {}
+
+    def get_extra_data(self):
+        return {"beamng_level": dict(self.beamng_level)} if self.beamng_level else None
+
+    def set_extra_data(self, data):
+        level = (data or {}).get("beamng_level")
+        self.beamng_level = dict(level) if isinstance(level, dict) else {}
+
     def on_process(self, heightmap, mask, terrain_size):
         # Base terrain just clears the heightmap to base height
         # But commonly Generators will overwrite this immediately.

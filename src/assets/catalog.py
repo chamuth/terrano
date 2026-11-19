@@ -1,8 +1,8 @@
 """
 Asset catalog: shapes, materials, terrain materials and forest items found in an AssetVFS.
 
-Scanning reads each container's file list plus its `*.materials.json`, `materials.cs` and
-`managedItemData.json/.cs` files. Results are cached per container (gzip JSON, keyed by the zip's
+Scanning reads each container's file list plus its `*.materials.json`, `materials.cs`,
+`managedItemData.json/.cs` and `managedDecalData.json` files. Results are cached per container (gzip JSON, keyed by the zip's
 mtime and size), so after the first scan only changed zips are re-read.
 
 Names are global within a BeamNG level but repeat across levels; `find()` prefers the project,
@@ -14,18 +14,21 @@ import os
 import re
 from dataclasses import dataclass, field
 
+import numpy as np
+
 from src.assets.vfs import AssetVFS, norm, level_of, display_path, discover_sources
 
-CACHE_VERSION = 6
+CACHE_VERSION = 7
 # Official levels preferred when several define the same name (template first: small, self-contained)
 PREFERRED_LEVELS = ("template", "italy", "west_coast_usa", "east_coast_usa", "utah", "johnson_valley",
                     "small_island", "industrial", "jungle_rock_island", "hirochi_raceway", "derby", "cliff")
 # Engine built-ins: not defined in any game data file, but always available (MeshRoad defaults)
 BUILTIN_MATERIALS = ("DefaultRoadMaterialTop", "DefaultRoadMaterialOther", "WarningMaterial")
-KINDS = ("shape", "material", "terrain_material", "forest_item", "groundcover", "texture_set")
+KINDS = ("shape", "material", "terrain_material", "forest_item", "groundcover", "texture_set", "decal")
 KIND_LABELS = {
     "shape": "Models", "material": "Materials", "terrain_material": "Terrain Materials",
     "forest_item": "Forest Items", "groundcover": "Grass (GroundCover)", "texture_set": "Texture Sets",
+    "decal": "Decals (DecalData)",
 }
 # Field specs used by entity properties: a kind, a "|"-separated list of kinds, or decal_material
 FIELD_KINDS = {
@@ -181,7 +184,26 @@ def parse_materials(data, vpath):
             name = obj.get("internalName") or obj.get("name") or key
             shape = obj.get("shapeFile") or obj.get("shapeName") or ""
             out.append(("forest_item", name, {"shape": norm(shape), "key": key}))
+        elif cls == "DecalData":
+            # Decal instance types (main.decals.json rows reference them by name), from a level's
+            # art/decals/managedDecalData.json: a material plus texture rectangles of its atlas
+            name = obj.get("name") or key
+            out.append(("decal", name, {"key": key, "material": str(obj.get("material") or ""),
+                                        "rects": decal_rect_count(obj)}))
     return out
+
+
+def decal_rect_count(obj):
+    """Usable texture rectangles of a DecalData (instances pick one by index): textureCoordCount is
+    the last valid index; without textureCoords the whole texture is the only one."""
+    coords = obj.get("textureCoords")
+    if not isinstance(coords, list) or not coords:
+        return 1
+    try:
+        n = int(obj.get("textureCoordCount", len(coords) - 1)) + 1
+    except (TypeError, ValueError):
+        n = len(coords)
+    return int(np.clip(n, 1, len(coords))) if n > 0 else 1
 
 
 def _groundcover_objects(text):
@@ -265,7 +287,7 @@ def scan_container(vfs, container):
             if b'"GroundCover"' in data:
                 records += parse_groundcovers(data.decode("utf-8-sig", errors="replace"), vpath)
             continue
-        is_json = base.endswith("materials.json") or base == "manageditemdata.json"
+        is_json = base.endswith("materials.json") or base in ("manageditemdata.json", "manageddecaldata.json")
         is_cs = base.endswith(("materials.cs", "manageditemdata.cs"))
         if not (is_json or is_cs):
             continue
@@ -449,7 +471,7 @@ class AssetCatalog:
 
     def preview_texture(self, asset):
         """Texture to show for an asset (a GroundCover shows its billboard material's atlas)."""
-        if asset.kind == "groundcover":
+        if asset.kind in ("groundcover", "decal"):
             return self.material_texture(asset.meta.get("material", ""), asset.level)
         return asset.preview_texture()
 

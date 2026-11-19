@@ -111,6 +111,9 @@ GLYPHS = {
     "check": '<path d="M4 12.5l5 5L20 6.5"/>',
     "other": '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
 }
+GLYPHS["real"] = '<circle cx="17" cy="6.5" r="2.5"/><path d="M2 20l6-9 4 5 3-3 7 7z"/>'
+GLYPHS["fly"] = '<path d="M3 11l18-8-8 18-2-8z"/>'
+GLYPHS["eye_height"] = '<circle cx="12" cy="5" r="2.5"/><path d="M12 8v7M8.5 21l3.5-6 3.5 6M7 11h10"/>'
 GLYPHS["overlay_road"] = GLYPHS["road"]
 GLYPHS["overlay_foliage"] = GLYPHS["foliage"]
 GLYPHS["overlay_water"] = GLYPHS["water"]

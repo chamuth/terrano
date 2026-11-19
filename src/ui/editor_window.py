@@ -5,7 +5,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QDockWidget, QStatusBar,
                              QMenuBar, QMenu, QInputDialog, QMessageBox, QDialog, QListWidget, QDialogButtonBox, QVBoxLayout, QPushButton,
                              QToolBar, QUndoView, QTreeWidget, QTreeWidgetItem)
 from PyQt6.QtCore import Qt, QTimer, QSettings, QSize, QUrl
-from PyQt6.QtGui import QAction, QUndoStack, QKeySequence, QDesktopServices
+from PyQt6.QtGui import QAction, QActionGroup, QUndoStack, QKeySequence, QDesktopServices
 
 from src.core.scene import TerrainEntity
 from src.core.terrain_data import TerrainData
@@ -127,7 +127,19 @@ class EditorWindow(QMainWindow):
         self.dock_viewport_3d.setObjectName("Viewport3D")
         self.viewport_3d = TerrainViewport(self.render_data, on_paint_callback=self.on_paint)
         self.road_editor = RoadEditController(self.undo_stack, self.refresh_road_overlay)
-        self.dock_viewport_3d.setWidget(self.viewport_3d)
+        # The dock holds a mode toolbar over a stack: the editor view and the (lazily created) Real preview
+        from PyQt6.QtWidgets import QStackedWidget
+        self.view_stack = QStackedWidget()
+        self.view_stack.addWidget(self.viewport_3d)
+        self.real_viewport = None
+        self.view_mode = "editor"
+        scene_box = QWidget()
+        scene_layout = QVBoxLayout(scene_box)
+        scene_layout.setContentsMargins(0, 0, 0, 0)
+        scene_layout.setSpacing(0)
+        scene_layout.addWidget(self._build_view_toolbar())
+        scene_layout.addWidget(self.view_stack, 1)
+        self.dock_viewport_3d.setWidget(scene_box)
         self.dock_viewport_3d.setMinimumSize(0, 0)
         self.addDockWidget(Qt.DockWidgetArea.TopDockWidgetArea, self.dock_viewport_3d)
 
@@ -496,6 +508,225 @@ class EditorWindow(QMainWindow):
         self.lbl_faces.setText(f"Faces: {f_count:,}")
 
 
+    # --- 3D scene modes: Editor | Real preview ---------------------------------------------
+
+    def _build_view_toolbar(self):
+        from PyQt6.QtWidgets import QToolButton, QButtonGroup, QHBoxLayout, QComboBox, QFrame
+        from src.ui.real_viewport import available
+        from src.exporters.beamng_level import SKY_PRESETS
+        bar = QFrame()
+        bar.setObjectName("viewToolbar")
+        h = QHBoxLayout(bar)
+        h.setContentsMargins(4, 2, 4, 2)
+        h.setSpacing(2)
+
+        def tool(text, icon_name, tip, checkable=True):
+            b = QToolButton()
+            b.setText(text)
+            b.setIcon(icons.icon(icon_name))
+            b.setToolTip(tip)
+            b.setCheckable(checkable)
+            b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            b.setAutoRaise(True)
+            h.addWidget(b)
+            return b
+
+        self.mode_editor_btn = tool("Editor", "viewport_3d", "Editor view: heightmap with overlays, painting and "
+                                    "road editing")
+        self.mode_real_btn = tool("Real", "real", "Real preview: the level as BeamNG renders it (terrain "
+                                  "materials, road decals, models, water, grass, sky)")
+        group = QButtonGroup(bar)
+        group.setExclusive(True)
+        group.addButton(self.mode_editor_btn)
+        group.addButton(self.mode_real_btn)
+        self.mode_editor_btn.setChecked(True)
+        ok, why = available()
+        if not ok:
+            self.mode_real_btn.setEnabled(False)
+            self.mode_real_btn.setToolTip(why)
+        self.mode_editor_btn.clicked.connect(lambda: self.set_view_mode("editor"))
+        self.mode_real_btn.clicked.connect(lambda: self.set_view_mode("real"))
+
+        self.real_controls = []
+        sep = QFrame()
+        sep.setFrameShape(QFrame.Shape.VLine)
+        h.addWidget(sep)
+        self.real_controls.append(sep)
+        self.fly_btn = tool("Fly", "fly", "Fly camera (F): WASD/QE to move, right-drag to look, Shift for speed")
+        self.fly_btn.toggled.connect(lambda on: self.real_viewport and self.real_viewport.set_fly(on))
+        self.eye_btn = tool("Eye height", "eye_height", "Keep the fly camera 1.5 m above the ground, like a driver")
+        self.eye_btn.toggled.connect(self._set_eye_height)
+        layers = tool("Layers", "eye", "Show or hide parts of the preview", checkable=False)
+        layers.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QMenu(layers)
+        self.real_layer_actions = {}
+        for key, label in (("terrain", "Terrain"), ("roads", "Road decals"), ("objects", "Models (foliage, "
+                           "roadside, bridges)"), ("water", "Water"), ("grass", "Grass"), ("shadows", "Shadows")):
+            act = menu.addAction(label)
+            act.setCheckable(True)
+            act.setChecked(True)
+            act.toggled.connect(lambda on, k=key: self._set_real_layer(k, on))
+            self.real_layer_actions[key] = act
+        menu.addSeparator()
+        stats = menu.addAction("Frame statistics")
+        stats.setCheckable(True)
+        stats.toggled.connect(self._set_real_stats)
+        layers.setMenu(menu)
+        image = tool("Image", "settings", "Tone mapping, exposure, ambient occlusion and anti-aliasing of the "
+                     "preview", checkable=False)
+        image.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        image.setMenu(self._build_image_menu(image))
+        self.sky_combo = QComboBox()
+        self.sky_combo.addItems(list(SKY_PRESETS))
+        self.sky_combo.setCurrentText("Afternoon")             # NewLevelOptions' default
+        self.sky_combo.setToolTip("Sky preset for the preview (Create BeamNG Level uses the one chosen there)")
+        self.sky_combo.currentTextChanged.connect(lambda _t: self.schedule_real_preview())
+        h.addWidget(self.sky_combo)
+        self.real_controls += [self.fly_btn, self.eye_btn, layers, image, self.sky_combo]
+        h.addStretch(1)
+        for w in self.real_controls:
+            w.setVisible(False)
+        return bar
+
+    # Real preview image settings: QSettings key, default, Renderer.settings key
+    IMAGE_SETTINGS = (("real/tonemap", "GT7", "tonemap"), ("real/auto_exposure", True, "auto_exposure"),
+                      ("real/ev", 0.0, "ev"), ("real/ao", True, "ao"), ("real/taa", True, "taa"))
+
+    def _image_setting(self, key):
+        qkey, default, _k = next(t for t in self.IMAGE_SETTINGS if t[2] == key)
+        v = self.settings.value(qkey, default)
+        if isinstance(default, bool):
+            return v if isinstance(v, bool) else str(v).lower() in ("true", "1")
+        if isinstance(default, float):
+            try:
+                return float(v)
+            except (TypeError, ValueError):
+                return default
+        return str(v)
+
+    def _set_image_setting(self, key, value):
+        qkey = next(t[0] for t in self.IMAGE_SETTINGS if t[2] == key)
+        self.settings.setValue(qkey, value)
+        if self.real_viewport is not None:
+            self.real_viewport.set_image_setting(key, value)
+
+    def _build_image_menu(self, parent):
+        from src.preview.post import TONEMAPPERS
+        menu = QMenu(parent)
+        tm = menu.addMenu("Tone mapping")
+        group = QActionGroup(tm)
+        tips = {"GT7": "Gran Turismo 7's tone mapper (BeamNG.drive uses it since 0.39)",
+                "ACES": "ACES filmic fit (BeamNG.drive before 0.39)", "Neutral": "Plain luminance roll-off"}
+        for name in TONEMAPPERS:
+            act = tm.addAction(name)
+            act.setCheckable(True)
+            act.setToolTip(tips.get(name, ""))
+            act.setChecked(self._image_setting("tonemap") == name)
+            group.addAction(act)
+            act.triggered.connect(lambda _c, n=name: self._set_image_setting("tonemap", n))
+        tm.setToolTipsVisible(True)
+        auto = menu.addAction("Auto exposure")
+        auto.setCheckable(True)
+        auto.setChecked(self._image_setting("auto_exposure"))
+        auto.toggled.connect(lambda on: self._set_image_setting("auto_exposure", bool(on)))
+        ev = menu.addMenu("Exposure compensation")
+        evg = QActionGroup(ev)
+        for step in (-2.0, -1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 2.0):
+            act = ev.addAction(f"{step:+.1f} EV" if step else "0 EV")
+            act.setCheckable(True)
+            act.setChecked(abs(self._image_setting("ev") - step) < 1e-3)
+            evg.addAction(act)
+            act.triggered.connect(lambda _c, v=step: self._set_image_setting("ev", v))
+        menu.addSeparator()
+        for key, label in (("ao", "Ambient occlusion"), ("taa", "Temporal anti-aliasing")):
+            act = menu.addAction(label)
+            act.setCheckable(True)
+            act.setChecked(self._image_setting(key))
+            act.toggled.connect(lambda on, k=key: self._set_image_setting(k, bool(on)))
+        return menu
+
+    def set_view_mode(self, mode):
+        """Switch the 3D scene between the editor view and the Real preview."""
+        if mode == self.view_mode:
+            return
+        if mode == "real":
+            if self.is_drawing_mode:
+                self.stop_drawing()
+            self.stop_road_edit()
+            if self.real_viewport is None:
+                from src.ui.real_viewport import RealViewport
+                self.real_viewport = RealViewport()
+                self.real_viewport.status_changed.connect(
+                    lambda text: text and self.status_label.setText(text))
+                self.real_viewport.fly_toggled = self._on_real_fly_toggled
+                for _q, _d, key in self.IMAGE_SETTINGS:
+                    self.real_viewport.image_settings[key] = self._image_setting(key)
+                self.view_stack.addWidget(self.real_viewport)
+                self._sync_real_camera()
+            sky = (getattr(self.root_terrain, "beamng_level", None) or {}).get("sky")
+            if sky and not getattr(self, "_sky_from_project", False):
+                self.sky_combo.blockSignals(True)
+                self.sky_combo.setCurrentText(sky)
+                self.sky_combo.blockSignals(False)
+                self._sky_from_project = True
+            self.real_viewport.set_catalog(self.asset_service.catalog if self.asset_service.scanned else None)
+            self.view_stack.setCurrentWidget(self.real_viewport)
+            self.view_mode = "real"
+            self.schedule_real_preview()
+            self.real_viewport.setFocus()
+        else:
+            self.view_stack.setCurrentWidget(self.viewport_3d)
+            self.view_mode = "editor"
+        for w in self.real_controls:
+            w.setVisible(mode == "real")
+        self.mode_real_btn.setChecked(mode == "real")
+        self.mode_editor_btn.setChecked(mode != "real")
+
+    def _sync_real_camera(self):
+        cam = self.viewport_3d.view.camera
+        try:
+            self.real_viewport.sync_from_editor(tuple(cam.center), cam.distance or 1500.0, cam.azimuth,
+                                                cam.elevation, float(self.render_data.scale))
+        except Exception:
+            pass
+
+    def _on_real_fly_toggled(self, on):
+        self.fly_btn.blockSignals(True)
+        self.fly_btn.setChecked(on)
+        self.fly_btn.blockSignals(False)
+
+    def _set_eye_height(self, on):
+        if self.real_viewport is None:
+            return
+        self.real_viewport.set_eye_height(on)
+        if on:
+            self._on_real_fly_toggled(True)
+
+    def _set_real_layer(self, key, on):
+        rv = self.real_viewport
+        if rv is not None and rv.renderer is not None:
+            rv.renderer.show[key] = bool(on)
+            rv.update()
+
+    def _set_real_stats(self, on):
+        if self.real_viewport is not None:
+            self.real_viewport.show_fps = bool(on)
+            self.real_viewport.update()
+
+    def schedule_real_preview(self):
+        """Rebuild the Real preview from the current terrain and nodes (only while it is shown)."""
+        rv = self.real_viewport
+        if rv is None or self.view_mode != "real":
+            return
+        saved = getattr(self.root_terrain, "beamng_level", None) or {}
+        base = saved.get("base_material") or self.settings.value("beamng/base_material", "Grass") or "Grass"
+        args = (self.render_data.heightmap.copy(), float(self.render_data.scale), self.road_entities(),
+                self.foliage_entities(), self.ground_cover_entities(), self.water_entities(),
+                self.roadside_entities())
+        kwargs = {"catalog": self.asset_service.catalog if self.asset_service.scanned else None,
+                  "sky": self.sky_combo.currentText(), "base_material": base}
+        rv.schedule_rebuild(args, kwargs)
+
     def fit_to_view(self):
         """Reset cameras to fit content"""
         # Fit 3D
@@ -664,6 +895,7 @@ class EditorWindow(QMainWindow):
         self.refresh_foliage_overlay()
         self.refresh_water_overlay()
         self.refresh_roadside_overlay()
+        self.schedule_real_preview()
 
         # Feature masks depend on the heightmap: refresh the preview against the new one
         ent = self.inspector.current_entity
@@ -689,6 +921,7 @@ class EditorWindow(QMainWindow):
         if ent.entity_type != EntityType.MASK or ent.get_property("Type") != "Draw":
             return
 
+        self.set_view_mode("editor")
         self.is_drawing_mode = True
         self.status_label.setText("DRAW MODE: Left Click to Paint. Stop to exit.")
 
@@ -886,6 +1119,7 @@ class EditorWindow(QMainWindow):
         ent = self.inspector.current_entity
         if ent is None or ent.entity_type != EntityType.ROAD:
             return
+        self.set_view_mode("editor")
         self.is_road_edit_mode = True
         self.road_editor.attach(ent)
         self.viewport_3d.road_edit = self.road_editor
@@ -970,6 +1204,8 @@ class EditorWindow(QMainWindow):
         block.setChecked(True)
         markings = QCheckBox("Road line markings (per-class settings on the Road Network)")
         markings.setChecked(self.settings.value("beamng/markings", "true") == "true")
+        ai_roads = QCheckBox("AI road network (invisible drivable roads for traffic and AI)")
+        ai_roads.setChecked(self.settings.value("beamng/ai_roads", "true") == "true")
         bridges = QCheckBox("Bridge decks (MeshRoad)")
         bridges.setChecked(self.settings.value("beamng/bridges", "true") == "true")
         water = QCheckBox("Export water (rivers, lakes, swamps, sea)")
@@ -990,6 +1226,7 @@ class EditorWindow(QMainWindow):
         form.addRow("Resolution", res)
         form.addRow(block)
         form.addRow(markings)
+        form.addRow(ai_roads)
         form.addRow(bridges)
         form.addRow(water)
         form.addRow(roadside)
@@ -1005,13 +1242,15 @@ class EditorWindow(QMainWindow):
         mode = "merge" if forest_mode.currentIndex() == 1 else "replace"
         self.settings.setValue("beamng/foliage", "true" if foliage.isChecked() else "false")
         self.settings.setValue("beamng/forest_mode", mode)
-        for key, box in (("markings", markings), ("bridges", bridges), ("water", water), ("roadside", roadside)):
+        for key, box in (("markings", markings), ("ai_roads", ai_roads), ("bridges", bridges), ("water", water),
+                         ("roadside", roadside)):
             self.settings.setValue(f"beamng/{key}", "true" if box.isChecked() else "false")
 
         options = BeamNGExportOptions(
             resolution=0 if res.currentText() == "Auto" else int(res.currentText()),
             base_material=base.text().strip() or "Grass",
-            write_terrain_block=block.isChecked(), markings=markings.isChecked(), bridges=bridges.isChecked(),
+            write_terrain_block=block.isChecked(), markings=markings.isChecked(), ai_roads=ai_roads.isChecked(),
+            bridges=bridges.isChecked(),
             water=water.isChecked(), roadside=roadside.isChecked(),
             foliage=foliage.isChecked(), forest_mode=mode)
         if self.asset_service.scanned:
@@ -1071,6 +1310,9 @@ class EditorWindow(QMainWindow):
             self.status_label.setText(f"Indexing BeamNG assets {i}/{n}...")
 
     def _on_assets_indexed(self):
+        if self.real_viewport is not None and self.asset_service.scanned:
+            self.real_viewport.set_catalog(self.asset_service.catalog)
+            self.schedule_real_preview()
         st = self.asset_service.catalog.scan_stats
         if st:
             self.status_label.setText(f"Indexed {st.get('assets', 0):,} BeamNG assets")
@@ -1202,6 +1444,9 @@ class EditorWindow(QMainWindow):
     def reload_scene(self, new_root):
         """Apply new root entity to the application state"""
         self.stop_road_edit()
+        self._sky_from_project = False
+        if self.real_viewport is not None:
+            self.real_viewport._camera_placed = False
         self.root_terrain = new_root
 
         # Reconnect Global Signals

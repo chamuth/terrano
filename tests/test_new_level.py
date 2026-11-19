@@ -78,6 +78,14 @@ class TestNewLevel(unittest.TestCase):
         roads.set_property("Centre Solid Material", "m_line_white")
         roads.set_property("Edge Line Material", "m_line_white")
         roads.set_property("Centre Dashed Material", "m_line_white")
+        # Road detail: cracks with a level material, patches with lvl_a's DecalData, nothing else
+        roads.set_property("Tyre Mark Material", "")
+        roads.set_property("Crack Material", "road_cs")
+        roads.set_property("Patch Decal", "patch_d")
+        roads.set_property("Patches /km", 40.0)
+        roads.set_property("A Wear", 1.0)
+        roads.set_property("Pothole Decal", "")
+        roads.set_property("Dirt Spill Decal", "")
         root.add_child(roads)
         fol = FoliageEntity()
         for t in ("Canopy", "Small Trees", "Shrubs", "Clutter"):
@@ -175,6 +183,14 @@ class TestNewLevel(unittest.TestCase):
                     self.assertTrue(v[f"{slot}BaseTex"].startswith("/levels/my_level/art/terrains/terrano_base/"))
                 self.assertTrue(all(k.isidentifier() for k in v), "only material fields")
                 self.assertNotIn("stale", json.dumps(v))
+        # ...and they share one terrain-wide colour map painted from the layer map, like stock levels
+        tmats = [v for v in tdefs.values() if v.get("class") == "TerrainMaterial"]
+        self.assertEqual({v["baseColorBaseTex"] for v in tmats},
+                         {"/levels/my_level/art/terrains/terrano_base/terrain_base_b.png"})
+        self.assertEqual({v["roughnessBaseTex"] for v in tmats},
+                         {"/levels/my_level/art/terrains/terrano_base/terrain_base_r.png"})
+        with Image.open(os.path.join(d, "art", "terrains", "terrano_base", "terrain_base_b.png")) as im:
+            self.assertGreater(np.asarray(im, np.float32).std(axis=(0, 1)).max(), 2.0, "not one flat colour")
 
         # Materials from other levels/mods are defined in the new level; common ones are not
         mats = load(d, "art", "terrano_deps", "main.materials.json")
@@ -191,6 +207,19 @@ class TestNewLevel(unittest.TestCase):
         self.assertEqual(mats["my_level_m_line_white"]["mapTo"], "my_level_m_line_white")
         self.assertNotIn("stale", json.dumps(mats))
         self.assertEqual(mats["rock_mat"]["Stages"][0]["baseColorMap"], "/levels/lvl_a/art/shapes/rock/t_rock_b.png")
+
+        # Road detail: patches as decal instances of lvl_a's DecalData, copied into the level with its
+        # material level-named; cracks as DecalRoads with the level-named material
+        decals = load(d, "main.decals.json")
+        self.assertEqual(decals["header"]["version"], 3)
+        self.assertEqual(set(decals["instances"]), {"patch_d"})
+        self.assertGreater(len(decals["instances"]["patch_d"]), 5)
+        self.assertTrue(all(len(r) == 15 and r[0] in range(4) for r in decals["instances"]["patch_d"]))
+        ddata = load(d, "art", "decals", "managedDecalData.json")
+        self.assertEqual(ddata["patch_d"]["material"], "my_level_patch_mat")
+        self.assertEqual(len(ddata["patch_d"]["textureCoords"]), 4)
+        self.assertIn("my_level_patch_mat", mats)
+        self.assertTrue(any("_detail_crack_" in o["name"] and o["material"] == "my_level_road_cs" for o in roads_out))
 
         # Forest items: all of them, common ones too (the game only loads the level's own forest data)
         items = load(d, "art", "forest", "managedItemData.json")
@@ -229,6 +258,8 @@ class TestNewLevel(unittest.TestCase):
         self.assertIn("levels/my_level/info.json", names)
         self.assertIn("levels/my_level/terrano.ter", names)
         self.assertTrue(all(n.startswith("levels/my_level/") for n in names))
+        self.assertIn("levels/my_level/main.decals.json", names)
+        self.assertFalse(any("terrano_backup" in n for n in names))
 
         # Existing folder: refused unless overwrite
         ok2, msg2, _ = create_level(self.cat, NewLevelOptions(level_id="my_level", levels_dir=levels), hm, SIZE)
@@ -256,3 +287,64 @@ class TestNewLevel(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTerrainBaseMaps(unittest.TestCase):
+    """src/exporters/terrain_maps.py: terrain-wide base colour and roughness maps."""
+
+    def test_size(self):
+        from src.exporters.terrain_maps import base_map_px
+        self.assertEqual(base_map_px(257), 512)
+        self.assertEqual(base_map_px(1024), 1024)
+        self.assertEqual(base_map_px(4096), 2048)
+
+    def test_colours_orientation_and_variation(self):
+        from src.exporters.terrain_maps import terrain_base_maps
+        n = 256
+        layers = np.zeros((n, n), np.uint8)
+        layers[n // 2:] = 1                      # .ter rows n/2.. (larger y) are material 1
+        layers[:8, :8] = 200                     # out of range: neutral default
+        yy, xx = np.mgrid[0:n, 0:n] / n
+        hm = (40 * np.sin(xx * 9) * np.cos(yy * 7)).astype(np.float32)
+        colors = [(60, 120, 40), (150, 140, 130)]
+        b, r = terrain_base_maps(layers, colors, [0.9, 0.5], 1000.0, heightmap=hm, px=512)
+        self.assertEqual(b.size, (512, 512))
+        self.assertEqual(r.size, (512, 512))
+        img = np.asarray(b, np.float32)
+        rough = np.asarray(r, np.float32)
+        # Image row 0 is the largest y: material 1 on top
+        top, bottom = img[20:236, 20:-20], img[276:492, 20:-20]
+        for got, want in ((top, colors[1]), (bottom, colors[0])):
+            mean = got.reshape(-1, 3).mean(axis=0)
+            self.assertTrue(np.all(np.abs(mean - want) < 0.08 * np.asarray(want) + 3), (mean, want))
+            # varies, but stays close to the material colour
+            lum = got.mean(axis=2)
+            self.assertGreater(lum.std(), 0.5)
+            self.assertLess(np.percentile(np.abs(lum / lum.mean() - 1), 99), 0.2)
+        self.assertAlmostEqual(rough[20:236].mean() / 255, 0.5, delta=0.02)
+        self.assertAlmostEqual(rough[276:492].mean() / 255, 0.9, delta=0.02)
+        # No variation: flat colours (apart from the softened edge)
+        b0, _ = terrain_base_maps(layers, colors, [0.9, 0.5], 1000.0, variation=False, px=512)
+        flat = np.asarray(b0, np.float32)[276:492, 20:-20]
+        self.assertTrue(np.allclose(flat, colors[0], atol=1))
+        self.assertTrue(np.allclose(np.asarray(b0, np.float32)[-2, 2], (107, 102, 84), atol=12))
+
+    def test_flat_per_material_maps_when_disabled(self):
+        import tempfile
+        from src.exporters.beamng_level import _terrain_textures, BASE_TEX_PX
+
+        class Cat:
+            vfs = None
+
+            def query(self, kinds):
+                return []
+        with tempfile.TemporaryDirectory() as d:
+            defs = {"a": {"internalName": "lvl_Grass", "class": "TerrainMaterial"},
+                    "b": {"internalName": "lvl_Rock", "class": "TerrainMaterial"}}
+            ter = {"size": 1024, "materials": ["lvl_Grass", "lvl_Rock"], "layers": np.zeros((1024, 1024), np.uint8)}
+            tset = _terrain_textures(Cat(), d, "lvl", defs, 1000.0, [], ter=ter, color_map=False)
+            self.assertEqual(tset["baseTexSize"], [BASE_TEX_PX, BASE_TEX_PX])
+            self.assertNotEqual(defs["a"]["baseColorBaseTex"], defs["b"]["baseColorBaseTex"])
+            tset = _terrain_textures(Cat(), d + "/w", "lvl", defs, 1000.0, [], ter=ter, color_map=True)
+            self.assertEqual(tset["baseTexSize"], [1024, 1024])
+            self.assertEqual(defs["a"]["baseColorBaseTex"], defs["b"]["baseColorBaseTex"])

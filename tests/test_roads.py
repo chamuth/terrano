@@ -10,7 +10,7 @@ import numpy as np
 from src.core.backend import xp, to_cpu
 from src.core.scene import TerrainEntity, GeneratorEntity, MaskEntity
 from src.core.road_entity import RoadNetworkEntity
-from src.core.roads import Road, RoadNetwork, RoadClassParams, EarthworkParams, nearest_on_polyline
+from src.core.roads import Road, RoadNetwork, RoadClassParams, EarthworkParams, nearest_on_polyline, road_params
 from src.core.road_generation import generate_layout, compute_profiles
 from src.core.road_carving import carve_roads
 from src.core.serializer import SceneSerializer
@@ -228,6 +228,39 @@ class TestDrivableSurfaces(unittest.TestCase):
         r = ent.network.roads[0]
         err = np.abs(bilinear_heights(fine, r.points, SIZE) - r.heights)
         self.assertLess(float(err.max()), 0.15)
+
+    def test_road_material_layer_at_export_resolution(self):
+        # The road's terrain material follows the surface at the export resolution, not the editor
+        # grid's 7.8 m pixels resampled (sawtooth edges metres past the decal)
+        from src.core.exporter import resample_array
+        from src.core.road_carving import project_pixels, world_to_pixel
+        X, Z = grid(129)
+        hm = (20 * np.sin(X / 70.0) * np.cos(Z / 90.0)).astype(np.float32)
+        ent = RoadNetworkEntity()
+        ent.network = RoadNetwork([Road("B", np.column_stack([np.linspace(-450, 450, 451),
+                                                              60 * np.sin(np.linspace(0, 6, 451))]))])
+        compute_profiles(ent.network, hm, SIZE, ent.class_params(), max_deviation=8.0)
+        _, ent.road_masks = carve_roads(hm, SIZE, ent.network, ent.class_params(), ent.earthwork_params())
+        n = 1025
+        masks = []
+        beamng.recarve_roads(resample_array(hm, n), SIZE, [ent], masks)
+        road = ent.network.roads[0]
+        hw = road_params(road, ent.class_params()).width / 2
+        px = SIZE / (n - 1)
+
+        def farthest(result):
+            layers, names = result
+            rows, cols = np.nonzero(layers == names.index(ent.class_params()["B"].terrain_material))
+            self.assertGreater(len(rows), 0)
+            pts = world_to_pixel(road.points, SIZE, n)
+            proj = project_pixels(pts, [np.zeros(len(pts))], 40 / px, n)
+            d = np.full((n, n), np.inf)
+            d[proj[0], proj[1]] = proj[2] * px
+            return float(d[rows, cols].max())
+        fine = beamng.terrain_layer_map([ent], n, "Grass", road_masks=masks)
+        coarse = beamng.terrain_layer_map([ent], n, "Grass")
+        self.assertLess(farthest(fine), hw + px)
+        self.assertGreater(farthest(coarse), hw + 1.0)
 
 
 class TestRoadEntity(unittest.TestCase):
