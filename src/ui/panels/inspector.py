@@ -424,6 +424,8 @@ class InspectorPanel(QWidget):
             self.scroll_layout.addWidget(self._build_draw_controls())
         if ent.entity_type == EntityType.ROAD and self.editor_window:
             self.scroll_layout.addWidget(self._build_road_edit_controls())
+        if ent.entity_type == EntityType.SETTLEMENT and self.editor_window:
+            self.scroll_layout.addWidget(self._build_site_edit_controls())
 
         collapsed = self._collapsed_groups()
         defaults = default_values(ent)
@@ -666,11 +668,53 @@ class InspectorPanel(QWidget):
             lay.addWidget(hint)
         return box
 
+    def _build_site_edit_controls(self):
+        """Place / move hand-placed sites of a Settlement node (procedural sites fill around them)."""
+        from src.ui.site_editor import TOOLS
+        ew = self.editor_window
+        editing = getattr(ew, "is_road_edit_mode", False) and getattr(ew, "active_editor", None) is ew.site_editor
+        box = QWidget()
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(0, 2, 0, 6)
+        layout.addWidget(self._mode_button(editing, "Place Sites", "Stop Placing Sites", "settlement",
+                                           ew.start_road_edit, ew.stop_road_edit))
+        summary = QLabel(f"Hand-placed: {len(self.current_entity.manual['sites'])} sites")
+        summary.setObjectName("hint")
+        layout.addWidget(summary)
+        if editing:
+            editor = ew.site_editor
+            row = QHBoxLayout()
+            row.setSpacing(2)
+            group = QButtonGroup(box)
+            group.setExclusive(True)
+            for t in TOOLS:
+                b = QToolButton()
+                b.setIcon(icons.icon("settlement" if t == TOOLS[0] else "select"))
+                b.setText(t)
+                b.setToolTip(t)
+                b.setCheckable(True)
+                b.setChecked(t == editor.tool)
+                b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+                b.clicked.connect(lambda _c=False, tool=t: editor.set_tool(tool))
+                group.addButton(b)
+                row.addWidget(b)
+            row.addStretch()
+            layout.addLayout(row)
+            hint = QLabel("Click the terrain to place a site of this node's Type. Drag a handle to move it; Del "
+                          "deletes the selected site. Count adds procedural sites around the hand-placed ones.")
+            hint.setWordWrap(True)
+            hint.setObjectName("hint")
+            layout.addWidget(hint)
+            clear = QPushButton(icons.icon("delete"), "Clear Hand-placed")
+            clear.clicked.connect(editor.clear_all)
+            layout.addWidget(clear)
+        return box
+
     def _build_road_edit_controls(self):
         """Edit toggle + tool/class pickers for hand-placed roads (RoadNetworkEntity)."""
         from src.ui.road_editor import TOOLS
         ew = self.editor_window
-        editing = getattr(ew, "is_road_edit_mode", False)
+        editing = getattr(ew, "is_road_edit_mode", False) and getattr(ew, "active_editor", None) is ew.road_editor
         box = QWidget()
         layout = QVBoxLayout(box)
         layout.setContentsMargins(0, 2, 0, 6)

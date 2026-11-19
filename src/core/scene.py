@@ -37,6 +37,8 @@ class EntityType(Enum):
     GROUND_COVER = 6
     WATER = 7
     ROADSIDE = 8
+    SETTLEMENT = 9
+    BUILDINGS = 10
 
 class Entity(QObject):
     # Signal when properties change so Inspector/Viewport can update
@@ -835,6 +837,8 @@ class FilterEntity(Entity):
 # Mask "Feature Type" options that read the maps of preceding Erosion filters
 EROSION_FEATURES = {"Erosion Flow": "flow", "Erosion Wear": "erosion", "Erosion Deposition": "deposition",
                     "Erosion Debris": "debris"}
+# ... and of preceding Settlement / Buildings nodes (0..1 coverage, e.g. lawns in towns, crops on fields)
+SETTLEMENT_FEATURES = {"Settlement Area": "area", "Farmland": "fields", "Lot Pads": "pads"}
 
 
 class MaskEntity(Entity):
@@ -872,8 +876,8 @@ class MaskEntity(Entity):
         self.define_property("Image Path", str, "", group="Image Settings")
 
         # Feature Settings
-        self.define_property("Feature Type", str, "Height", options=["Height", "Slope", "Curvature"] + list(EROSION_FEATURES),
-                             group="Feature Settings")
+        self.define_property("Feature Type", str, "Height", options=["Height", "Slope", "Curvature"] +
+                             list(EROSION_FEATURES) + list(SETTLEMENT_FEATURES), group="Feature Settings")
         self.define_property("Min Val", float, 0.0, -10000.0, 10000.0, group="Feature Settings")
         self.define_property("Max Val", float, 1000.0, -10000.0, 10000.0, group="Feature Settings")
         self.define_property("Ramp", float, 0.0, 0.0, 1.0, group="Feature Settings")
@@ -982,6 +986,22 @@ class MaskEntity(Entity):
             out = xp.maximum(out, m.astype(xp.float32))
         return out
 
+    def settlement_feature(self, key, shape, terrain_size):
+        """0..1 coverage of the preceding settlements' footprints / fields, or the preceding Buildings
+        nodes' pads, at `shape`."""
+        n = int(shape[0])
+        out = np.zeros((n, n), np.float32)
+        if key in ("area", "fields"):
+            from src.core.settlement import footprint_field, fields_field
+            sites = [s for e in self.preceding(EntityType.SETTLEMENT) for s in getattr(e, "settlements", [])]
+            if sites:
+                out = footprint_field(sites, n, terrain_size) if key == "area" else fields_field(sites, n, terrain_size)
+        else:
+            for b in self.preceding(EntityType.BUILDINGS):
+                if len(getattr(b, "lots", ()) or ()):
+                    out = np.maximum(out, b.lots.footprint_field(n, terrain_size, grow=0.0))
+        return to_device(out[:shape[0], :shape[1]].astype(np.float32))
+
     def generate_mask(self, heightmap, terrain_size):
         # Allow passing shape tuple or full heightmap array
         if isinstance(heightmap, tuple):
@@ -1069,7 +1089,9 @@ class MaskEntity(Entity):
                 # Laplacian
                 feature_map = ndimage.laplace(hm_data) / (dx**2)
 
-            if f_type in EROSION_FEATURES:
+            if f_type in SETTLEMENT_FEATURES:
+                mask = self.settlement_feature(SETTLEMENT_FEATURES[f_type], shape, terrain_size)
+            elif f_type in EROSION_FEATURES:
                 # Soft 0..1 map from the preceding Erosion filters, zero outside Min..Max
                 emap = self.erosion_feature(EROSION_FEATURES[f_type], shape)
                 mask = xp.where((emap >= min_v) & (emap <= max_v), emap, 0.0).astype(xp.float32)

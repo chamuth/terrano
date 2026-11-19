@@ -14,7 +14,7 @@ from src.ui.panels.inspector import InspectorPanel
 from src.ui.panels.export import ExportPanel
 from src.ui.viewport import TerrainViewport
 from src.ui.heightmap_viewport import HeightmapViewport
-from src.core.roads import CLASS_COLORS
+from src.core.roads import CLASS_COLORS, resample_polyline
 from src.ui.road_editor import RoadEditController
 from src.ui.terrain_worker import TerrainWorker
 from src.ui.panels.resources import ResourcesPanel
@@ -127,6 +127,9 @@ class EditorWindow(QMainWindow):
         self.dock_viewport_3d.setObjectName("Viewport3D")
         self.viewport_3d = TerrainViewport(self.render_data, on_paint_callback=self.on_paint)
         self.road_editor = RoadEditController(self.undo_stack, self.refresh_road_overlay)
+        from src.ui.site_editor import SiteEditController
+        self.site_editor = SiteEditController(self.undo_stack, self.refresh_road_overlay)
+        self.active_editor = None         # road_editor or site_editor while editing
         # The dock holds a mode toolbar over a stack: the editor view and the (lazily created) Real preview
         from PyQt6.QtWidgets import QStackedWidget
         self.view_stack = QStackedWidget()
@@ -724,7 +727,8 @@ class EditorWindow(QMainWindow):
                 self.foliage_entities(), self.ground_cover_entities(), self.water_entities(),
                 self.roadside_entities())
         kwargs = {"catalog": self.asset_service.catalog if self.asset_service.scanned else None,
-                  "sky": self.sky_combo.currentText(), "base_material": base}
+                  "sky": self.sky_combo.currentText(), "base_material": base,
+                  "building_entities": self.building_entities()}
         rv.schedule_rebuild(args, kwargs)
 
     def fit_to_view(self):
@@ -1014,6 +1018,9 @@ class EditorWindow(QMainWindow):
     def roadside_entities(self, enabled_only=True):
         return self._entities_of_type(EntityType.ROADSIDE, enabled_only)
 
+    def building_entities(self, enabled_only=True):
+        return self._entities_of_type(EntityType.BUILDINGS, enabled_only)
+
     # --- Water / roadside overlays --------------------------------------------------
 
     def set_water_overlay_visible(self, visible):
@@ -1116,18 +1123,23 @@ class EditorWindow(QMainWindow):
         vp.set_foliage_overlay(np.vstack(pts), np.vstack(cols), np.concatenate(sizes))
 
     def start_road_edit(self):
+        """Edit a Road Network's hand-placed roads, or a Settlement node's hand-placed sites."""
         ent = self.inspector.current_entity
-        if ent is None or ent.entity_type != EntityType.ROAD:
+        if ent is None or ent.entity_type not in (EntityType.ROAD, EntityType.SETTLEMENT):
             return
         self.set_view_mode("editor")
         self.is_road_edit_mode = True
-        self.road_editor.attach(ent)
-        self.viewport_3d.road_edit = self.road_editor
+        self.active_editor = self.road_editor if ent.entity_type == EntityType.ROAD else self.site_editor
+        self.active_editor.attach(ent)
+        self.viewport_3d.road_edit = self.active_editor
         self.viewport_3d.canvas.native.setFocus()
         self.dock_hierarchy.setDisabled(True)
         self.dock_resources.setDisabled(True)
-        self.status_label.setText("ROAD EDIT: click to add points, right-click/Enter to finish a road, "
-                                  "drag a handle to move it, Del to delete, Backspace to undo a point")
+        if ent.entity_type == EntityType.ROAD:
+            self.status_label.setText("ROAD EDIT: click to add points, right-click/Enter to finish a road, "
+                                      "drag a handle to move it, Del to delete, Backspace to undo a point")
+        else:
+            self.status_label.setText("SITE EDIT: click to place a site, drag a handle to move it, Del to delete")
         self.inspector.build_ui()
 
     def stop_road_edit(self):
@@ -1135,7 +1147,8 @@ class EditorWindow(QMainWindow):
             return
         self.is_road_edit_mode = False
         self.viewport_3d.road_edit = None
-        self.road_editor.detach()
+        (self.active_editor or self.road_editor).detach()
+        self.active_editor = None
         self.dock_hierarchy.setDisabled(False)
         self.dock_resources.setDisabled(False)
         self.status_label.setText("Ready")
@@ -1167,7 +1180,25 @@ class EditorWindow(QMainWindow):
             for d in net.destinations:
                 y = float(vp.terrain_height(np.array([d.pos[0]]), np.array([d.pos[1]]))[0]) + 2.0
                 dests.append((CLASS_COLORS[d.cls], (d.pos[0], y, d.pos[1])))
-        handles, handle_lines = self.road_editor.overlay(vp.terrain_height)
+        # Settlement footprints and farm fields, draped on the terrain
+        for ent in self._entities_of_type(EntityType.SETTLEMENT):
+            for s in getattr(ent, "settlements", []):
+                ang = np.linspace(0.0, 2.0 * np.pi, 73)
+                rings = [((0.88, 0.48, 0.37, 1.0), np.column_stack([s.center[0] + s.radius * np.cos(ang),
+                                                                    s.center[1] + s.radius * np.sin(ang)]))]
+                rings += [((0.55, 0.85, 0.4, 1.0), np.vstack([f, f[:1]])) for f in s.fields]
+                for rgba, xz in rings:
+                    xz = resample_polyline(xz, 10.0)
+                    y = vp.terrain_height(xz[:, 0], xz[:, 1]) + 1.5
+                    lines.append((rgba, np.column_stack([xz[:, 0], y, xz[:, 1]])))
+        # Building lots (pads) of Buildings nodes
+        for ent in self._entities_of_type(EntityType.BUILDINGS):
+            for lot in getattr(ent, "lots", None).lots if getattr(ent, "lots", None) is not None else []:
+                xz = np.vstack([lot.corners(), lot.corners()[:1]])
+                y = np.full(len(xz), lot.z + 0.8)
+                rgba = (1.0, 0.62, 0.2, 1.0) if lot.zone in ("fuel", "service") else (0.95, 0.85, 0.6, 1.0)
+                lines.append((rgba, np.column_stack([xz[:, 0], y, xz[:, 1]])))
+        handles, handle_lines = (self.active_editor or self.road_editor).overlay(vp.terrain_height)
         vp.set_road_overlay(lines, dests, handles, handle_lines)
 
     def import_asset_dialog(self):
@@ -1214,6 +1245,9 @@ class EditorWindow(QMainWindow):
         roadside = QCheckBox("Export roadside objects (guardrails, poles, signs, lamps)")
         roadside.setChecked(self.settings.value("beamng/roadside", "true") == "true")
         roadside.setEnabled(bool(self.roadside_entities()))
+        buildings = QCheckBox("Export buildings (a Prefab per lot, driveways)")
+        buildings.setChecked(self.settings.value("beamng/buildings", "true") == "true")
+        buildings.setEnabled(bool(self.building_entities()))
         foliage = QCheckBox("Export foliage (forest items)")
         foliage.setChecked(self.settings.value("beamng/foliage", "true") == "true")
         foliage.setEnabled(bool(self.foliage_entities()))
@@ -1230,6 +1264,7 @@ class EditorWindow(QMainWindow):
         form.addRow(bridges)
         form.addRow(water)
         form.addRow(roadside)
+        form.addRow(buildings)
         form.addRow(foliage)
         form.addRow("Level forest", forest_mode)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
@@ -1243,7 +1278,7 @@ class EditorWindow(QMainWindow):
         self.settings.setValue("beamng/foliage", "true" if foliage.isChecked() else "false")
         self.settings.setValue("beamng/forest_mode", mode)
         for key, box in (("markings", markings), ("ai_roads", ai_roads), ("bridges", bridges), ("water", water),
-                         ("roadside", roadside)):
+                         ("roadside", roadside), ("buildings", buildings)):
             self.settings.setValue(f"beamng/{key}", "true" if box.isChecked() else "false")
 
         options = BeamNGExportOptions(
@@ -1251,7 +1286,7 @@ class EditorWindow(QMainWindow):
             base_material=base.text().strip() or "Grass",
             write_terrain_block=block.isChecked(), markings=markings.isChecked(), ai_roads=ai_roads.isChecked(),
             bridges=bridges.isChecked(),
-            water=water.isChecked(), roadside=roadside.isChecked(),
+            water=water.isChecked(), roadside=roadside.isChecked(), buildings=buildings.isChecked(),
             foliage=foliage.isChecked(), forest_mode=mode)
         if self.asset_service.scanned:
             options.catalog = self.asset_service.catalog
@@ -1264,7 +1299,7 @@ class EditorWindow(QMainWindow):
             ok, msg, _files = export_level(level_dir, self.render_data.heightmap.copy(), size,
                                            self.road_entities(), options, self.foliage_entities(),
                                            self.ground_cover_entities(), self.water_entities(),
-                                           self.roadside_entities())
+                                           self.roadside_entities(), self.building_entities())
             if ok:
                 progress(0.95, "Copying project assets")
                 copied = install_project_assets(project_dir, level_dir)
@@ -1310,6 +1345,10 @@ class EditorWindow(QMainWindow):
             self.status_label.setText(f"Indexing BeamNG assets {i}/{n}...")
 
     def _on_assets_indexed(self):
+        # Lot footprints of prefabs and shapes come from the library: Buildings nodes place again
+        if self.asset_service.scanned:
+            for ent in self._entities_of_type(EntityType.BUILDINGS):
+                ent.invalidate()
         if self.real_viewport is not None and self.asset_service.scanned:
             self.real_viewport.set_catalog(self.asset_service.catalog)
             self.schedule_real_preview()

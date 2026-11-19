@@ -1,5 +1,5 @@
 {
-    "id": "0f8cd1bf-ab6e-47a5-9573-8aad2b69075b",
+    "id": "768b6e3a-8525-4b22-9940-88c9a9882063",
     "type": "ROOT",
     "name": "Terrain",
     "custom_name": false,
@@ -15,7 +15,7 @@
     },
     "children": [
         {
-            "id": "9f711d6d-5c20-47a6-8b90-e335e0b6f2bd",
+            "id": "5e78878d-e71e-42cd-b33a-0f78c6449300",
             "type": "GENERATOR",
             "name": "Hills",
             "custom_name": true,
@@ -51,7 +51,7 @@
             "children": []
         },
         {
-            "id": "c4a2e4dd-52e3-497a-9d89-9f41c63645fc",
+            "id": "c308471c-86a8-4e00-b535-5f2dee786d12",
             "type": "GENERATOR",
             "name": "Basins",
             "custom_name": true,
@@ -87,7 +87,7 @@
             "children": []
         },
         {
-            "id": "2cd56b89-b8b0-4a70-8949-774024e5f91a",
+            "id": "367d2b8b-6b45-4ec9-a23d-082f13ecf92c",
             "type": "GENERATOR",
             "name": "Detail",
             "custom_name": true,
@@ -123,7 +123,7 @@
             "children": []
         },
         {
-            "id": "650e051d-c6f9-4347-8be5-b8756bc42e5a",
+            "id": "1d4927c5-2596-48bb-acab-4873366bf7a0",
             "type": "FILTER",
             "name": "Erosion",
             "custom_name": false,
@@ -177,7 +177,7 @@
             "children": []
         },
         {
-            "id": "9d571bc0-68f8-4023-af48-b89c2ff365a6",
+            "id": "2311cfc5-24fa-4e29-b4df-91ac0931c6a3",
             "type": "WATER",
             "name": "Lakes & Rivers",
             "custom_name": true,
@@ -212,7 +212,7 @@
             "children": []
         },
         {
-            "id": "6bad61c3-c6b0-48b5-a4f1-ae33c0dd9942",
+            "id": "cad9a47d-c4e1-4937-ae6b-99f50222ed53",
             "type": "ROAD",
             "name": "Roads",
             "custom_name": true,
@@ -333,7 +333,7 @@
             }
         },
         {
-            "id": "7c1b50ce-7b94-4597-bfff-70bd5e2156b0",
+            "id": "6230d4c7-292a-481c-8b5d-416e778a5c90",
             "type": "FOLIAGE",
             "name": "Forests",
             "custom_name": true,
@@ -450,7 +450,7 @@
             "children": []
         },
         {
-            "id": "d3280f2d-5a2f-406d-b874-ee0f99f93b67",
+            "id": "2c652dff-7298-44b4-8a73-787bf7e6d41e",
             "type": "GROUND_COVER",
             "name": "Ground Cover",
             "custom_name": false,
@@ -467,7 +467,7 @@
                 "Underwater Grass Density": 1.0,
                 "L1 Enabled": true,
                 "L1 Material": "Grass",
-                "L1 Preview Color": "#6a9a4a",
+                "L1 Preview Color": "#5f6b3a",
                 "L1 Grass": "italy/small_grass_green_close, italy/small_grass_green_distant",
                 "L1 Grass Density": 1.0,
                 "L1 Coverage %": 100.0,
@@ -493,7 +493,7 @@
                 "L1 Decal Size": 4.0,
                 "L2 Enabled": true,
                 "L2 Material": "Grass2",
-                "L2 Preview Color": "#8db35a",
+                "L2 Preview Color": "#6d7841",
                 "L2 Grass": "italy/long_grass_green_distant, italy/flowers",
                 "L2 Grass Density": 1.0,
                 "L2 Coverage %": 40.0,
@@ -519,17 +519,17 @@
                 "L2 Decal Size": 4.0,
                 "L3 Enabled": true,
                 "L3 Material": "Grass3",
-                "L3 Preview Color": "#bfae62",
+                "L3 Preview Color": "#9a8a58",
                 "L3 Grass": "italy/small_grass_dry_close, italy/long_dry_grass_distant",
                 "L3 Grass Density": 1.0,
-                "L3 Coverage %": 60.0,
-                "L3 Noise Scale": 250.0,
-                "L3 Height Min %": 45.0,
+                "L3 Coverage %": 45.0,
+                "L3 Noise Scale": 300.0,
+                "L3 Height Min %": 0.0,
                 "L3 Height Max %": 100.0,
                 "L3 Slope Min": 0.0,
                 "L3 Slope Max": 90.0,
                 "L3 Moisture Min": 0.0,
-                "L3 Moisture Max": 0.2,
+                "L3 Moisture Max": 0.3,
                 "L3 Curvature": "Any",
                 "L3 Forest": "Any",
                 "L3 Road Distance Min": 0.0,
@@ -539,13 +539,13 @@
                 "L3 Erosion Map": "Any",
                 "L3 Erosion Min": 0.2,
                 "L3 Erosion Max": 1.0,
-                "L3 Blend": 0.5,
+                "L3 Blend": 0.7,
                 "L3 Decals": "",
                 "L3 Decals /ha": 0.0,
                 "L3 Decal Size": 4.0,
                 "L4 Enabled": true,
                 "L4 Material": "forest_floor",
-                "L4 Preview Color": "#5c4a32",
+                "L4 Preview Color": "#4c4030",
                 "L4 Grass": "east_coast_usa/fern1, east_coast_usa/Forest_weed",
                 "L4 Grass Density": 1.0,
                 "L4 Coverage %": 100.0,
@@ -571,7 +571,7 @@
                 "L4 Decal Size": 4.0,
                 "L5 Enabled": true,
                 "L5 Material": "dirt_grass",
-                "L5 Preview Color": "#9a8656",
+                "L5 Preview Color": "#7c6e50",
                 "L5 Grass": "italy/weed_02",
                 "L5 Grass Density": 1.0,
                 "L5 Coverage %": 100.0,
@@ -597,7 +597,7 @@
                 "L5 Decal Size": 4.0,
                 "L6 Enabled": true,
                 "L6 Material": "Mud",
-                "L6 Preview Color": "#4a3a28",
+                "L6 Preview Color": "#463b2c",
                 "L6 Grass": "",
                 "L6 Grass Density": 1.0,
                 "L6 Coverage %": 100.0,
@@ -623,7 +623,7 @@
                 "L6 Decal Size": 8.0,
                 "L7 Enabled": true,
                 "L7 Material": "RockyDirt",
-                "L7 Preview Color": "#8c8274",
+                "L7 Preview Color": "#7a7264",
                 "L7 Grass": "italy/weed_03",
                 "L7 Grass Density": 1.0,
                 "L7 Coverage %": 100.0,
@@ -649,7 +649,7 @@
                 "L7 Decal Size": 6.0,
                 "L8 Enabled": true,
                 "L8 Material": "rock",
-                "L8 Preview Color": "#6c6c6c",
+                "L8 Preview Color": "#6d6a65",
                 "L8 Grass": "",
                 "L8 Grass Density": 1.0,
                 "L8 Coverage %": 100.0,
@@ -677,7 +677,7 @@
             "children": []
         },
         {
-            "id": "c98fd34d-790d-4eda-a38f-b4bb709313ec",
+            "id": "1b1d72db-a406-4534-93fb-20c189ce3ea8",
             "type": "ROADSIDE",
             "name": "Roadside",
             "custom_name": false,

@@ -332,7 +332,7 @@ class TestTerrainBaseMaps(unittest.TestCase):
         self.assertEqual(base_map_px(4096), 2048)
 
     def test_colours_orientation_and_variation(self):
-        from src.exporters.terrain_maps import terrain_base_maps
+        from src.exporters.terrain_maps import terrain_base_maps, natural_color
         n = 256
         layers = np.zeros((n, n), np.uint8)
         layers[n // 2:] = 1                      # .ter rows n/2.. (larger y) are material 1
@@ -347,13 +347,19 @@ class TestTerrainBaseMaps(unittest.TestCase):
         rough = np.asarray(r, np.float32)
         # Image row 0 is the largest y: material 1 on top
         top, bottom = img[20:236, 20:-20], img[276:492, 20:-20]
-        for got, want in ((top, colors[1]), (bottom, colors[0])):
+        # Colours are graded into a natural range: the saturated green becomes an olive
+        graded = [np.asarray(natural_color(c)) for c in colors]
+        h = lambda c: np.degrees(np.arctan2(np.sqrt(3) * (c[1] - c[2]), 2 * c[0] - c[1] - c[2]))  # noqa: E731
+        self.assertLess(h(graded[0]), h(colors[0]) - 10, "green hue pulled towards olive")
+        self.assertLessEqual(max(graded[0]), 0.43 * 255)
+        np.testing.assert_allclose(graded[1], colors[1], atol=2)      # a grey stone is natural already
+        for got, want in ((top, graded[1]), (bottom, graded[0])):
             mean = got.reshape(-1, 3).mean(axis=0)
             self.assertTrue(np.all(np.abs(mean - want) < 0.08 * np.asarray(want) + 3), (mean, want))
-            # varies, but stays close to the material colour
+            # varies like stock base maps (lush / dry tints, mottling), around the material colour
             lum = got.mean(axis=2)
-            self.assertGreater(lum.std(), 0.5)
-            self.assertLess(np.percentile(np.abs(lum / lum.mean() - 1), 99), 0.2)
+            self.assertGreater(lum.std() / lum.mean(), 0.04)
+            self.assertLess(np.percentile(np.abs(lum / lum.mean() - 1), 99), 0.6)
         self.assertAlmostEqual(rough[20:236].mean() / 255, 0.5, delta=0.02)
         self.assertAlmostEqual(rough[276:492].mean() / 255, 0.9, delta=0.02)
         # No variation: flat colours (apart from the softened edge)

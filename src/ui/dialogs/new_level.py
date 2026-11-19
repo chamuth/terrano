@@ -236,7 +236,8 @@ class NewLevelDialog(QDialog):
         def job(progress):
             return create_level(catalog, opts, ed.render_data.heightmap.copy(), size, ed.root_terrain,
                                 ed.road_entities(), eo, ed.foliage_entities(), ed.ground_cover_entities(),
-                                ed.water_entities(), ed.roadside_entities(), progress=progress)
+                                ed.water_entities(), ed.roadside_entities(), progress=progress,
+                                building_entities=ed.building_entities())
 
         self.hide()      # the progress dialog takes the focus
         try:

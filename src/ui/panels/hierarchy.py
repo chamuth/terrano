@@ -14,7 +14,8 @@ from src.ui import icons
 CLIPBOARD_MIME = "application/x-terrano-entity"
 
 LEAF_TYPES = (EntityType.GENERATOR, EntityType.FILTER, EntityType.ROAD, EntityType.FOLIAGE,
-              EntityType.GROUND_COVER, EntityType.WATER, EntityType.ROADSIDE)
+              EntityType.GROUND_COVER, EntityType.WATER, EntityType.ROADSIDE, EntityType.SETTLEMENT,
+              EntityType.BUILDINGS)
 
 # Add menu: (section, [(type, hint)])
 ADD_GROUPS = [
@@ -22,7 +23,11 @@ ADD_GROUPS = [
                  (EntityType.FILTER, "Erosion, smoothing, terracing and other filters"),
                  (EntityType.MASK, "Limits its children to an area")]),
     ("World", [(EntityType.WATER, "Rivers, lakes and sea - place before Road Networks"),
+               (EntityType.SETTLEMENT, "Towns, villages and farms the roads connect - place after Water, "
+                                       "before Road Networks"),
                (EntityType.ROAD, "Road network routed and carved into the terrain"),
+               (EntityType.BUILDINGS, "Houses, shops, farms and fuel stations on the settlements' lots - "
+                                      "place after Road Networks"),
                (EntityType.FOLIAGE, "Trees, shrubs and rocks - place after Road Networks"),
                (EntityType.GROUND_COVER, "Terrain materials and grass - place after Foliage and Roads"),
                (EntityType.ROADSIDE, "Guardrails, poles and signs - place after Road Networks")]),
@@ -298,6 +303,12 @@ class HierarchyPanel(QWidget):
         elif e_type == EntityType.ROADSIDE:
             from src.core.roadside_entity import RoadsideEntity
             return RoadsideEntity("New Roadside")
+        elif e_type == EntityType.SETTLEMENT:
+            from src.core.settlement_entity import SettlementEntity
+            return SettlementEntity("New Settlement")
+        elif e_type == EntityType.BUILDINGS:
+            from src.core.buildings_entity import BuildingsEntity
+            return BuildingsEntity("Buildings")
         return None
 
     def _push_add(self, parent, entity, row=None):

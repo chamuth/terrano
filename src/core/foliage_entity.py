@@ -179,6 +179,9 @@ class FoliageEntity(Entity):
     def _upstream_signature(self):
         """Keep Out masks and, for tiers limited to ground materials, the preceding Ground Covers."""
         sig = keep_out_signature(self)
+        # Settlements thin the trees inside them (their Tree Density %) and keep fields clear
+        sig += tuple((e.id, getattr(e, "signature", ""), e.get_property("Tree Density %"))
+                     for e in self.preceding(EntityType.SETTLEMENT))
         if any(tp.ground_materials for tp in self.tier_params().values() if tp.enabled):
             sig += tuple((g.id, g._paint_key, g._revision) for g in self.preceding(EntityType.GROUND_COVER))
         return sig
@@ -260,6 +263,10 @@ class FoliageEntity(Entity):
         keep_out, _sig = keep_out_field(self, hm.shape[0])
         if keep_out is not None:
             mask_cpu = (1.0 - keep_out) if mask_cpu is None else mask_cpu * (1.0 - keep_out)
+        from src.core.settlement import vegetation_field
+        veg = vegetation_field(self.preceding(EntityType.SETTLEMENT), hm.shape[0], terrain_size)
+        if veg is not None:
+            mask_cpu = veg if mask_cpu is None else mask_cpu * veg
         tiers = self.tier_params()
         materials = None
         if any(tp.ground_materials for tp in tiers.values() if tp.enabled):

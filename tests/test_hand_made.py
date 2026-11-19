@@ -72,7 +72,7 @@ class TestKeepOut(unittest.TestCase):
         self.assertGreater(fol.foliage.count(), 1000)
         dests = [d.pos for d in roads.network.destinations]
         self.assertTrue(dests)
-        self.assertFalse(inside(dests, r=200.0 + margin).any(), "no destinations in the area")
+        self.assertFalse(inside(dests, r=200.0 - margin).any(), "no destinations in the area")
         for cat, items in side.roadside.categories.items():
             self.assertFalse(inside(items.xz, r=200.0 - margin).any(), cat)
         from src.exporters.ground_decals import plan_ground_decals

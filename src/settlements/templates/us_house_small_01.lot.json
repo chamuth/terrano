@@ -1,0 +1,33 @@
+{
+ "name": "us_house_small_01",
+ "roles": [
+  "house",
+  "farm"
+ ],
+ "objects": [
+  {
+   "shape": "/levels/east_coast_usa/art/shapes/buildings/eca_bld_house_sml_01.dae",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "front": "-y"
+  }
+ ],
+ "pad": {
+  "margin": 2.0
+ },
+ "driveways": [
+  {
+   "x": "right",
+   "width": 3.0
+  }
+ ],
+ "footprint": [
+  -4.4,
+  -4.17,
+  5.2,
+  5.8
+ ]
+}

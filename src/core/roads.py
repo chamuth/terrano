@@ -138,6 +138,7 @@ class Destination:
     cls: str
     pos: tuple                             # world (x, z)
     manual: bool = False
+    settlement: Optional[str] = None       # id of the settlement whose gate this is
 
 
 @dataclass
