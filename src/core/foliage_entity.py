@@ -4,8 +4,9 @@ import numpy as np
 from src.core.backend import to_cpu
 from src.core.scene import Entity, EntityType, ProcessCancelled
 from src.core.foliage import (TIERS, HABITATS, FoliageTierParams, FoliageParams, FoliageSet,
-                              RoadClearance, place_foliage, moisture_field, preceding_erosion_maps,
-                              with_erosion_flow)
+                              FoliageTier, RoadClearance, place_foliage, moisture_field,
+                              preceding_erosion_maps, with_erosion_flow, keep_out_field, keep_out_signature,
+                              ground_material_map)
 
 TIER_LABELS = {"Canopy": "Canopy Trees", "Small Trees": "Small Trees", "Shrubs": "Shrubs", "Rocks": "Rocks",
                "Clutter": "Ground Clutter"}
@@ -56,6 +57,19 @@ def _parse_types(text):
     return tuple(t.strip() for t in str(text).replace(";", ",").split(",") if t.strip())
 
 
+def parse_material_types(text):
+    """'forest_floor: tree_a, tree_b; Grass: tree_c' -> {'forest_floor': ('tree_a', 'tree_b'), 'Grass': ('tree_c',)}."""
+    out = {}
+    for part in str(text or "").split(";"):
+        if ":" not in part:
+            continue
+        mat, types = part.split(":", 1)
+        types = tuple(t.strip() for t in types.split(",") if t.strip())
+        if mat.strip() and types:
+            out[mat.strip()] = types
+    return out
+
+
 class FoliageEntity(Entity):
     """
     Leaf pipeline node. It does not change the heightmap: it passes its input through
@@ -81,6 +95,9 @@ class FoliageEntity(Entity):
         self.define_property("Moisture Influence", float, 0.5, 0.0, 1.0, group=g)
         self.define_property("Water Clearance", float, 2.0, 0.0, 100.0, group=g)
         self.define_property("Sun Azimuth", float, 200.0, 0.0, 360.0, group=g)
+        # Keep the placement as it is (also when the terrain changes) and save it with the project,
+        # e.g. before building hand-made content around it in BeamNG
+        self.define_property("Lock Placement", bool, False, group=g)
 
         for t in TIERS:
             d, grp = TIER_DEFAULTS[t], TIER_LABELS[t]
@@ -97,6 +114,10 @@ class FoliageEntity(Entity):
             self.define_property(f"{t} Moisture Preference", float, d["moisture"], -1.0, 1.0, group=grp)
             self.define_property(f"{t} Treeline Effect", float, d["treeline"], 0.0, 1.0, group=grp)
             self.define_property(f"{t} Aspect Preference", float, d.get("aspect", 0.0), -1.0, 1.0, group=grp)
+            # Terrain materials of preceding Ground Cover nodes the tier grows on (empty = any)
+            self.define_property(f"{t} Ground Materials", str, "", group=grp, resource="terrain_material", multi=True)
+            # Export-only: species by the ground material under each instance ("material: types; ...")
+            self.define_property(f"{t} Types by Material", str, "", group=grp, affects_output=False)
             if t in SEEDING_DEFAULTS:
                 seeding, radius = SEEDING_DEFAULTS[t]
                 self.define_property(f"{t} Seeding", float, seeding, 0.0, 1.0, group=grp)
@@ -114,6 +135,7 @@ class FoliageEntity(Entity):
         self.foliage = FoliageSet()
         self.terrain_size = 1000.0
         self._placement_key = None
+        self._has_placement = False   # a placement exists (computed or loaded), kept while locked
         self._moisture_cache = None  # (input_version, shape, field)
 
     # --- Parameters -------------------------------------------------------
@@ -130,7 +152,9 @@ class FoliageEntity(Entity):
                 max_slope=float(p("Max Slope")), min_height=float(p("Min Height %")),
                 max_height=float(p("Max Height %")), moisture_preference=float(p("Moisture Preference")),
                 treeline=float(p("Treeline Effect")), item_types=_parse_types(p("Item Types")),
-                aspect_preference=float(p("Aspect Preference")))
+                aspect_preference=float(p("Aspect Preference")),
+                ground_materials=_parse_types(p("Ground Materials")),
+                material_types=parse_material_types(p("Types by Material")))
             if t in SEEDING_DEFAULTS:
                 out[t].seeding, out[t].seed_radius = float(p("Seeding")), float(p("Seed Radius"))
             if t == "Rocks":
@@ -152,6 +176,31 @@ class FoliageEntity(Entity):
 
     # --- Pipeline ---------------------------------------------------------
 
+    def _upstream_signature(self):
+        """Keep Out masks and, for tiers limited to ground materials, the preceding Ground Covers."""
+        sig = keep_out_signature(self)
+        if any(tp.ground_materials for tp in self.tier_params().values() if tp.enabled):
+            sig += tuple((g.id, g._paint_key, g._revision) for g in self.preceding(EntityType.GROUND_COVER))
+        return sig
+
+    def ground_materials(self):
+        """ground_material_map() of every enabled Ground Cover in the project (the exported material
+        layers), for `Types by Material`."""
+        root = self
+        while root._parent is not None:
+            root = root._parent
+        out = []
+
+        def walk(e):
+            if not e.get_property("Enabled"):
+                return
+            if e.entity_type == EntityType.GROUND_COVER:
+                out.append(e)
+            for c in e.get_children():
+                walk(c)
+        walk(root)
+        return ground_material_map(out)
+
     def preceding_road_entities(self):
         """Enabled road networks processed before this node (pre-order walk from the root)."""
         return self.preceding(EntityType.ROAD)
@@ -166,7 +215,11 @@ class FoliageEntity(Entity):
             return input_heightmap, input_version
 
         epoch = self._dirty_epoch
-        key = (input_version, mask_version, self._revision, float(terrain_size), tuple(input_heightmap.shape))
+        if self.get_property("Lock Placement") and self._has_placement:
+            self._set_clean(epoch)
+            return input_heightmap, input_version
+        key = (input_version, mask_version, self._revision, float(terrain_size), tuple(input_heightmap.shape),
+               self._upstream_signature())
         cacheable = input_version is not None and (mask is None or mask_version is not None)
         if not (cacheable and self._placement_key == key):
             self._cancel = cancel
@@ -204,10 +257,63 @@ class FoliageEntity(Entity):
             cell = float(terrain_size) / (hm.shape[0] - 1)
             dry = (wd > float(self.get_property("Water Clearance")) + 1.5 * cell).astype(np.float32)
             mask_cpu = dry if mask_cpu is None else mask_cpu * dry
+        keep_out, _sig = keep_out_field(self, hm.shape[0])
+        if keep_out is not None:
+            mask_cpu = (1.0 - keep_out) if mask_cpu is None else mask_cpu * (1.0 - keep_out)
+        tiers = self.tier_params()
+        materials = None
+        if any(tp.ground_materials for tp in tiers.values() if tp.enabled):
+            materials = ground_material_map(self.preceding(EntityType.GROUND_COVER), hm.shape[0])
 
         def cancel():
             self.check_cancelled()
 
-        result = place_foliage(hm, terrain_size, self.tier_params(), params, mask=mask_cpu, roads=roads,
-                               cancel=cancel, moisture=moisture)
+        result = place_foliage(hm, terrain_size, tiers, params, mask=mask_cpu, roads=roads,
+                               cancel=cancel, moisture=moisture, materials=materials)
         self.foliage, self.terrain_size = result, float(terrain_size)
+        self._has_placement = True
+
+    # --- Locked placement, saved with the project -----------------------------
+
+    def _data_path(self, project_path):
+        import os
+        return os.path.join(project_path, "foliage", f"foliage_{self.id}.npz")
+
+    def save_data(self, project_path):
+        import os
+        path = self._data_path(project_path)
+        if not (self.get_property("Lock Placement") and self._has_placement):
+            if os.path.exists(path):
+                os.remove(path)
+            return
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        arrays = {"terrain_size": np.array(self.terrain_size)}
+        if self.foliage.forest is not None:
+            arrays["forest"] = np.asarray(self.foliage.forest)
+        for name, tier in self.foliage.tiers.items():
+            for f in ("xz", "yaw", "scale", "variant", "group"):
+                arrays[f"tier|{name}|{f}"] = getattr(tier, f)
+        for name, d in self.foliage.density.items():
+            arrays[f"density|{name}"] = np.asarray(d)
+        np.savez_compressed(path, **arrays)
+
+    def load_data(self, project_path):
+        import os
+        path = self._data_path(project_path)
+        if not os.path.exists(path):
+            return
+        try:
+            with np.load(path) as z:
+                tiers, density = {}, {}
+                for key in z.files:
+                    parts = key.split("|")
+                    if parts[0] == "tier":
+                        tiers.setdefault(parts[1], {})[parts[2]] = z[key]
+                    elif parts[0] == "density":
+                        density[parts[1]] = z[key]
+                self.foliage = FoliageSet(tiers={n: FoliageTier(**cols) for n, cols in tiers.items()},
+                                          density=density, forest=z["forest"] if "forest" in z.files else None)
+                self.terrain_size = float(z["terrain_size"])
+            self._has_placement = True
+        except Exception as e:
+            print(f"Failed to load the locked foliage placement: {e}")

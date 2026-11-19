@@ -229,7 +229,7 @@ class Entity(QObject):
         # Capture state up front: edits made while we compute must not be marked as cached.
         epoch = self._dirty_epoch
         shape = tuple(input_heightmap.shape) if input_heightmap is not None else None
-        key = (input_version, mask_version, self._revision, float(terrain_size), shape)
+        key = (input_version, mask_version, self._revision, float(terrain_size), shape) + self.cache_inputs()
         cacheable = input_version is not None and (mask is None or mask_version is not None)
 
         if cacheable and self._self_cache is not None and self._self_cache[0] == key:
@@ -262,6 +262,11 @@ class Entity(QObject):
 
     def on_process(self, heightmap, mask, terrain_size):
         pass
+
+    def cache_inputs(self):
+        """Extra inputs of on_process that the heightmap / mask versions don't capture (a tuple for
+        the cache key), e.g. Keep Out masks earlier in the stack."""
+        return ()
 
     def get_extra_data(self):
         """Non-property state to serialize (JSON-compatible), or None."""
@@ -841,6 +846,10 @@ class MaskEntity(Entity):
         self.define_property("Opacity", float, 1.0, 0.0, 1.0, group="General")
         self.define_property("Blur", float, 0.0, 0.0, 100.0, group="General")
         self.define_property("Invert", bool, False, group="General")
+        # Keep Out: Foliage, Roadside, Road Networks and terrain decals after this node leave the masked
+        # area to hand-made content (it still scopes its own children as usual)
+        self.define_property("Keep Out", bool, False, group="General")
+        self.keep_out = None   # (effective mask, version) while Keep Out is on
 
         # Draw Settings
         self.define_property("Brush Size", float, 50.0, 1.0, 500.0, group="Draw Settings", affects_output=False)
@@ -946,6 +955,7 @@ class MaskEntity(Entity):
             self._self_cache = (key, effective_mask) if cacheable else None
 
         effective_mask_version = _make_version(self.id, key) if cacheable else None
+        self.keep_out = (effective_mask, effective_mask_version) if self.get_property("Keep Out") else None
 
         current_heightmap, current_version = input_heightmap, input_version
         for child in list(self._children):
