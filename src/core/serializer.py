@@ -9,6 +9,7 @@ class SceneSerializer:
             "id": entity.id,
             "type": entity.entity_type.name, # Use Enum name string e.g. "ROOT", "GENERATOR"
             "name": entity.name,
+            "custom_name": bool(entity._has_custom_name),
             "properties": {},
             "children": []
         }
@@ -86,6 +87,13 @@ class SceneSerializer:
             # Safe set: only if property exists
             if key in entity.properties:
                 entity.set_property(key, value)
+
+        # Restoring "Type" auto-names the node: put the saved name back. Files without the flag treat a
+        # name other than the automatic one as the user's.
+        auto = entity.name
+        if type_str != "ROOT":
+            entity._name = name
+            entity._has_custom_name = bool(data.get("custom_name", name != auto))
 
         if "data" in data:
             entity.set_extra_data(data["data"])
