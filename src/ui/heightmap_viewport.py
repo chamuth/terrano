@@ -1,10 +1,13 @@
 
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QLabel
+from PyQt6.QtCore import pyqtSignal
 import vispy.scene
 from vispy.scene import visuals
 import numpy as np
 
 class HeightmapViewport(QWidget):
+    cursor_moved = pyqtSignal(object)   # (x, z) world position under the cursor, or None
+
     def __init__(self, terrain_data, road_network=None, on_paint_callback=None, parent=None):
         super().__init__(parent)
         self.terrain_data = terrain_data
@@ -34,7 +37,8 @@ class HeightmapViewport(QWidget):
         
         # Status Label
         self.lbl_mask_status = QLabel("MASK VIEW", self)
-        self.lbl_mask_status.setStyleSheet("color: white; font-weight: bold; background-color: rgba(0, 0, 0, 150); padding: 5px;")
+        self.lbl_mask_status.setStyleSheet("color: white; font-weight: bold; background-color: rgba(0, 0, 0, 150); "
+                                           "padding: 4px 8px; border-radius: 4px;")
         self.lbl_mask_status.move(10, 10)
         self.lbl_mask_status.hide()
         
@@ -119,6 +123,8 @@ class HeightmapViewport(QWidget):
                     event.handled = True # Block camera
         
     def on_mouse_move(self, event):
+        if not event.is_dragging:
+            self.cursor_moved.emit(self.get_world_pos(event.pos))
         if self.is_painting:
             wpos = self.get_world_pos(event.pos)
             if wpos and self.on_paint_callback:

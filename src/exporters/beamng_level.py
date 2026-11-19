@@ -645,9 +645,15 @@ def install_project_assets(project_dir, level_dir):
 # ---------------------------------------------------------------------------
 
 def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entities=(), export_options=None,
-                 foliage_entities=(), ground_entities=(), water_entities=(), roadside_entities=()):
-    """Build a new level. Returns (success, message, level_dir)."""
+                 foliage_entities=(), ground_entities=(), water_entities=(), roadside_entities=(), progress=None):
+    """Build a new level. Returns (success, message, level_dir).
+
+    progress(fraction 0..1, label) is called between stages (the content export reports 5-70%)."""
     from src.exporters.beamng import export_level, BeamNGExportOptions
+
+    def step(frac, label):
+        if progress is not None:
+            progress(frac, label)
 
     level_id = slugify(opts.level_id)
     opts.level_id = level_id
@@ -664,6 +670,7 @@ def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entitie
         shutil.rmtree(level_dir)
     os.makedirs(level_dir)
 
+    step(0.0, "Creating the level skeleton")
     size = float(terrain_size)
     hm = np.asarray(heightmap, np.float32)
     spawn_xyz, spawn_rot = choose_spawn(road_entities, hm, size, opts.spawn)
@@ -675,6 +682,8 @@ def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entitie
     eo.catalog = catalog
     eo.texture_set = f"{level_id}TerrainMaterialTextureSet"
     eo.forest_mode = "replace"
+    if progress is not None:
+        eo.progress = lambda f, label: progress(0.05 + 0.65 * f, label)
     ok, msg, _files = export_level(level_dir, hm, size, road_entities, eo, foliage_entities, ground_entities,
                                    water_entities, roadside_entities)
     if not ok:
@@ -682,6 +691,7 @@ def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entitie
     opts.warnings += [w for w in eo.warnings if "own forest items were removed" not in w]
 
     # -- what did the export use? ------------------------------------------------------------------
+    step(0.7, "Resolving asset definitions")
     res = _Resolver(catalog, level_id, opts)
     with open(os.path.join(level_dir, f"{eo.terrain_name}.terrain.json"), encoding="utf-8") as f:
         for m in json.load(f).get("materials", []):
@@ -712,6 +722,7 @@ def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entitie
                 res.forest_item(f[: -len(".forest4.json")])
 
     # -- own names -------------------------------------------------------------------------------
+    step(0.76, "Renaming materials into the level's namespace")
     tmap = _namespace(level_dir, level_id, res, objs, group, eo.terrain_name)
 
     # -- write definitions -------------------------------------------------------------------------
@@ -724,6 +735,7 @@ def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entitie
                 layer_colors.setdefault(tmap.get(lp.material, lp.material),
                                         tuple(parse_color(lp.color, None) or ()) or None)
     layer_colors = {k: v for k, v in layer_colors.items() if v}
+    step(0.8, "Generating terrain base textures")
     tset = _terrain_textures(catalog, level_dir, level_id, terrain_defs, size, opts.warnings, layer_colors,
                              {l for l in res.terrain_levels if l})
     terrain_defs[eo.texture_set] = dict({"name": eo.texture_set, "class": "TerrainMaterialTextureSet",
@@ -742,12 +754,14 @@ def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entitie
         with open(os.path.join(d, "managedItemData.json"), "w", encoding="utf-8") as f:
             json.dump(res.forest, f, indent=2)
 
+    step(0.88, "Copying project assets")
     copied = _copy_project_assets(opts.project_dir, level_dir)
     _rewrite_project_paths(level_dir, level_id)
 
     # -- info.json + preview -----------------------------------------------------------------------
     previews = []
     if root is not None:
+        step(0.91, "Rendering the preview image")
         try:
             from src.core.preview import render_preview
             img = render_preview(root, hm, size, px=1024)
@@ -785,6 +799,7 @@ def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entitie
                                                             else ""))
     zip_note = ""
     if opts.zip_path:
+        step(0.95, "Writing the mod zip")
         n = zip_level(level_dir, level_id, opts.zip_path)
         zip_note = f"\nMod zip: {opts.zip_path} ({n} files)"
 

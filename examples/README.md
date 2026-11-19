@@ -28,9 +28,9 @@ Things to try:
 
 Ridged mountains with hydraulic and thermal erosion, deep glacial-style lakes and rivers, a conifer forest that stops at the treeline, rock painted on cliffs, and boulder fields and scree below the cliffs and above the trees.
 
-`Alpine_Lakes/Alpine_Lakes.terrano`: 4 km map at 512x512, heights -548 to 282 m.
+`Alpine_Lakes/Alpine_Lakes.terrano`: 4 km map at 512x512, heights -468 to 261 m.
 
-Generates: 7 river segments, 10 lakes, 0 swamp pools; 75,830 trees, shrubs and plants; 31,528 rocks (7,038 boulders).
+Generates: 17 river segments, 8 lakes, 0 swamp pools; 124,933 trees, shrubs and plants; 30,131 rocks (6,451 boulders).
 
 Things to try:
 
@@ -47,7 +47,7 @@ Hills that fall into the sea. A Water node sets the sea level, the main road net
 
 `Coastal_Highway/Coastal_Highway.terrano`: 4 km map at 512x512, heights -58 to 380 m.
 
-Generates: 6 river segments, 0 lakes, 0 swamp pools, sea at 94 m; 15 roads (A 18.4 km, B 4.7 km, C 2.1 km), 8 bridges; road widths A 7-9 m, B 4.75-6.25 m, C 2.5-3.5 m; 115,394 trees, shrubs and plants; 6,255 rocks (1,099 boulders); roadside: 4558 guardrails, 670 poles, 36 curve signs, 26 junction lamps.
+Generates: 6 river segments, 0 lakes, 0 swamp pools, sea at 94 m; 15 roads (A 18.3 km, B 4.5 km, C 2.1 km), 10 bridges; road widths A 7-9 m, B 4.75-6.25 m, C 2.5-3.5 m; 115,675 trees, shrubs and plants; 6,323 rocks (1,112 boulders); roadside: 413 guardrails, 667 poles, 36 curve signs, 26 junction lamps.
 
 Things to try:
 
@@ -63,7 +63,7 @@ Twisty back roads and trails through dense, patchy woodland: a playground for ra
 
 `Forest_Rally_Stage/Forest_Rally_Stage.terrano`: 3 km map at 512x512, heights -149 to 140 m.
 
-Generates: 6 river segments, 0 lakes, 0 swamp pools; 26 roads (A 4.9 km, B 12.8 km, C 8.3 km), 13 bridges; road widths A 8-8.25 m, B 4.75-6.25 m, C 2.5-3.5 m; 218,894 trees, shrubs and plants; 6,723 rocks (772 boulders); roadside: 838 guardrails, 491 poles, 36 curve signs, 39 junction lamps.
+Generates: 6 river segments, 0 lakes, 0 swamp pools; 26 roads (A 4.9 km, B 12.7 km, C 8.2 km), 8 bridges; road widths A 8-8.25 m, B 4.75-6.25 m, C 2.5-3.5 m; 218,523 trees, shrubs and plants; 6,783 rocks (771 boulders); roadside: 208 guardrails, 499 poles, 39 curve signs, 44 junction lamps.
 
 Things to try:
 
@@ -77,9 +77,9 @@ Things to try:
 
 Flat-topped mesas from a plateau noise and the Terrace filter, sparse juniper scrub, desert boulders piled below the mesa ledges, and a dry ground palette. Shows how to repurpose the default layers for another biome.
 
-`Desert_Mesas/Desert_Mesas.terrano`: 3 km map at 512x512, heights -122 to 120 m.
+`Desert_Mesas/Desert_Mesas.terrano`: 3 km map at 512x512, heights -122 to 122 m.
 
-Generates: 15 roads (A 10.8 km, B 4.3 km, C 6.4 km), 5 bridges; road widths A 7.25-8.75 m, B 5.25-6.25 m, C 2.75-3.5 m; 35,629 trees, shrubs and plants; 13,543 rocks (3,479 boulders); roadside: 731 guardrails, 441 poles, 47 curve signs.
+Generates: 14 roads (A 14.1 km, B 5.2 km, C 6.1 km), 12 bridges; road widths A 7.25-8.75 m, B 5.25-6.25 m, C 2.75-3.5 m; 37,137 trees, shrubs and plants; 13,045 rocks (3,278 boulders); roadside: 389 guardrails, 568 poles, 54 curve signs.
 
 Things to try:
 
@@ -94,9 +94,9 @@ Things to try:
 
 Masks scope nodes to part of the map. A height mask splits lowland broadleaf forest from highland conifers, and a circular mask adds a volcano-like peak only in the middle.
 
-`Masked_Biomes/Masked_Biomes.terrano`: 3 km map at 512x512, heights -113 to 157 m.
+`Masked_Biomes/Masked_Biomes.terrano`: 3 km map at 512x512, heights -87 to 153 m.
 
-Generates: 19 river segments, 6 lakes, 0 swamp pools; 150,062 trees, shrubs and plants; 2,560 rocks (325 boulders).
+Generates: 3 river segments, 3 lakes, 0 swamp pools; 164,883 trees, shrubs and plants; 3,530 rocks (467 boulders).
 
 Things to try:
 
@@ -110,9 +110,9 @@ Things to try:
 
 Everything together, ready for File > Create BeamNG Level: lakes, rivers and swamps, a road network that bridges water, forests, painted ground cover, and roadside guardrails, poles, signs and lamps. Use it as a template for a complete drivable level.
 
-`Lake_District/Lake_District.terrano`: 4 km map at 1024x1024, heights -241 to 138 m.
+`Lake_District/Lake_District.terrano`: 4 km map at 1024x1024, heights -218 to 131 m.
 
-Generates: 9 river segments, 12 lakes, 131 swamp pools; 20 roads (A 23.2 km, B 8.2 km, C 4.4 km), 7 bridges; road widths A 7.25-8.75 m, B 5-6 m, C 2.5-3.5 m; 175,080 trees, shrubs and plants; 8,394 rocks (1,198 boulders); roadside: 5842 guardrails, 912 poles, 42 curve signs, 36 junction lamps.
+Generates: 15 river segments, 7 lakes, 174 swamp pools; 21 roads (A 18.2 km, B 7.0 km, C 4.5 km), 16 bridges; road widths A 7.25-8.75 m, B 5-6 m, C 2.5-3.5 m; 206,188 trees, shrubs and plants; 10,120 rocks (1,399 boulders); roadside: 1417 guardrails, 667 poles, 42 curve signs, 33 junction lamps.
 
 Things to try:
 

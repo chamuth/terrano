@@ -73,7 +73,8 @@ class AssetPreview(QWidget):
 
         self.info = QLabel("")
         self.info.setWordWrap(True)
-        self.info.setStyleSheet("color: #a0a0a0; font-size: 11px; padding: 2px 4px;")
+        self.info.setObjectName("hint")
+        self.info.setContentsMargins(4, 2, 4, 2)
         self.info.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.info)
 

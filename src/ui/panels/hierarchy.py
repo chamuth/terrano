@@ -1,152 +1,155 @@
-from PyQt6.QtWidgets import (QTreeWidget, QTreeWidgetItem, QMenu, QWidget, QVBoxLayout, 
-                             QToolBar, QAbstractItemView)
-from PyQt6.QtGui import QAction, QIcon, QBrush, QShortcut, QKeySequence, QPixmap, QPainter, QColor
-from PyQt6.QtCore import Qt, QSize
-from src.core.scene import TerrainEntity, FilterEntity, MaskEntity, GeneratorEntity, EntityType
-from src.core.commands import AddEntityCommand, RemoveEntityCommand, MoveEntityCommand, RenameEntityCommand, PropertyChangeCommand
-import os
+import json
+
+from PyQt6.QtWidgets import (QTreeWidget, QTreeWidgetItem, QMenu, QWidget, QVBoxLayout, QToolBar, QToolButton,
+                             QAbstractItemView, QApplication)
+from PyQt6.QtGui import QAction, QBrush, QKeySequence
+from PyQt6.QtCore import Qt, QSize, QMimeData
+
+from src.core.scene import FilterEntity, MaskEntity, GeneratorEntity, EntityType
+from src.core.commands import AddEntityCommand, RemoveEntityCommand, MoveEntityCommand, RenameEntityCommand, \
+    PropertyChangeCommand
+from src.core.serializer import SceneSerializer
+from src.ui import icons
+
+CLIPBOARD_MIME = "application/x-terrano-entity"
+
+LEAF_TYPES = (EntityType.GENERATOR, EntityType.FILTER, EntityType.ROAD, EntityType.FOLIAGE,
+              EntityType.GROUND_COVER, EntityType.WATER, EntityType.ROADSIDE)
+
+# Add menu: (section, [(type, hint)])
+ADD_GROUPS = [
+    ("Terrain", [(EntityType.GENERATOR, "Adds a heightmap layer"),
+                 (EntityType.FILTER, "Erosion, smoothing, terracing and other filters"),
+                 (EntityType.MASK, "Limits its children to an area")]),
+    ("World", [(EntityType.WATER, "Rivers, lakes and sea - place before Road Networks"),
+               (EntityType.ROAD, "Road network routed and carved into the terrain"),
+               (EntityType.FOLIAGE, "Trees, shrubs and rocks - place after Road Networks"),
+               (EntityType.GROUND_COVER, "Terrain materials and grass - place after Foliage and Roads"),
+               (EntityType.ROADSIDE, "Guardrails, poles and signs - place after Road Networks")]),
+]
+
+
+def build_add_menu(menu, callback, enabled=True):
+    """Fill `menu` with the node types grouped by section; callback(entity_type)."""
+    for section, items in ADD_GROUPS:
+        menu.addSection(section)
+        for etype, hint in items:
+            act = menu.addAction(icons.node_icon_for_type(etype), icons.node_label(etype))
+            act.setToolTip(hint)
+            act.setStatusTip(hint)
+            act.setEnabled(enabled)
+            act.triggered.connect(lambda _c=False, t=etype: callback(t))
+    menu.setToolTipsVisible(True)
+    return menu
+
 
 class HierarchyPanel(QWidget):
     def __init__(self, root_entity, undo_stack, parent=None):
         super().__init__(parent)
         self.root_entity = root_entity
         self.undo_stack = undo_stack
-        self.items_map = {} # Map Entity.id -> Item
-        self.id_map = {} # Map Item -> Entity.id (Reverse lookup helper, or store in UserRole as string)
-        self.entity_lookup = {} # Map Entity.id -> Entity Object (for retrieval)
-        
-        # Auto-refresh on structure change (Undo/Redo support)
+        self.items_map = {}       # Entity.id -> item
+        self.entity_lookup = {}   # Entity.id -> Entity
+
         self.root_entity.structure_changed.connect(self.refresh_tree)
 
-        self.layout = QVBoxLayout()
-        self.layout.setContentsMargins(0, 0, 0, 0)
-        self.layout.setSpacing(0)
-        
-        # Toolbar
-        self.toolbar = QToolBar()
-        self.toolbar.setIconSize(QSize(20, 20))
-        self.toolbar.setStyleSheet("""
-            QToolBar {
-                border: none;
-                background: transparent;
-            }
-            QToolButton {
-                background: transparent;
-                border: 1px solid transparent;
-                padding: 2px;
-            }
-            QToolButton:hover {
-                background-color: #404040;
-                border: 1px solid #505050;
-            }
-            QToolButton:pressed {
-                background-color: #252525;
-            }
-            QToolButton:disabled {
-                opacity: 0.05;
-            }
-        """)
-        
-        self.layout.addWidget(self.toolbar)
-        
-        assets_dir = os.path.join(os.getcwd(), "assets")
-        
-        # Generator
-        gen_icon = QIcon(os.path.join(assets_dir, "new-generator.png"))
-        self.add_gen_action = self.toolbar.addAction(gen_icon, "")
-        self.add_gen_action.setToolTip("Add Generator")
-        self.add_gen_action.triggered.connect(lambda: self.add_entity_to_selection(EntityType.GENERATOR))
-        
-        # Filter
-        filter_icon = QIcon(os.path.join(assets_dir, "new-filter.png"))
-        self.add_filter_action = self.toolbar.addAction(filter_icon, "")
-        self.add_filter_action.setToolTip("Add Filter")
-        self.add_filter_action.triggered.connect(lambda: self.add_entity_to_selection(EntityType.FILTER))
-        
-        # Mask
-        mask_icon = QIcon(os.path.join(assets_dir, "new-mask.png"))
-        self.add_mask_action = self.toolbar.addAction(mask_icon, "")
-        self.add_mask_action.setToolTip("Add Mask")
-        self.add_mask_action.triggered.connect(lambda: self.add_entity_to_selection(EntityType.MASK))
-        
-        # Road Network (no asset: painted icon)
-        self.add_road_action = self.toolbar.addAction(self._road_icon(), "")
-        self.add_road_action.setToolTip("Add Road Network")
-        self.add_road_action.triggered.connect(lambda: self.add_entity_to_selection(EntityType.ROAD))
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
 
-        # Foliage (no asset: painted icon)
-        self.add_foliage_action = self.toolbar.addAction(self._foliage_icon(), "")
-        self.add_foliage_action.setToolTip("Add Foliage")
-        self.add_foliage_action.triggered.connect(lambda: self.add_entity_to_selection(EntityType.FOLIAGE))
-
-        # Ground Cover (no asset: painted icon)
-        self.add_ground_action = self.toolbar.addAction(self._ground_icon(), "")
-        self.add_ground_action.setToolTip("Add Ground Cover")
-        self.add_ground_action.triggered.connect(lambda: self.add_entity_to_selection(EntityType.GROUND_COVER))
-
-        # Water (no asset: painted icon)
-        self.add_water_action = self.toolbar.addAction(self._water_icon(), "")
-        self.add_water_action.setToolTip("Add Water (place before Road Networks)")
-        self.add_water_action.triggered.connect(lambda: self.add_entity_to_selection(EntityType.WATER))
-
-        # Roadside objects (no asset: painted icon)
-        self.add_roadside_action = self.toolbar.addAction(self._roadside_icon(), "")
-        self.add_roadside_action.setToolTip("Add Roadside Objects (place after Road Networks)")
-        self.add_roadside_action.triggered.connect(lambda: self.add_entity_to_selection(EntityType.ROADSIDE))
-        
-        # Tree
+        # --- Tree --------------------------------------------------------------------------------
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabel("Hierarchy")
-        self.tree.itemClicked.connect(self.on_item_clicked)
+        self.tree.setHeaderHidden(True)
+        self.tree.setIconSize(QSize(18, 18))
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self.open_context_menu)
-        
-        # Drag & Drop Support
+        self.tree.itemSelectionChanged.connect(self.update_ui_state)
+        self.tree.itemChanged.connect(self._on_item_edited)
+        self.tree.setEditTriggers(QAbstractItemView.EditTrigger.EditKeyPressed |
+                                  QAbstractItemView.EditTrigger.SelectedClicked)
         self.tree.setDragEnabled(True)
         self.tree.setAcceptDrops(True)
-        # We handle move logic manually via Commands. 
-        # using DragDropMode.InternalMove makes QTreeWidget try to handle it too, which confuses things.
+        # Moves go through MoveEntityCommand (undoable), not QTreeWidget's own model moves
         self.tree.setDragDropMode(QAbstractItemView.DragDropMode.DragDrop)
-        
-        # Override dropEvent and dragMoveEvent
         self.tree.dropEvent = self.on_drop_event
         self.tree.dragMoveEvent = self.on_drag_move_event
-        
-        self.layout.addWidget(self.tree)
-        self.setLayout(self.layout)
-        
-        # Delete Shortcut
-        self.del_shortcut = QShortcut(QKeySequence.StandardKey.Delete, self.tree)
-        self.del_shortcut.activated.connect(self.delete_selected_entity)
-        
-        self.refresh_tree()
-        
-    def refresh_tree(self):
-        # Save expanded state
-        expanded_ids = set()
-        if hasattr(self, 'items_map'):
-             for eid, item in list(self.items_map.items()):
-                 try:
-                     # Check validity before access
-                     if item.treeWidget() and item.isExpanded():
-                         expanded_ids.add(eid)
-                 except RuntimeError:
-                     pass
 
-        self.tree.clear()
-        self.items_map = {} 
-        self.entity_lookup = {}
-        
-        self.add_node(self.root_entity, self.tree.invisibleRootItem())
-        
-        # Restore expansion
-        for eid, item in self.items_map.items():
-            if eid in expanded_ids:
-                item.setExpanded(True)
-            elif self.root_entity and eid == self.root_entity.id:
-                item.setExpanded(True)
-                
-        # Update UI state (toolbar)
+        # --- Actions (shared with the Edit menu; shortcuts active while the tree has focus) -------
+        def action(name, text, slot, shortcut=None, tip=None):
+            a = QAction(icons.icon(name), text, self)
+            if shortcut:
+                a.setShortcut(QKeySequence(shortcut))
+                a.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            a.setToolTip(f"{tip or text} ({QKeySequence(shortcut).toString()})" if shortcut else (tip or text))
+            a.triggered.connect(slot)
+            self.addAction(a)
+            return a
+
+        self.rename_action = action("rename", "Rename", self.rename_selected, "F2")
+        self.duplicate_action = action("duplicate", "Duplicate", self.duplicate_selected, "Ctrl+D")
+        self.copy_action = action("copy", "Copy", self.copy_selected, QKeySequence.StandardKey.Copy)
+        self.paste_action = action("paste", "Paste", self.paste, QKeySequence.StandardKey.Paste,
+                                   "Paste into the selected node, or after it")
+        self.delete_action = action("delete", "Delete", self.delete_selected_entity, QKeySequence.StandardKey.Delete)
+        self.toggle_action = action("eye", "Enable / Disable", self.toggle_selected, "Space",
+                                    "Turn the selected node on or off")
+        self.up_action = action("up", "Move Up", lambda: self.move_selected(-1), "Ctrl+Up")
+        self.down_action = action("down", "Move Down", lambda: self.move_selected(1), "Ctrl+Down")
+
+        # --- Toolbar -----------------------------------------------------------------------------
+        self.toolbar = QToolBar()
+        self.toolbar.setIconSize(QSize(18, 18))
+        self.add_menu = build_add_menu(QMenu(self), self.add_entity_to_selection)
+        self.add_button = QToolButton()
+        self.add_button.setIcon(icons.icon("add"))
+        self.add_button.setText("Add")
+        self.add_button.setToolTip("Add a node to the selected container")
+        self.add_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.add_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.add_button.setMenu(self.add_menu)
+        self.toolbar.addWidget(self.add_button)
+        self.toolbar.addSeparator()
+        for a in (self.duplicate_action, self.delete_action):
+            self.toolbar.addAction(a)
+        self.toolbar.addSeparator()
+        for a in (self.up_action, self.down_action, self.toggle_action):
+            self.toolbar.addAction(a)
+
+        layout.addWidget(self.toolbar)
+        layout.addWidget(self.tree)
+        self.refresh_tree()
+
+    # ------------------------------------------------------------------------------------------
+    # Tree building
+    # ------------------------------------------------------------------------------------------
+    def refresh_tree(self):
+        """Rebuild from the entity tree, keeping expansion and the selection."""
+        expanded = set()
+        for eid, item in list(self.items_map.items()):
+            try:
+                if item.treeWidget() and item.isExpanded():
+                    expanded.add(eid)
+            except RuntimeError:
+                pass
+        selected = self.selected_entity()
+        selected_id = selected.id if selected is not None else None
+
+        self.tree.blockSignals(True)
+        try:
+            self.tree.clear()
+            self.items_map = {}
+            self.entity_lookup = {}
+            self.add_node(self.root_entity, self.tree.invisibleRootItem())
+            for eid, item in self.items_map.items():
+                if eid in expanded or (self.root_entity and eid == self.root_entity.id):
+                    item.setExpanded(True)
+            if selected_id in self.items_map:
+                self.items_map[selected_id].setSelected(True)
+                self.tree.setCurrentItem(self.items_map[selected_id])
+        finally:
+            self.tree.blockSignals(False)
+        if selected_id is not None and selected_id not in self.items_map:
+            self.tree.itemSelectionChanged.emit()   # the selected node is gone
         self.update_ui_state()
 
     def set_root(self, root_entity):
@@ -158,360 +161,121 @@ class HierarchyPanel(QWidget):
                 except TypeError:
                     pass
             self.root_entity = root_entity
-            # Only the root drives refresh_tree (structure changes bubble up to it)
             self.root_entity.structure_changed.connect(self.refresh_tree)
         self.refresh_tree()
 
     def add_node(self, entity, parent_item):
         item = QTreeWidgetItem([entity.name])
-        # STORE ID STRING INSTEAD OF OBJECT to fix QVariant warning
         item.setData(0, Qt.ItemDataRole.UserRole, entity.id)
-        
-        # Register
+        flags = item.flags() | Qt.ItemFlag.ItemIsEditable
+        item.setFlags(flags)
         self.items_map[entity.id] = item
         self.entity_lookup[entity.id] = entity
-        
-        # Connect to changes
-        # structure_changed is NOT connected per entity: it bubbles up to the root, which
-        # alone triggers refresh_tree (connecting every level rebuilt the tree once per level).
+
+        # structure_changed bubbles up to the root, which alone triggers refresh_tree
         for signal, slot in ((entity.changed, self.on_entity_changed),
                              (entity.renamed, self.on_entity_renamed),
                              (entity.status_changed, self.on_entity_status_changed)):
             try:
                 signal.disconnect(slot)
             except TypeError:
-                pass  # wasn't connected yet
+                pass
             signal.connect(slot)
-        
+
         parent_item.addChild(item)
-        
-        # Apply initial visual state
         self.update_item_style(item, entity)
-        
         for child in entity.get_children():
             self.add_node(child, item)
 
     def update_item_style(self, item, entity):
-        is_enabled = entity.get_property("Enabled")
-        
-        # Status Icon
-        item.setIcon(0, self.get_status_icon(entity.is_dirty))
-        
-        if is_enabled:
-            # Default color (None resets to theme default)
-            item.setForeground(0, QBrush()) 
-        else:
-            # Grayed out
-            item.setForeground(0, QBrush(Qt.GlobalColor.gray))
-
-    def get_status_icon(self, is_dirty):
-        pixmap = QPixmap(10, 10)
-        pixmap.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(pixmap)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        
-        color = QColor("yellow") if is_dirty else QColor("#00FF00") # Bright Green
-        painter.setBrush(QBrush(color))
-        painter.setPen(Qt.PenStyle.NoPen)
-        # Draw small circle
-        painter.drawEllipse(1, 1, 8, 8)
-        painter.end()
-        return QIcon(pixmap)
+        status = icons.node_status(entity)
+        self.tree.blockSignals(True)
+        item.setIcon(0, icons.node_icon(entity))
+        item.setForeground(0, QBrush(Qt.GlobalColor.gray) if status == "disabled" else QBrush())
+        state = {"disabled": "disabled", "dirty": "regenerating"}.get(status, "up to date")
+        item.setToolTip(0, f"{icons.node_description(entity)} — {state}")
+        self.tree.blockSignals(False)
 
     def on_entity_status_changed(self, entity):
-        if not entity: return
-        
-        if entity.id in self.items_map:
-            item = self.items_map[entity.id]
-            self.update_item_style(item, entity)
-
-    def get_entity_from_item(self, item):
-        if not item: return None
-        eid = item.data(0, Qt.ItemDataRole.UserRole)
-        return self.entity_lookup.get(eid)
-
-    def on_item_clicked(self, item, column):
-        entity = self.get_entity_from_item(item)
-        self.update_ui_state()
-        pass
+        if entity and entity.id in self.items_map:
+            self.update_item_style(self.items_map[entity.id], entity)
 
     def on_entity_changed(self):
-        """Called when properties change (enabled/params)"""
         entity = self.sender()
-        if not entity: return
-        
-        if entity.id in self.items_map:
-            item = self.items_map[entity.id]
-            # Update Style (Enabled/Disabled)
-            self.update_item_style(item, entity)
-            
+        if entity and entity.id in self.items_map:
+            self.update_item_style(self.items_map[entity.id], entity)
+            if entity is self.selected_entity():
+                self.update_ui_state()
+
     def on_entity_renamed(self):
-        """Called when name changes"""
         entity = self.sender()
-        if not entity: return
-        
-        if entity.id in self.items_map:
+        if entity and entity.id in self.items_map:
             item = self.items_map[entity.id]
-            # Update Text
             if item.text(0) != entity.name:
+                self.tree.blockSignals(True)
                 item.setText(0, entity.name)
+                self.tree.blockSignals(False)
+
+    # ------------------------------------------------------------------------------------------
+    # Selection helpers
+    # ------------------------------------------------------------------------------------------
+    def get_entity_from_item(self, item):
+        if not item:
+            return None
+        return self.entity_lookup.get(item.data(0, Qt.ItemDataRole.UserRole))
+
+    def selected_entity(self):
+        items = self.tree.selectedItems()
+        return self.get_entity_from_item(items[0]) if items else None
+
+    def select_entity(self, entity):
+        item = self.items_map.get(getattr(entity, "id", None))
+        if item is not None:
+            self.tree.clearSelection()
+            item.setSelected(True)
+            self.tree.setCurrentItem(item)
+            self.tree.scrollToItem(item)
 
     def can_accept_child(self, parent_entity, child_type):
-        """
-        Constraints:
-        - Terrain (ROOT) -> [Generator, Filter, Mask]
-        - Mask -> [Generator, Filter, Mask]
-        - Generator -> []
-        - Filter -> []
-        child_type: EntityType
-        """
+        """Terrain (ROOT) and Masks hold nodes; every other node is a leaf."""
         if not parent_entity:
             return False
-            
-        pt = parent_entity.entity_type
-        
-        # Leaves
-        if pt in (EntityType.GENERATOR, EntityType.FILTER, EntityType.ROAD, EntityType.FOLIAGE,
-                  EntityType.GROUND_COVER, EntityType.WATER, EntityType.ROADSIDE):
-            return False
-            
-        # Containers
-        if pt == EntityType.ROOT or pt == EntityType.MASK:
-            return True
-            
-        return False
+        return parent_entity.entity_type in (EntityType.ROOT, EntityType.MASK)
 
-    def on_drag_move_event(self, event):
-        # Validate drop target
-        # QTreeWidget logic tries to put it 'on', 'above', 'below'
-        # We only really care about reparenting ('on').
-        # If 'above'/'below', the parent is the target's parent.
-        
-        item = self.tree.itemAt(event.position().toPoint())
-        if not item:
-            event.ignore()
-            return
-            
-        target_entity = self.get_entity_from_item(item)
-        
-        # Get source item (single selection)
-        sel = self.tree.selectedItems()
-        if not sel:
-            event.ignore()
-            return
-            
-        source_entity = self.get_entity_from_item(sel[0])
-        
-        # We need to know IF strict internal move logic considers this "re-parenting" (ON) or Reordering (Above/Below)
-        # Visual cues in QTreeWidget are obscure to code access.
-        # But generally:
-        # If dropping ON a Generator/Filter -> Invalid (unless reordering siblings, but QTreeWidget might interpret ON as add child)
-        # To simplify: We just allow QTreeWidget default, but then on DROP we check.
-        # However, improved UX is to reject drag if hovering invalid parent.
-        
-        # Let's rely on QTreeWidget default mostly but verify logic:
-        # If target can't accept children, we should ideally NOT highlight "ON" action.
-        # But we can't easily detect the drop action type (On/Above/Below) in pure PyQt without complex calculations.
-        
-        # Compromise: Allow drag, but in dropEvent we validate.
-        QTreeWidget.dragMoveEvent(self.tree, event)
-
-    def on_drop_event(self, event):
-        # Validate drop target
-        # QTreeWidget drop behavior is complex. We want to intercept it and use our Command.
-        
-        # 1. Determine Target and Action
-        # This is tricky because QTreeWidget handles the drop internally if we call super().
-        # If we don't call super(), we have to calculate everything.
-        
-        # Strategy: Let QTreeWidget do the move VISUALLY? No, that bypasses Undo stack.
-        # We must ignore super().dropEvent and calculate intent.
-        
-        target_item = self.tree.itemAt(event.position().toPoint())
-        drop_indicator = self.tree.dropIndicatorPosition() 
-        # OnItem, AboveItem, BelowItem, OnViewport
-        
-        if not target_item:
-            event.ignore()
-            return
-
-        target_ent = self.get_entity_from_item(target_item)
-        
-        # Get Source
-        source_items = self.tree.selectedItems()
-        if not source_items: return
-        source_ent = self.get_entity_from_item(source_items[0])
-        
-        if not source_ent or not target_ent: return
-        if source_ent == target_ent: return
-        
-        new_parent = None
-        new_index = -1 # Append
-        
-        if drop_indicator == QAbstractItemView.DropIndicatorPosition.OnItem:
-            # Reparenting to Target
-            if self.can_accept_child(target_ent, source_ent.entity_type):
-                new_parent = target_ent
-                new_index = len(target_ent.get_children())
-            else:
-                event.ignore()
-                return
-                
-        elif drop_indicator == QAbstractItemView.DropIndicatorPosition.AboveItem:
-            # Sibling - Insert Before
-            new_parent = target_ent._parent
-            if new_parent:
-                try:
-                    idx = new_parent.get_children().index(target_ent)
-                    new_index = idx
-                except:
-                    new_index = 0
-            else:
-                 # Reordering roots? Not supported yet as root is fixed
-                 event.ignore()
-                 return
-                 
-        elif drop_indicator == QAbstractItemView.DropIndicatorPosition.BelowItem:
-            # Sibling - Insert After
-            new_parent = target_ent._parent
-            if new_parent:
-                 try:
-                    idx = new_parent.get_children().index(target_ent)
-                    new_index = idx + 1
-                 except:
-                    new_index = -1
-            else:
-                 event.ignore()
-                 return
-                 
-        elif drop_indicator == QAbstractItemView.DropIndicatorPosition.OnViewport:
-             # Reparent to Root?
-             # If source is not already root child
-             new_parent = self.root_entity
-             new_index = len(self.root_entity.get_children())
-
-        # Final Validation
-        if new_parent and self.can_accept_child(new_parent, source_ent.entity_type):
-             # Execute Command
-             cmd = MoveEntityCommand(source_ent, new_parent, new_index)
-             self.undo_stack.push(cmd)
-             # Tree refresh happens via signal
-             event.accept()
-        else:
-             event.ignore()
-
-    def sync_hierarchy_from_visuals(self):
-        # Rebuild hierarchy from visual tree
-        # AND check constraints. Returns False if invalid.
-        
-        root_item = self.tree.invisibleRootItem()
-        # The root item itself corresponds to... nothing? No, invisible root contains our Root Entity item.
-        # Wait, simple add_node logic adds root_entity to invisibleRoot.
-        # So invisibleRoot has 1 child: Terrain.
-        
-        if root_item.childCount() != 1:
-            # User dragged Terrain to be a child of something? or deleted it?
-            return False
-            
-        terrain_item = root_item.child(0)
-        terrain_ent = self.get_entity_from_item(terrain_item)
-        
-        if not terrain_ent or terrain_ent.entity_type != EntityType.ROOT:
-            return False
-            
-        return self._sync_recursive(terrain_item, terrain_ent)
-        
-    def _sync_recursive(self, parent_item, parent_entity):
-        # 1. Clear children
-        new_children = []
-        
-        count = parent_item.childCount()
-        for i in range(count):
-            child_item = parent_item.child(i)
-            child_entity = self.get_entity_from_item(child_item)
-            
-            if not child_entity: return False
-            
-            # Constraint Check
-            if not self.can_accept_child(parent_entity, child_entity.entity_type):
-                return False
-                
-            child_entity._parent = parent_entity
-            new_children.append(child_entity)
-            
-            # Recurse
-            if not self._sync_recursive(child_item, child_entity):
-                return False
-                
-        parent_entity._children = new_children
-        return True
+    def _insert_target(self, entity, e_type):
+        """(parent, row) for a new node relative to `entity`: inside a container, else after it."""
+        if entity is None:
+            return self.root_entity, None
+        if self.can_accept_child(entity, e_type):
+            return entity, None
+        parent = entity._parent
+        if parent is not None and self.can_accept_child(parent, e_type):
+            return parent, parent.get_children().index(entity) + 1
+        return None, None
 
     def update_ui_state(self):
-        # Enable/Disable toolbar based on selection
-        items = self.tree.selectedItems()
-        if not items:
-            self.add_gen_action.setEnabled(False)
-            self.add_filter_action.setEnabled(False)
-            self.add_mask_action.setEnabled(False)
-            self.add_road_action.setEnabled(False)
-            self.add_foliage_action.setEnabled(False)
-            self.add_ground_action.setEnabled(False)
-            self.add_water_action.setEnabled(False)
-            self.add_roadside_action.setEnabled(False)
-            return
-            
-        ent = self.get_entity_from_item(items[0])
-        # Can we add to this entity?
-        # Check if it can accept Generic (Generator/Filter/Mask)
-        # Since all our leaves (Gen/Filter) accept NOTHING, we disable all.
-        
-        can_add = self.can_accept_child(ent, EntityType.GENERATOR) # Generator is representative
-        
-        self.add_gen_action.setEnabled(can_add)
-        self.add_filter_action.setEnabled(can_add)
-        self.add_mask_action.setEnabled(can_add)
-        self.add_road_action.setEnabled(can_add)
-        self.add_foliage_action.setEnabled(can_add)
-        self.add_ground_action.setEnabled(can_add)
-        self.add_water_action.setEnabled(can_add)
-        self.add_roadside_action.setEnabled(can_add)
+        ent = self.selected_entity()
+        is_root = ent is None or ent is self.root_entity
+        container = ent is not None and self.can_accept_child(ent, EntityType.GENERATOR)
+        parent_ok = ent is not None and ent._parent is not None
+        self.add_button.setEnabled(ent is None or container or parent_ok)
+        for a in (self.duplicate_action, self.copy_action, self.delete_action):
+            a.setEnabled(not is_root)
+        self.rename_action.setEnabled(ent is not None)
+        self.toggle_action.setEnabled(not is_root)
+        if ent is not None and not is_root:
+            on = bool(ent.get_property("Enabled"))
+            self.toggle_action.setIcon(icons.icon("eye" if on else "eye_off"))
+            self.toggle_action.setText("Disable" if on else "Enable")
+        siblings = ent._parent.get_children() if parent_ok else []
+        idx = siblings.index(ent) if ent in siblings else -1
+        self.up_action.setEnabled(idx > 0)
+        self.down_action.setEnabled(0 <= idx < len(siblings) - 1)
+        self.paste_action.setEnabled(self._clipboard_data() is not None)
 
-    def add_entity_to_selection(self, e_type):
-        items = self.tree.selectedItems()
-        parent = self.root_entity
-        if items:
-            sel_ent = self.get_entity_from_item(items[0])
-            if self.can_accept_child(sel_ent, e_type):
-                parent = sel_ent
-            else:
-                # If selected is leaf, maybe add to its parent? (Sibling)
-                # UX Choice: "Insert After" behavior?
-                # For now, strict: Only add if container selected, OR fall back to Root.
-                if self.can_accept_child(sel_ent._parent, e_type):
-                   parent = sel_ent._parent
-        
-        # Final safety
-        if not self.can_accept_child(parent, e_type):
-            return
-            
-        new_ent = self.create_entity(e_type)
-        if new_ent:
-            # PUSH TO UNDO STACK
-            cmd = AddEntityCommand(parent, new_ent)
-            self.undo_stack.push(cmd)
-            # The command execution will trigger structure_changed -> main window update
-            # We also listen to structure_changed? No, the tree refresh usually happens manually
-            # But the Command's signal emission should ideally trigger refresh.
-            # Currently HierarchyPanel.refresh_tree is called explicitly.
-            # BETTER: Connect structure_changed to refresh_tree permanently?
-            # For now: We manually refresh here or let the command do it?
-            # Command emits signal. Signal handled in EditorWindow -> calls schedule_update.
-            # Does schedule_update refresh tree? No.
-            # We should probably force refresh here or connect it.
-            # But wait! If we undo, how do we refresh?
-            # The signal must drive the refresh.
-            self.refresh_tree()
-
+    # ------------------------------------------------------------------------------------------
+    # Commands
+    # ------------------------------------------------------------------------------------------
     def create_entity(self, e_type):
         if e_type == EntityType.GENERATOR:
             return GeneratorEntity("New Generator")
@@ -536,188 +300,221 @@ class HierarchyPanel(QWidget):
             return RoadsideEntity("New Roadside")
         return None
 
-    @staticmethod
-    def _road_icon(size=32):
-        """Toolbar icon for road networks (there is no asset): a curved road with a dashed centre line."""
-        from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor, QPainterPath
-        pixmap = QPixmap(size, size)
-        pixmap.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(pixmap)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        path = QPainterPath()
-        path.moveTo(size * 0.15, size * 0.9)
-        path.cubicTo(size * 0.2, size * 0.45, size * 0.8, size * 0.6, size * 0.85, size * 0.1)
-        painter.setPen(QPen(QColor("#c8c8c8"), size * 0.28))
-        painter.drawPath(path)
-        dash = QPen(QColor("#f0b429"), size * 0.06)
-        dash.setDashPattern([2.0, 2.0])
-        painter.setPen(dash)
-        painter.drawPath(path)
-        painter.end()
-        return QIcon(pixmap)
+    def _push_add(self, parent, entity, row=None):
+        self.undo_stack.push(AddEntityCommand(parent, entity, row))
+        self.select_entity(entity)
 
-    @staticmethod
-    def _foliage_icon(size=32):
-        """Toolbar icon for foliage (there is no asset): two conifers."""
-        from PyQt6.QtGui import QPixmap, QPainter, QColor, QPolygonF
-        from PyQt6.QtCore import QPointF
-        pixmap = QPixmap(size, size)
-        pixmap.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(pixmap)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-        for cx, top, w, color in ((0.35, 0.08, 0.5, "#3f8f46"), (0.7, 0.3, 0.4, "#6cbf5a")):
-            painter.setBrush(QColor("#7a5230"))
-            painter.drawRect(int(size * (cx - 0.04)), int(size * 0.8), int(size * 0.08), int(size * 0.15))
-            painter.setBrush(QColor(color))
-            painter.drawPolygon(QPolygonF([QPointF(size * cx, size * top),
-                                           QPointF(size * (cx - w / 2), size * 0.84),
-                                           QPointF(size * (cx + w / 2), size * 0.84)]))
-        painter.end()
-        return QIcon(pixmap)
-
-    @staticmethod
-    def _ground_icon(size=32):
-        """Toolbar icon for ground cover (there is no asset): grass blades on a soil strip."""
-        from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor
-        pixmap = QPixmap(size, size)
-        pixmap.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(pixmap)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#8a6a44"))
-        painter.drawRect(int(size * 0.08), int(size * 0.74), int(size * 0.84), int(size * 0.16))
-        for i, (x, h, c) in enumerate(((0.2, 0.45, "#6cbf5a"), (0.35, 0.6, "#3f8f46"), (0.5, 0.5, "#8db35a"),
-                                       (0.65, 0.62, "#3f8f46"), (0.8, 0.42, "#6cbf5a"))):
-            painter.setPen(QPen(QColor(c), size * 0.08))
-            lean = -0.06 if i % 2 else 0.06
-            painter.drawLine(int(size * x), int(size * 0.76), int(size * (x + lean)), int(size * (0.76 - h)))
-        painter.end()
-        return QIcon(pixmap)
-
-    @staticmethod
-    def _water_icon(size=32):
-        """Toolbar icon for water (there is no asset): a drop above waves."""
-        from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor, QPainterPath
-        pixmap = QPixmap(size, size)
-        pixmap.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(pixmap)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#3d8fe0"))
-        drop = QPainterPath()
-        drop.moveTo(size * 0.5, size * 0.06)
-        drop.cubicTo(size * 0.62, size * 0.25, size * 0.75, size * 0.38, size * 0.75, size * 0.5)
-        drop.cubicTo(size * 0.75, size * 0.66, size * 0.25, size * 0.66, size * 0.25, size * 0.5)
-        drop.cubicTo(size * 0.25, size * 0.38, size * 0.38, size * 0.25, size * 0.5, size * 0.06)
-        painter.drawPath(drop)
-        painter.setPen(QPen(QColor("#7fc0ff"), size * 0.07))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        for y in (0.76, 0.9):
-            wave = QPainterPath()
-            wave.moveTo(size * 0.08, size * y)
-            wave.cubicTo(size * 0.3, size * (y - 0.08), size * 0.4, size * (y + 0.08), size * 0.5, size * y)
-            wave.cubicTo(size * 0.6, size * (y - 0.08), size * 0.7, size * (y + 0.08), size * 0.92, size * y)
-            painter.drawPath(wave)
-        painter.end()
-        return QIcon(pixmap)
-
-    @staticmethod
-    def _roadside_icon(size=32):
-        """Toolbar icon for roadside objects (there is no asset): a warning sign and a guardrail."""
-        from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor, QPolygonF
-        from PyQt6.QtCore import QPointF
-        pixmap = QPixmap(size, size)
-        pixmap.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(pixmap)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(QColor("#9a9a9a"), size * 0.07))
-        painter.drawLine(int(size * 0.5), int(size * 0.45), int(size * 0.5), int(size * 0.75))
-        painter.setPen(QPen(QColor("#202020"), size * 0.04))
-        painter.setBrush(QColor("#f0b429"))
-        painter.drawPolygon(QPolygonF([QPointF(size * 0.5, size * 0.05), QPointF(size * 0.2, size * 0.5),
-                                       QPointF(size * 0.8, size * 0.5)]))
-        painter.setPen(QPen(QColor("#d0d0d8"), size * 0.09))
-        painter.drawLine(int(size * 0.05), int(size * 0.8), int(size * 0.95), int(size * 0.8))
-        painter.setPen(QPen(QColor("#8a8a90"), size * 0.06))
-        for x in (0.15, 0.5, 0.85):
-            painter.drawLine(int(size * x), int(size * 0.8), int(size * x), int(size * 0.96))
-        painter.end()
-        return QIcon(pixmap)
-
-    def open_context_menu(self, position):
-        item = self.tree.itemAt(position)
-        if not item:
+    def add_entity_to_selection(self, e_type):
+        parent, row = self._insert_target(self.selected_entity(), e_type)
+        if parent is None:
             return
-            
-        entity = self.get_entity_from_item(item)
-        if not entity: return
-        
-        menu = QMenu()
-        
-        # Add actions only if valid
-        if self.can_accept_child(entity, EntityType.GENERATOR):
-            menu.addAction("Add Generator", lambda: self.safe_add(entity, EntityType.GENERATOR))
-            menu.addAction("Add Filter", lambda: self.safe_add(entity, EntityType.FILTER))
-            menu.addAction("Add Mask", lambda: self.safe_add(entity, EntityType.MASK))
-            menu.addAction("Add Road Network", lambda: self.safe_add(entity, EntityType.ROAD))
-            menu.addAction("Add Foliage", lambda: self.safe_add(entity, EntityType.FOLIAGE))
-            menu.addAction("Add Ground Cover", lambda: self.safe_add(entity, EntityType.GROUND_COVER))
-            menu.addAction("Add Water", lambda: self.safe_add(entity, EntityType.WATER))
-            menu.addAction("Add Roadside Objects", lambda: self.safe_add(entity, EntityType.ROADSIDE))
-            menu.addSeparator()
-            
-        # Toggle Enable
-        is_enabled = entity.get_property("Enabled")
-        toggle_text = "Disable" if is_enabled else "Enable"
-        toggle_action = menu.addAction(toggle_text)
-        
-        menu.addSeparator()
-        del_action = menu.addAction("Delete")
-        
-        action = menu.exec(self.tree.viewport().mapToGlobal(position))
-        
-        if action == toggle_action:
-            new_state = not is_enabled
-            cmd = PropertyChangeCommand(entity, "Enabled", new_state)
-            self.undo_stack.push(cmd)
-            # Visual update handled by on_entity_changed signal which PropertyChangeCommand triggers via set_property
-        
-        elif action == del_action:
-            if entity != self.root_entity:
-                cmd = RemoveEntityCommand(entity)
-                self.undo_stack.push(cmd)
-                self.refresh_tree()
+        new_ent = self.create_entity(e_type)
+        if new_ent:
+            self._push_add(parent, new_ent, row)
 
     def safe_add(self, parent, e_type):
         new_ent = self.create_entity(e_type)
-        if new_ent:
-            cmd = AddEntityCommand(parent, new_ent)
-            self.undo_stack.push(cmd)
-            # self.refresh_tree() - Handled by signal
+        if new_ent and self.can_accept_child(parent, e_type):
+            self._push_add(parent, new_ent)
 
     def add_entity_descendant(self, parent, e_type):
         self.safe_add(parent, e_type)
 
-    def delete_selected_entity(self):
+    def rename_selected(self):
         items = self.tree.selectedItems()
-        if not items: return
-        
-        item = items[0]
+        if items:
+            self.tree.editItem(items[0], 0)
+
+    def _on_item_edited(self, item, column):
         entity = self.get_entity_from_item(item)
-        
-        if entity and entity != self.root_entity:
-            # Confirm deletion? Or just undoable?
-            # Undoable is usually fine without confirm for simple entities
-            cmd = RemoveEntityCommand(entity)
-            self.undo_stack.push(cmd)
-            # Structure change signal will refresh tree via connection -> No, refresh_tree needs to be called
-            # OR parent structure_changed signal connected to refresh_tree
-            # root_entity.structure_changed is connect to refresh_tree in Init.
-            # RemoveEntityCommand affects parent structure.
-            # So it should be fine.  
-            
-            # Explicit refresh to be safe or if signal missing
-            # self.refresh_tree()
+        name = item.text(0).strip()
+        if entity is None:
+            return
+        if name and name != entity.name:
+            self.undo_stack.push(RenameEntityCommand(entity, name))
+        elif item.text(0) != entity.name:
+            self.tree.blockSignals(True)
+            item.setText(0, entity.name)
+            self.tree.blockSignals(False)
 
+    def duplicate_selected(self):
+        ent = self.selected_entity()
+        if ent is None or ent is self.root_entity or ent._parent is None:
+            return
+        clone = SceneSerializer.clone_entity(ent)
+        parent = ent._parent
+        self.undo_stack.beginMacro(f"Duplicate {ent.name}")
+        self._push_add(parent, clone, parent.get_children().index(ent) + 1)
+        self.undo_stack.endMacro()
 
+    def copy_selected(self):
+        ent = self.selected_entity()
+        if ent is None or ent is self.root_entity:
+            return
+        data = SceneSerializer.serialize_entity(ent)
+
+        def mark(d, e):
+            d["custom_name"] = bool(getattr(e, "_has_custom_name", True))
+            for cd, ce in zip(d.get("children", []), e.get_children()):
+                mark(cd, ce)
+
+        mark(data, ent)
+        text = json.dumps(data)
+        mime = QMimeData()
+        mime.setData(CLIPBOARD_MIME, text.encode("utf-8"))
+        mime.setText(text)
+        QApplication.clipboard().setMimeData(mime)
+        self.update_ui_state()
+
+    @staticmethod
+    def _clipboard_data():
+        cb = QApplication.clipboard()
+        mime = cb.mimeData() if cb is not None else None
+        if mime is None:
+            return None
+        if mime.hasFormat(CLIPBOARD_MIME):
+            raw = bytes(mime.data(CLIPBOARD_MIME)).decode("utf-8")
+        elif mime.hasText() and mime.text().lstrip().startswith("{"):
+            raw = mime.text()
+        else:
+            return None
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            return None
+        if not isinstance(data, dict) or "type" not in data or "properties" not in data or data["type"] == "ROOT":
+            return None
+        return data
+
+    def paste(self):
+        data = self._clipboard_data()
+        if data is None:
+            return
+        entity = SceneSerializer.entity_from_data(data)
+        if entity is None:
+            return
+        parent, row = self._insert_target(self.selected_entity(), entity.entity_type)
+        if parent is None:
+            parent, row = self.root_entity, None
+        self.undo_stack.beginMacro(f"Paste {entity.name}")
+        self._push_add(parent, entity, row)
+        self.undo_stack.endMacro()
+
+    def toggle_selected(self):
+        ent = self.selected_entity()
+        if ent is None or ent is self.root_entity:
+            return
+        self.undo_stack.push(PropertyChangeCommand(ent, "Enabled", not ent.get_property("Enabled"), merge=False))
+        self.update_ui_state()
+
+    def move_selected(self, step):
+        ent = self.selected_entity()
+        if ent is None or ent._parent is None:
+            return
+        siblings = ent._parent.get_children()
+        idx = siblings.index(ent) + step
+        if 0 <= idx < len(siblings):
+            self.undo_stack.push(MoveEntityCommand(ent, ent._parent, idx))
+            self.select_entity(ent)
+
+    def delete_selected_entity(self):
+        ent = self.selected_entity()
+        if ent is None or ent is self.root_entity:
+            return
+        parent = ent._parent
+        siblings = parent.get_children() if parent is not None else []
+        idx = siblings.index(ent) if ent in siblings else -1
+        self.undo_stack.push(RemoveEntityCommand(ent))
+        # Select a neighbour so keyboard deletes can continue
+        rest = parent.get_children() if parent is not None else []
+        nxt = rest[min(idx, len(rest) - 1)] if rest else parent
+        if nxt is not None:
+            self.select_entity(nxt)
+
+    # ------------------------------------------------------------------------------------------
+    # Context menu
+    # ------------------------------------------------------------------------------------------
+    def open_context_menu(self, position):
+        item = self.tree.itemAt(position)
+        if item is not None and not item.isSelected():
+            self.tree.clearSelection()
+            item.setSelected(True)
+            self.tree.setCurrentItem(item)
+        entity = self.get_entity_from_item(item)
+        self.update_ui_state()
+        menu = QMenu(self)
+        target = entity if entity is not None else self.root_entity
+        add = menu.addMenu(icons.icon("add"), "Add")
+        build_add_menu(add, lambda t: self._add_from_menu(target, t))
+        menu.addSeparator()
+        if entity is not None:
+            for a in (self.rename_action, self.duplicate_action, self.copy_action):
+                menu.addAction(a)
+        menu.addAction(self.paste_action)
+        if entity is not None and entity is not self.root_entity:
+            menu.addSeparator()
+            for a in (self.toggle_action, self.up_action, self.down_action):
+                menu.addAction(a)
+            menu.addSeparator()
+            menu.addAction(self.delete_action)
+        menu.exec(self.tree.viewport().mapToGlobal(position))
+
+    def _add_from_menu(self, target, e_type):
+        parent, row = self._insert_target(target, e_type)
+        if parent is not None:
+            ent = self.create_entity(e_type)
+            if ent:
+                self._push_add(parent, ent, row)
+
+    # ------------------------------------------------------------------------------------------
+    # Drag and drop (moves go through MoveEntityCommand)
+    # ------------------------------------------------------------------------------------------
+    def on_drag_move_event(self, event):
+        if self.tree.itemAt(event.position().toPoint()) is None or not self.tree.selectedItems():
+            event.ignore()
+            return
+        QTreeWidget.dragMoveEvent(self.tree, event)
+
+    def on_drop_event(self, event):
+        target_item = self.tree.itemAt(event.position().toPoint())
+        drop_indicator = self.tree.dropIndicatorPosition()
+        if not target_item:
+            event.ignore()
+            return
+        target_ent = self.get_entity_from_item(target_item)
+        source_ent = self.selected_entity()
+        if not source_ent or not target_ent or source_ent is target_ent or source_ent is self.root_entity:
+            event.ignore()
+            return
+        # No dropping a node into its own subtree
+        p = target_ent
+        while p is not None:
+            if p is source_ent:
+                event.ignore()
+                return
+            p = p._parent
+
+        P = QAbstractItemView.DropIndicatorPosition
+        new_parent, new_index = None, -1
+        if drop_indicator == P.OnItem:
+            if not self.can_accept_child(target_ent, source_ent.entity_type):
+                event.ignore()
+                return
+            new_parent, new_index = target_ent, len(target_ent.get_children())
+        elif drop_indicator in (P.AboveItem, P.BelowItem):
+            new_parent = target_ent._parent
+            if new_parent is None:
+                event.ignore()
+                return
+            new_index = new_parent.get_children().index(target_ent) + (drop_indicator == P.BelowItem)
+            if source_ent._parent is new_parent and new_parent.get_children().index(source_ent) < new_index:
+                new_index -= 1   # removing the source first shifts the later rows up
+        elif drop_indicator == P.OnViewport:
+            new_parent, new_index = self.root_entity, len(self.root_entity.get_children())
+
+        if new_parent and self.can_accept_child(new_parent, source_ent.entity_type):
+            self.undo_stack.push(MoveEntityCommand(source_ent, new_parent, new_index))
+            self.select_entity(source_ent)
+            event.accept()
+        else:
+            event.ignore()

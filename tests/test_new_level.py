@@ -111,9 +111,18 @@ class TestNewLevel(unittest.TestCase):
         zpath = os.path.join(self.tmp, "out", "my_level.zip")
         opts = NewLevelOptions(level_id="My Level!", title="My Level", levels_dir=levels, zip_path=zpath,
                                project_dir=self.project)
-        ok, msg, d = create_level(self.cat, opts, hm, SIZE, root, [roads], None, [fol], [gc], [], [rs])
+        steps = []
+        ok, msg, d = create_level(self.cat, opts, hm, SIZE, root, [roads], None, [fol], [gc], [], [rs],
+                                  progress=lambda f, label: steps.append((f, label)))
         self.assertTrue(ok, msg)
         self.assertEqual(os.path.basename(d), "my_level")
+        # Progress: increasing fractions in [0, 1] covering the export stages and the mod zip
+        fracs = [f for f, _ in steps]
+        self.assertTrue(all(b >= a - 1e-9 for a, b in zip(fracs, fracs[1:])), fracs)
+        self.assertTrue(0.0 <= fracs[0] and fracs[-1] <= 1.0)
+        labels = [label for _, label in steps]
+        self.assertTrue(any(l.startswith("Road decals") for l in labels), labels)
+        self.assertIn("Writing the mod zip", labels)
         self.assertEqual(slugify("My Level!"), "my_level")
 
         # Skeleton (template structure) and info.json

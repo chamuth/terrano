@@ -3,6 +3,7 @@ from PyQt6.QtWidgets import (QDialog, QFormLayout, QLineEdit, QToolButton, QHBox
                              QFileDialog, QLabel, QVBoxLayout)
 
 from src.assets.install import find_install, find_user_folder, is_install
+from src.ui import icons
 
 
 class PreferencesDialog(QDialog):
@@ -22,7 +23,7 @@ class PreferencesDialog(QDialog):
         note = QLabel("Leave empty to detect automatically (placeholders show what was detected). Game content and "
                       "mods are indexed in the background; the index is cached, so only changed zips are re-read.")
         note.setWordWrap(True)
-        note.setStyleSheet("color: #a0a0a0;")
+        note.setObjectName("hint")
         lay.addWidget(note)
         stats = service.catalog.scan_stats
         if stats:
@@ -41,7 +42,8 @@ class PreferencesDialog(QDialog):
         edit.setPlaceholderText(detected or "(not found)")
         edit.setToolTip(tip)
         btn = QToolButton()
-        btn.setText("...")
+        btn.setIcon(icons.icon("folder"))
+        btn.setToolTip("Browse")
         btn.clicked.connect(lambda: self._browse(edit))
         h.addWidget(edit, 1)
         h.addWidget(btn)

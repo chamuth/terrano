@@ -21,7 +21,7 @@ class ResourcePicker(QDialog):
         lay.addWidget(self.browser, 1)
         hint = QLabel("Double-click to choose." + (" Ctrl/Shift-click selects several; 'Add' keeps the current "
                                                    "items, 'Replace' swaps them." if multi else ""))
-        hint.setStyleSheet("color: #a0a0a0;")
+        hint.setObjectName("hint")
         lay.addWidget(hint)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)

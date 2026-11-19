@@ -12,6 +12,7 @@ from vispy.visuals.filters import ShadingFilter, TextureFilter
 class TerrainViewport(QWidget):
     mesh_stats_changed = pyqtSignal(int, int)
     light_direction_changed = pyqtSignal(float, float, float)
+    cursor_moved = pyqtSignal(object)   # (x, y, z) world point under the cursor, or None
 
     # The 3D preview mesh is capped at this grid size (VisPy uploads ~3 vertices per
     # triangle, so 4096^2 would be ~100M vertices). Exports always use full resolution.
@@ -437,6 +438,11 @@ class TerrainViewport(QWidget):
 
     def on_mouse_move(self, event):
         """Handle panning and brush cursor"""
+        # Cursor readout (throttled; not while dragging the camera)
+        now = time.monotonic()
+        if not event.is_dragging and now - getattr(self, "_cursor_t", 0.0) > 0.05:
+            self._cursor_t = now
+            self.cursor_moved.emit(self.pick_terrain(event.pos, samples=256))
         if self._edit_dragging and self.road_edit is not None:
             hit = self.pick_terrain(event.pos)
             if hit is not None:

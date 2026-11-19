@@ -145,7 +145,7 @@ class TestIncrementalProcessing(unittest.TestCase):
     def test_cancellation_inside_iterative_filter(self):
         root, _ = make_scene(1)
         erosion = FilterEntity("Filter")
-        erosion.set_property("H-Iterations", 200)
+        erosion.set_property("Valley Iterations", 60)
         root.add_child(erosion)
         checks = []
 

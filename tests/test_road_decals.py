@@ -217,5 +217,42 @@ class TestDecalHelpers(unittest.TestCase):
         np.testing.assert_array_equal(beamng.verge_sampler([], flat, SIZE)(pts), [True, True, True])
 
 
+class TestDecalNodes(unittest.TestCase):
+    """DecalRoad nodes: few and evenly spaced (BeamNG's spline folds over dense or uneven nodes)."""
+
+    def road(self):
+        # 100 m straight, a 180 deg hairpin of radius 12 m sampled every 0.5 m, then 100 m back
+        a = straight(-100, 0, 0, 0, 201)
+        t = np.linspace(-np.pi / 2, np.pi / 2, int(np.pi * 12 / 0.5))
+        arc = np.column_stack([12 * np.cos(t), 12 + 12 * np.sin(t)])
+        b = straight(0, 24, -100, 24, 201)
+        return np.vstack([a, arc[1:], b[1:]])
+
+    def test_spacing_and_ends(self):
+        pts = self.road()
+        width = 8.0
+        nodes = np.array(beamng._line_nodes(pts, np.zeros(len(pts)), SIZE, width))
+        xy = nodes[:, :2] - SIZE / 2
+        np.testing.assert_allclose(xy[0], pts[0], atol=1e-3)
+        np.testing.assert_allclose(xy[-1], pts[-1], atol=1e-3)
+        gaps = np.linalg.norm(np.diff(xy, axis=0), axis=1)
+        self.assertGreater(gaps.min(), 0.6 * width)        # never bunched up around the bend
+        self.assertLessEqual(gaps.max(), beamng.DECAL_MAX_SPACING + 1e-6)
+        self.assertLess(len(nodes), 25)                    # was one node per sample around the arc
+        on_arc = np.abs(np.linalg.norm(xy - [0, 12], axis=1) - 12) < 0.05
+        self.assertGreaterEqual(on_arc.sum(), 3)           # but the bend still has nodes on it
+
+    def test_straight_uses_long_spacing(self):
+        pts = straight(-150, 0, 150, 0, 600)
+        at = beamng.decal_node_positions(pts, 6.0)
+        self.assertLessEqual(len(at), 12)
+        self.assertAlmostEqual(at[-1], 300.0, places=6)
+
+    def test_short_piece_keeps_its_ends(self):
+        pts = straight(0, 0, 2, 0, 5)
+        nodes = beamng._line_nodes(pts, np.zeros(5), SIZE, 6.0)
+        self.assertEqual(len(nodes), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

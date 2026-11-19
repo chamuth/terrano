@@ -54,7 +54,7 @@ class BeamNGExportOptions:
     bridges: bool = True                 # MeshRoad decks for bridge spans
     water: bool = True                   # River / WaterBlock / WaterPlane from Water nodes
     roadside: bool = True                # guardrails, poles, signs, lamps from Roadside nodes
-    node_tolerance: float = 0.25         # Douglas-Peucker tolerance for road nodes (m)
+    node_tolerance: float = 0.25         # Douglas-Peucker tolerance for MeshRoad / River nodes (m)
     foliage: bool = True                 # write forest/*.forest4.json from Foliage nodes
     forest_mode: str = "replace"         # "replace" the level's forest, or "merge" (keep and add)
     foliage_sink: float = 0.15           # sink instances into the ground (m) to hide gaps on slopes
@@ -66,11 +66,37 @@ class BeamNGExportOptions:
     texture_set: str = ""                # TerrainBlock materialTextureSet (new levels define their own)
     # Filled by the export: GroundCover billboard material -> level of the preset it came from
     grass_materials: dict = field(default_factory=dict)
+    # Optional progress(fraction 0..1, label) callback, called between export stages
+    progress: object = None
 
 
 # ---------------------------------------------------------------------------
 # .ter
 # ---------------------------------------------------------------------------
+
+MAX_SQUARE_SIZE = 2.0      # m: "Auto" export grids are at least this fine (BeamNG levels use ~1-2 m)
+MAX_AUTO_RESOLUTION = 4096
+
+
+def auto_resolution(n_src, terrain_size):
+    """A power of two at least the heightmap's, fine enough for MAX_SQUARE_SIZE (up to 4096)."""
+    n = int(2 ** np.round(np.log2(n_src)))
+    while n < MAX_AUTO_RESOLUTION and float(terrain_size) / (n - 1) > MAX_SQUARE_SIZE:
+        n *= 2
+    return n
+
+
+def recarve_roads(heightmap, terrain_size, road_entities):
+    """Stamp each Road Network's roads (profiles and bridges as generated) into `heightmap`."""
+    from src.core.road_carving import carve_roads
+    hm = np.asarray(heightmap, dtype=np.float32)
+    for ent in road_entities:
+        net = getattr(ent, "network", None)
+        if net is None or not net.roads:
+            continue
+        hm, _masks = carve_roads(hm, terrain_size, net, ent.class_params(), ent.earthwork_params())
+    return hm
+
 
 def write_ter(path, heights_u16, layer_map, materials):
     heights_u16 = np.ascontiguousarray(heights_u16, dtype="<u2")
@@ -159,10 +185,55 @@ def offset_polyline(points, offset):
     return pts + normal * offset
 
 
-def _line_nodes(points_xz, heights, size, width, tolerance, lift=0.02):
-    xyz = simplify_polyline(to_beam_xyz(points_xz, heights, size), tolerance)
-    return [[round(float(x), 4), round(float(y), 4), round(float(z) + lift, 4), round(width, 3)]
-            for x, y, z in xyz]
+# DecalRoad node spacing. BeamNG runs a spline through the nodes, so a few evenly spaced nodes
+# reproduce a curve; dense or uneven ones (a node every metre or two around a bend, closer than the
+# decal's width) make the spline and the decal's cross-sections fold over each other.
+DECAL_SPLINE_TOLERANCE = 0.5     # m: the spline may stray this far from the arc between nodes
+DECAL_MIN_SPACING = 4.0          # m (or 0.75 x the decal width, whichever is larger)
+DECAL_MAX_SPACING = 30.0         # m on straights (keeps the nodes near the terrain over crests)
+
+
+def decal_node_positions(points_xz, width=0.0):
+    """
+    Arc-length positions of DecalRoad nodes along a polyline: evenly spread at a spacing that follows
+    the curvature (sqrt(8 R tol), the chord whose sagitta is `tol`), clamped between the minimum
+    (larger of 4 m and 0.75 x width) and 30 m. Always includes both ends.
+    """
+    pts = np.asarray(points_xz, dtype=np.float64)[:, :2]
+    s = _arclength(pts)
+    length = float(s[-1])
+    lo = max(DECAL_MIN_SPACING, float(width))
+    if len(pts) < 3 or length <= lo:
+        return np.array([0.0, length])
+    # Curvature from the change of heading over a window of `lo` metres (smooths sampling noise)
+    seg = np.diff(pts, axis=0)
+    ok = np.linalg.norm(seg, axis=1) > 1e-9
+    heading = np.unwrap(np.arctan2(seg[ok, 1], seg[ok, 0]))
+    mid = ((s[:-1] + s[1:]) / 2.0)[ok]
+    if len(heading) < 2:
+        return np.array([0.0, length])
+    grid = np.linspace(0.0, length, max(int(length / 0.5), 2) + 1)
+    h = lambda x: np.interp(x, mid, heading)  # noqa: E731
+    half = lo / 2.0
+    curv = np.abs(h(np.minimum(grid + half, length)) - h(np.maximum(grid - half, 0.0))) / lo
+    step = np.clip(np.sqrt(8.0 * DECAL_SPLINE_TOLERANCE / np.maximum(curv, 1e-9)), lo, DECAL_MAX_SPACING)
+    # Integrate the node density and spread the nodes evenly over it
+    dens = np.concatenate([[0.0], np.cumsum((1.0 / step[:-1] + 1.0 / step[1:]) / 2.0 * np.diff(grid))])
+    count = max(int(np.round(dens[-1])), 1)
+    count = min(count, max(int(length / lo), 1))       # never closer than the minimum on average
+    return np.interp(np.linspace(0.0, dens[-1], count + 1), dens, grid)
+
+
+def _line_nodes(points_xz, heights, size, width, tolerance=None, lift=0.02):
+    """DecalRoad nodes [x, y, z, width] for a polyline (see decal_node_positions)."""
+    pts = np.asarray(points_xz, dtype=np.float64)
+    z = np.asarray(heights, dtype=np.float64)
+    at = decal_node_positions(pts, width)
+    s = _arclength(pts)
+    xz = np.column_stack([np.interp(at, s, pts[:, 0]), np.interp(at, s, pts[:, 1])])
+    xyz = to_beam_xyz(xz, np.interp(at, s, z), size)
+    return [[round(float(x), 4), round(float(y), 4), round(float(zz) + lift, 4), round(width, 3)]
+            for x, y, zz in xyz]
 
 
 def marking_lines(road, p, materials):
@@ -1067,6 +1138,11 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
 
     options = options or BeamNGExportOptions()
     options.warnings = []
+
+    def step(frac, label):
+        if options.progress is not None:
+            options.progress(frac, label)
+
     level_dir = os.path.normpath(level_dir)
     level_name = os.path.basename(level_dir)
     if not os.path.isdir(level_dir):
@@ -1074,17 +1150,24 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
     if not os.path.exists(os.path.join(level_dir, "info.json")):
         options.warnings.append("No info.json in the folder; is this a BeamNG level directory?")
 
+    step(0.0, "Preparing terrain")
     hm = np.asarray(heightmap, dtype=np.float32)
     n_src = hm.shape[0]
-    n = options.resolution or int(2 ** np.round(np.log2(n_src)))
+    n = options.resolution or auto_resolution(n_src, terrain_size)
     if n != n_src:
         hm = resample_array(hm, n)
+        if n > n_src and road_entities:
+            # Upsampling smooths the editor grid's road benches into ramps: stamp the roads again at
+            # the export resolution so the driven surface follows their profiles exactly
+            step(0.02, "Carving roads at the export resolution")
+            hm = recarve_roads(hm, terrain_size, road_entities)
     square_size = float(terrain_size) / (n - 1)
 
     written = []
     name = options.terrain_name
     ter_path = os.path.join(level_dir, f"{name}.ter")
     heights_u16, z0, max_height = quantize_heights(hm)
+    step(0.05, "Painting terrain material layers")
     layers, materials = terrain_layer_map(road_entities, n, options.base_material, ground_entities)
     if len(materials) > 255:
         return False, f"Too many terrain materials ({len(materials)}); BeamNG's layer map holds 255.", []
@@ -1094,6 +1177,7 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
         if missing:
             options.warnings.append("Terrain materials not found in the level's art/terrains material "
                                     "files: " + ", ".join(missing))
+    step(0.2, "Writing terrain file")
     write_ter(ter_path, heights_u16, layers, materials)
     written.append(ter_path)
 
@@ -1151,7 +1235,8 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
 
     bridge_count = 0
     verge_fn = verge_sampler(ground_entities, heights_fn, terrain_size) if road_entities else None
-    for ent in road_entities:
+    for i, ent in enumerate(road_entities):
+        step(0.3 + 0.2 * i / len(road_entities), f"Road decals and bridges: {ent.name}")
         classes = ent.class_params()
         markings = ent.marking_materials() if hasattr(ent, "marking_materials") else None
         objects += decal_roads(ent.network, terrain_size, classes, GROUP_NAME, options, markings, heights_fn,
@@ -1165,6 +1250,7 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
     # Water
     water_count = 0
     if options.water and water_entities:
+        step(0.5, "Water")
         wobjs, seas = water_objects(water_entities, terrain_size, GROUP_NAME, options.node_tolerance)
         water_count = len(wobjs)
         objects += wobjs
@@ -1181,6 +1267,7 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
     # Roadside objects: TSStatics in our group, forest items alongside foliage
     roadside_count, roadside_forest = 0, {}
     if options.roadside and roadside_entities:
+        step(0.55, "Roadside objects")
         extent = (lambda path: shape_extent_x(options.catalog, path)) if options.catalog is not None else None
         statics, roadside_forest, shapes = roadside_objects(roadside_entities, heights_fn, terrain_size, GROUP_NAME,
                                                             extent)
@@ -1199,6 +1286,7 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
     # Foliage -> forest/*.forest4.json, heights from the exported (quantised) terrain
     foliage_count = 0
     if (options.foliage and foliage_entities) or roadside_forest:
+        step(0.65, "Foliage (forest items)")
         lines = forest_lines(foliage_entities, heights_fn, terrain_size, sink=options.foliage_sink,
                              catalog=options.catalog) \
             if options.foliage else {}
@@ -1235,10 +1323,12 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
     # Grass: GroundCover objects copied from presets and retargeted to the Ground Cover layers
     grass_count = 0
     if options.grass and ground_entities:
+        step(0.85, "Grass (GroundCover)")
         grass = groundcover_objects(ground_entities, options, GROUP_NAME, level_name)
         grass_count = len(grass)
         objects += grass
 
+    step(0.95, "Writing mission objects")
     items_path = os.path.join(group_dir, "items.level.json")
     _write_ndjson(items_path, objects)
     written.append(items_path)
@@ -1267,4 +1357,5 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
            f"(GroundCover) objects to {level_dir}")
     if options.warnings:
         msg += "\n\nWarnings:\n- " + "\n- ".join(options.warnings)
+    step(1.0, "Done")
     return True, msg, written
