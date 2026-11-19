@@ -1,5 +1,5 @@
 {
-    "id": "7a4dde2e-645c-4dba-a91c-bbc018f2d4f5",
+    "id": "b3c495fa-de3e-4bb0-95b3-8d74a04d25ab",
     "type": "ROOT",
     "name": "Terrain",
     "custom_name": false,
@@ -15,7 +15,7 @@
     },
     "children": [
         {
-            "id": "c5482004-d180-4786-bd2d-0df5264a3152",
+            "id": "f09ea220-895e-4f6d-ab92-c9f1641b689f",
             "type": "GENERATOR",
             "name": "Plateaus",
             "custom_name": true,
@@ -51,7 +51,7 @@
             "children": []
         },
         {
-            "id": "5ce391d7-9db6-4690-a4c2-b6a6869e20f6",
+            "id": "9f13a48a-3228-4e4d-aa18-fe8501fed994",
             "type": "FILTER",
             "name": "Terraces",
             "custom_name": true,
@@ -105,7 +105,7 @@
             "children": []
         },
         {
-            "id": "e6d1819f-a510-4607-9121-befa8835a823",
+            "id": "b4483ecd-8b45-4fbd-93b5-6b9c0a66ead2",
             "type": "FILTER",
             "name": "Wind Wear",
             "custom_name": true,
@@ -159,7 +159,7 @@
             "children": []
         },
         {
-            "id": "f5f3b886-8dbd-4935-aef8-23af4313d31f",
+            "id": "b6d53405-73a2-4b25-8478-c3dcf44fd0d2",
             "type": "GENERATOR",
             "name": "Dunes",
             "custom_name": true,
@@ -195,7 +195,7 @@
             "children": []
         },
         {
-            "id": "ed68e9bf-c85f-4a7a-8be0-24ac3f5ceb12",
+            "id": "d9ea088b-7a63-4493-b311-75e9848ee939",
             "type": "ROAD",
             "name": "Desert Roads",
             "custom_name": true,
@@ -316,7 +316,7 @@
             }
         },
         {
-            "id": "3a393d18-bc33-412d-8831-206c7e05484a",
+            "id": "ad47b15b-4eda-446f-a675-c879ea81c8d6",
             "type": "FOLIAGE",
             "name": "Desert Scrub",
             "custom_name": true,
@@ -433,7 +433,7 @@
             "children": []
         },
         {
-            "id": "48e6e661-4ef3-4a58-8ef1-4bf18562daef",
+            "id": "84e5ae35-b0cb-4820-88be-9b67176b80db",
             "type": "GROUND_COVER",
             "name": "Desert Ground",
             "custom_name": true,
@@ -505,14 +505,14 @@
                 "L3 Preview Color": "#e0c79a",
                 "L3 Grass": "",
                 "L3 Grass Density": 1.0,
-                "L3 Coverage %": 60.0,
-                "L3 Noise Scale": 250.0,
-                "L3 Height Min %": 45.0,
+                "L3 Coverage %": 45.0,
+                "L3 Noise Scale": 300.0,
+                "L3 Height Min %": 0.0,
                 "L3 Height Max %": 100.0,
                 "L3 Slope Min": 0.0,
                 "L3 Slope Max": 90.0,
                 "L3 Moisture Min": 0.0,
-                "L3 Moisture Max": 0.2,
+                "L3 Moisture Max": 0.3,
                 "L3 Curvature": "Any",
                 "L3 Forest": "Any",
                 "L3 Road Distance Min": 0.0,
@@ -522,7 +522,7 @@
                 "L3 Erosion Map": "Any",
                 "L3 Erosion Min": 0.2,
                 "L3 Erosion Max": 1.0,
-                "L3 Blend": 0.5,
+                "L3 Blend": 0.7,
                 "L3 Decals": "",
                 "L3 Decals /ha": 0.0,
                 "L3 Decal Size": 4.0,
@@ -660,7 +660,7 @@
             "children": []
         },
         {
-            "id": "cc246c9d-21b0-4b5c-84af-20b2b2899b78",
+            "id": "8da8d826-fb19-4864-b887-b80c885de70b",
             "type": "ROADSIDE",
             "name": "Roadside",
             "custom_name": false,

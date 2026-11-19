@@ -62,6 +62,7 @@ class BeamNGExportOptions:
     ai_roads: bool = True                # invisible drivable DecalRoads for AI/traffic (see ai_roads())
     road_details: bool = True            # tyre marks, cracks, patches, potholes, dirt (road_details.py)
     ground_decals: bool = True           # Ground Cover layers' Decals over their area (ground_decals.py)
+    buildings: bool = True               # lots of Buildings nodes: Prefabs, driveways, pad materials
     warnings: list = field(default_factory=list)
     # Asset catalog (src/assets/catalog.AssetCatalog): when given, shapes and forest items are checked
     # against game, mod and project content instead of only the target level's folder.
@@ -183,6 +184,12 @@ def simplify_polyline(points, tolerance, return_mask=False):
 def to_beam_xyz(points_xz, heights, size):
     return np.column_stack([points_xz[:, 0] + size / 2.0, points_xz[:, 1] + size / 2.0,
                             np.asarray(heights, dtype=np.float64)])
+
+
+# Edge decal centre beyond the surface edge, in decal widths. Stock east_coast_usa centres its 2 m
+# ECA_road_edge_dirt/grass decals 1.0-1.2 m outside the asphalt (the decal lies on the verge); 0.45
+# tucks the hard edge 5% of the width under the surface so no seam shows.
+EDGE_DECAL_OUTSET = 0.45
 
 
 def offset_polyline(points, offset):
@@ -523,12 +530,12 @@ def decal_roads(network, size, classes, group, options, markings=None, heights_f
                     obj["overObjects"] = True
                 out.append(obj)
 
-        # Edge blends, centred on the surface edges, off bridges, broken at junction mouths
+        # Edge blends just outside the surface edges, off bridges, broken at junction mouths
         if getattr(p, "grass_edge_material", "") or getattr(p, "dirt_edge_material", ""):
             ew = float(getattr(p, "edge_width", 2.0))
             k = 0
             for side in (1, -1):
-                off = side * p.width / 2.0
+                off = side * (p.width / 2.0 + EDGE_DECAL_OUTSET * ew)
                 pts = offset_polyline(road.points, off)
                 keep = _gap_mask(s, own_gaps, off, p.width)
                 if bridge is not None:
@@ -547,8 +554,10 @@ def decal_roads(network, size, classes, group, options, markings=None, heights_f
                              else road.heights[ra:rb + 1])
                         nodes = _line_nodes(pts[ra:rb + 1], z, size, ew, tol, lift=0.03)
                         if side < 0:
-                            # Edge textures are one-sided (fade towards the road, opaque verge):
-                            # stock levels run every edge decal with the road on its right
+                            # Edge textures are one-sided: opaque with a hard edge at u = 1, fading
+                            # out towards u = 0, and BeamNG lays u = 0 on the left of travel. Stock
+                            # levels run every edge decal with the road on its right, so the hard
+                            # edge meets the asphalt and the fade runs out over the verge.
                             nodes = nodes[::-1]
                         out.append(_decal(f"{base}_edge{'L' if side > 0 else 'R'}{k}", group, mat, nodes,
                                           DECAL_PRIORITY["edge"], decal_texture_length(cat, mat, ew, 8),
@@ -707,17 +716,19 @@ def marking_gaps(network, classes):
     return gaps
 
 
-def groundcover_objects(ground_entities, options, group, level_name=None):
+def groundcover_objects(ground_entities, options, group, level_name=None, painted=None):
     """
     GroundCover objects for the Grass presets of Ground Cover layers: each preset (a GroundCover of
     some level, looked up in options.catalog) is copied with every plant type moved onto the layer's
     terrain material, and its element budget scaled by the layer's Grass Density. Billboard materials
     are noted in options.grass_materials (material -> source level) so new levels can define them.
+    `painted`: the terrain materials in the exported layer map; layers whose material isn't there
+    (they painted nothing) get no GroundCover.
     """
     import copy
     import re
     presets = [(gi, ent, item) for gi, ent in enumerate(ground_entities) if hasattr(ent, "grass_presets")
-               for item in ent.grass_presets()]
+               for item in ent.grass_presets() if painted is None or item[1] in painted]
     if not presets:
         return []
     for ent in ground_entities:
@@ -800,13 +811,16 @@ def bridge_meshroads(network, size, classes, group, bridge, materials, tolerance
     return out
 
 
-def terrain_layer_map(road_entities, n, base_material, ground_entities=(), road_masks=None):
+def terrain_layer_map(road_entities, n, base_material, ground_entities=(), road_masks=None, lot_paint=None,
+                      size=None):
     """
     (layer map u8, material names). Pixels start as `base_material`; Ground Cover nodes paint
     their layers' materials (in tree order, later nodes on top); road surfaces go on top.
     `road_masks` (per road entity, from recarve_roads at resolution n) replaces the entities' own
     editor-resolution masks: resampling those from a coarse grid gives the road material sawtooth
     edges metres past the surface (5.9 m pixels on a 3 km, 512 map).
+    `lot_paint`: [(material, world corners)] building pads (forecourts, yards), painted under the roads
+    (needs the terrain `size`).
     """
     materials = [base_material]
     layers = np.zeros((n, n), dtype=np.uint8)
@@ -825,6 +839,17 @@ def terrain_layer_map(road_entities, n, base_material, ground_entities=(), road_
             if name not in materials:
                 materials.append(name)
             layers[hit] = materials.index(name)
+    if lot_paint and size:
+        from PIL import Image, ImageDraw
+        sz = float(size)
+        for name, corners in lot_paint:
+            img = Image.new("L", (n, n), 0)
+            ImageDraw.Draw(img).polygon([tuple(map(float, q)) for q in (np.asarray(corners) + sz / 2) / sz * (n - 1)],
+                                        fill=255)
+            hit = np.asarray(img) > 0
+            if name not in materials:
+                materials.append(name)
+            layers[hit] = materials.index(name)
     for k, ent in enumerate(road_entities):
         classes = ent.class_params()
         own = road_masks[k] if road_masks is not None else ent.road_masks
@@ -839,8 +864,25 @@ def terrain_layer_map(road_entities, n, base_material, ground_entities=(), road_
             if m.shape[0] != n:
                 from src.core.exporter import resample_array
                 m = resample_array(m.astype(np.float32), n)
-            layers[m >= 128] = materials.index(name)
+            layers[_road_paint(m >= 128, classes[cls].shoulder, size, n)] = materials.index(name)
     return layers, materials
+
+
+def _road_paint(surface, shoulder, size, n):
+    """
+    Pixels that take a road's terrain material: the surface grown over the shoulder plus one terrain
+    square. BeamNG's wheels collide with the terrain under the decal, and the material of a square
+    sets the ground model, so painting only the surface (which ends near the edge line) put the
+    outer wheels on grass or mud: dirt spray on asphalt. The edge decals cover the painted strip.
+    """
+    if not surface.any():
+        return surface
+    cell = float(size) / max(n - 1, 1) if size else None
+    grow = 1.0 if cell is None else max(1.0, (float(shoulder) + cell) / cell)
+    from scipy import ndimage
+    r = int(np.ceil(grow))
+    yy, xx = np.mgrid[-r:r + 1, -r:r + 1]
+    return ndimage.binary_dilation(surface, structure=(xx * xx + yy * yy) <= grow * grow + 1e-6)
 
 
 # ---------------------------------------------------------------------------
@@ -1280,7 +1322,7 @@ DECAL_MATERIAL_WARNING = ("Road detail decals use materials defined in other lev
 
 
 def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=None, foliage_entities=(),
-                 ground_entities=(), water_entities=(), roadside_entities=()):
+                 ground_entities=(), water_entities=(), roadside_entities=(), building_entities=()):
     """
     Export into an existing BeamNG level folder (e.g. levels/my_map, a copy of a template).
 
@@ -1318,6 +1360,9 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
             step(0.02, "Carving roads at the export resolution")
             road_masks = []
             hm = recarve_roads(hm, terrain_size, road_entities, road_masks)
+        if options.buildings and building_entities:
+            from src.exporters.buildings import regrade_lots
+            hm = regrade_lots(hm, terrain_size, building_entities, road_entities, road_masks)
     square_size = float(terrain_size) / (n - 1)
 
     written = []
@@ -1325,8 +1370,12 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
     ter_path = os.path.join(level_dir, f"{name}.ter")
     heights_u16, z0, max_height = quantize_heights(hm)
     step(0.05, "Painting terrain material layers")
+    paint = None
+    if options.buildings and building_entities:
+        from src.exporters.buildings import lot_paint
+        paint = lot_paint(building_entities)
     layers, materials = terrain_layer_map(road_entities, n, options.base_material, ground_entities,
-                                          road_masks=road_masks)
+                                          road_masks=road_masks, lot_paint=paint, size=terrain_size)
     if len(materials) > 255:
         return False, f"Too many terrain materials ({len(materials)}); BeamNG's layer map holds 255.", []
     known = level_terrain_materials(level_dir)
@@ -1472,6 +1521,25 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
                 options.warnings.append("Shapes not found next to this level (fine only if they ship with the "
                                         "game): " + ", ".join(missing))
 
+    # Buildings: a Prefab per lot (the templates written as prefab files), driveways, forest items
+    building_count = 0
+    if options.buildings and building_entities:
+        step(0.6, "Buildings")
+        from src.exporters.buildings import building_objects, write_prefabs
+        bx = building_objects(building_entities, terrain_size, GROUP_NAME, level_name, options.catalog, heights_fn)
+        objects += bx.objects
+        building_count = bx.lots
+        options.warnings += bx.warnings
+        written += write_prefabs(level_dir, bx.prefab_files)
+        for t, ls in bx.forest.items():
+            roadside_forest.setdefault(t, []).extend(ls)
+        if options.catalog is not None:
+            missing = sorted(sh for sh in bx.shapes if options.catalog.shape(sh) is None)
+            missing += sorted(pf for pf in bx.prefabs if options.catalog.prefab(pf) is None)
+            if missing:
+                options.warnings.append("Building shapes / prefabs not found in the game, mods or project: "
+                                        + ", ".join(missing))
+
     # Foliage -> forest/*.forest4.json, heights from the exported (quantised) terrain
     foliage_count = 0
     if (options.foliage and foliage_entities) or roadside_forest:
@@ -1513,7 +1581,7 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
     grass_count = 0
     if options.grass and ground_entities:
         step(0.85, "Grass (GroundCover)")
-        grass = groundcover_objects(ground_entities, options, GROUP_NAME, level_name)
+        grass = groundcover_objects(ground_entities, options, GROUP_NAME, level_name, painted=set(materials))
         grass_count = len(grass)
         objects += grass
 
@@ -1544,7 +1612,8 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
            f"{road_count} roads ({bridge_count} bridges, {detail_count:,} road detail decals), "
            f"{ground_decal_count:,} terrain decals, "
            f"{water_count} water objects, "
-           f"{roadside_count:,} roadside objects, {foliage_count:,} foliage instances and {grass_count} grass "
+           f"{roadside_count:,} roadside objects, {building_count:,} building lots, "
+           f"{foliage_count:,} foliage instances and {grass_count} grass "
            f"(GroundCover) objects to {level_dir}")
     if options.warnings:
         msg += "\n\nWarnings:\n- " + "\n- ".join(options.warnings)

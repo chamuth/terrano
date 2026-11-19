@@ -71,6 +71,12 @@ class SceneSerializer:
         elif type_str == "ROADSIDE":
             from src.core.roadside_entity import RoadsideEntity
             entity = RoadsideEntity(name)
+        elif type_str == "SETTLEMENT":
+            from src.core.settlement_entity import SettlementEntity
+            entity = SettlementEntity(name)
+        elif type_str == "BUILDINGS":
+            from src.core.buildings_entity import BuildingsEntity
+            entity = BuildingsEntity(name)
         else:
             # Fallback or error
             print(f"Unknown entity type: {type_str}")

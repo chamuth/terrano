@@ -36,7 +36,7 @@ class GroundLayerParams:
     name: str
     enabled: bool = True
     material: str = "Grass"
-    color: str = "#6a9a4a"          # preview colour
+    color: str = "#5f6b3a"          # preview colour
     coverage: float = 100.0         # % of the matching area painted (noise-broken)
     noise_scale: float = 100.0      # metres
     height_min: float = 0.0         # % of the terrain height range
@@ -137,11 +137,39 @@ class GroundFields:
         return self._facing
 
     def erosion(self, key):
-        """Erosion map `key` at heightmap resolution (zeros without a preceding Erosion filter)."""
+        """
+        Erosion map `key` at heightmap resolution. Without a preceding Erosion filter, a stand-in
+        derived from the terrain (erosion_proxy), so the rules still paint channels, worn slopes,
+        sediment flats and scree.
+        """
         if key not in self._erosion:
             m = self._erosion_src.get(key)
-            self._erosion[key] = np.zeros((self.n, self.n), np.float32) if m is None else _resize(m, self.n)
+            self._erosion[key] = self.erosion_proxy(key) if m is None else _resize(m, self.n)
         return self._erosion[key]
+
+    def erosion_proxy(self, key):
+        """
+        Terrain-derived stand-ins for the Erosion filter's maps (0..1):
+        flow - strong drainage (moisture) on sloping ground; wear - steep ground and channels on
+        slopes; deposition - wet or concave flats; debris - gentle ground at the foot of steep slopes.
+        """
+        slope, wet = self.slope, self.moisture
+        flow = (np.clip((wet - 0.45) / 0.45, 0.0, 1.0) * _smoothstep(1.0, 5.0, slope)).astype(np.float32)
+        if key == "flow":
+            return flow
+        if key == "erosion":
+            w = 0.7 * _smoothstep(18.0, 42.0, slope) + 0.8 * flow * _smoothstep(4.0, 20.0, slope)
+            return np.clip(w, 0.0, 1.0).astype(np.float32)
+        if key == "deposition":
+            flat = 1.0 - _smoothstep(2.0, 8.0, slope)
+            return np.clip(flat * (0.6 * np.clip(self.curvature, 0.0, 1.0) + 0.8 * wet), 0.0, 1.0).astype(np.float32)
+        if key == "debris":
+            cell = self.size / max(self.n - 1, 1)
+            steep = _smoothstep(30.0, 45.0, slope).astype(np.float32)
+            reach = max(int(round(15.0 / cell)), 1)
+            near = ndimage.gaussian_filter(ndimage.maximum_filter(steep, size=2 * reach + 1), reach / 2.0)
+            return np.clip(near * (1.0 - _smoothstep(20.0, 35.0, slope)), 0.0, 1.0).astype(np.float32)
+        return np.zeros((self.n, self.n), np.float32)
 
 
 def layer_weight(layer, f, seed, mask=None):

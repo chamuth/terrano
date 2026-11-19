@@ -270,10 +270,16 @@ def _keep_out_masks(entity):
             if getattr(m, "keep_out", None) is not None and id(m) not in ancestors]
 
 
+def _building_nodes(entity):
+    from src.core.scene import EntityType
+    return [b for b in entity.preceding(EntityType.BUILDINGS) if len(getattr(b, "lots", ()) or ())]
+
+
 def keep_out_signature(entity):
-    """Cache-key part for the Keep Out masks `entity` avoids."""
+    """Cache-key part for the Keep Out masks `entity` avoids (and the building pads)."""
     return tuple((m.id, m.keep_out[1] if m.keep_out[1] is not None else (m._revision, id(m.keep_out[0])))
-                 for m in _keep_out_masks(entity))
+                 for m in _keep_out_masks(entity)) + \
+        tuple((b.id, b.signature) for b in _building_nodes(entity))
 
 
 def keep_out_field(entity, n):
@@ -285,6 +291,10 @@ def keep_out_field(entity, n):
     out = None
     for m in _keep_out_masks(entity):
         a = _resize(np.clip(np.asarray(to_cpu(m.keep_out[0]), np.float32), 0.0, 1.0), n)
+        out = a if out is None else np.maximum(out, a)
+    # Building pads of preceding Buildings nodes (procedural content keeps off them like off Keep Out areas)
+    for b in _building_nodes(entity):
+        a = b.footprint_field(n)
         out = a if out is None else np.maximum(out, a)
     return out, keep_out_signature(entity)
 

@@ -1,0 +1,33 @@
+{
+ "name": "us_inn",
+ "roles": [
+  "service",
+  "core"
+ ],
+ "objects": [
+  {
+   "shape": "/levels/east_coast_usa/art/shapes/buildings/eca_bld_inn.DAE",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "front": "-y"
+  }
+ ],
+ "pad": {
+  "margin": 3.0
+ },
+ "driveways": [
+  {
+   "x": "right",
+   "width": 4.0
+  }
+ ],
+ "footprint": [
+  -10.21,
+  -9.88,
+  12.66,
+  16.24
+ ]
+}

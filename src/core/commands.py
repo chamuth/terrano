@@ -157,3 +157,10 @@ class EditRoadDataCommand(QUndoCommand):
 
     def undo(self):
         self.entity.set_manual_data(self.old_data)
+
+
+class EditSettlementDataCommand(EditRoadDataCommand):
+    """Snapshot-based undo for a Settlement node's hand-placed sites (SettlementEntity.manual)."""
+
+    def __init__(self, entity, old_data, new_data, text="Edit Sites"):
+        super().__init__(entity, old_data, new_data, text)

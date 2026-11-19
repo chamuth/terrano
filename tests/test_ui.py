@@ -385,3 +385,32 @@ class TestNewLevelSettings(unittest.TestCase):
     def test_projects_without_settings_stay_clean(self):
         root = TerrainEntity()
         self.assertNotIn("data", SceneSerializer.serialize_tree(root))
+
+
+class TestSiteEditing(unittest.TestCase):
+    def test_place_move_delete_undo(self):
+        from src.core.settlement_entity import SettlementEntity
+        from src.ui.site_editor import SiteEditController, TOOLS
+        stack = QUndoStack()
+        ent = SettlementEntity()
+        calls = []
+        ed = SiteEditController(stack, lambda: calls.append(1))
+        ed.attach(ent)
+        ed.click((100.0, -50.0), 1, 10.0)
+        ed.click((400.0, 200.0), 1, 10.0)
+        self.assertEqual([s["pos"] for s in ent.manual["sites"]], [[100.0, -50.0], [400.0, 200.0]])
+        ed.set_tool(TOOLS[1])
+        self.assertTrue(ed.begin_drag((101.0, -49.0), 5.0))
+        ed.drag((120.0, -40.0))
+        ed.end_drag()
+        self.assertEqual(ent.manual["sites"][0]["pos"], [120.0, -40.0])
+        self.assertTrue(ed.key("Delete"))
+        self.assertEqual(len(ent.manual["sites"]), 1)
+        stack.undo()
+        stack.undo()
+        self.assertEqual(ent.manual["sites"][0]["pos"], [100.0, -50.0])
+        handles, lines = ed.overlay(lambda x, z: np.zeros(np.shape(x)))
+        self.assertEqual(len(handles), 2)
+        self.assertEqual(len(lines), 2)
+        ed.detach()
+        self.assertFalse(ed.active)

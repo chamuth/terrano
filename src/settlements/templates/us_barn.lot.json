@@ -1,0 +1,34 @@
+{
+ "name": "us_barn",
+ "roles": [
+  "farm",
+  "barn"
+ ],
+ "objects": [
+  {
+   "shape": "/levels/east_coast_usa/art/shapes/buildings/eca_classic_dealership_barn.dae",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "front": "-y"
+  }
+ ],
+ "pad": {
+  "margin": 3.0,
+  "terrain_material": "Dirt"
+ },
+ "driveways": [
+  {
+   "x": 0,
+   "width": 4.0
+  }
+ ],
+ "footprint": [
+  -5.76,
+  -7.4,
+  9.05,
+  25.05
+ ]
+}

@@ -33,6 +33,10 @@ GLYPHS = {
                     '<path d="M12 14c0-3.3 2.2-5.5 5.5-5.5 0 3.3-2.2 5.5-5.5 5.5z"/><path d="M17 20.5c0-2.6 1.2-4.6 3.5-5.8"/>',
     "roadside": '<path d="M12 2.5L4.5 15h15z"/><path d="M12 15v6.5"/><path d="M8 21.5h8"/>'
                 '<path d="M12 7.5v3M12 12.5h.01"/>',
+    "settlement": '<path d="M2.5 21h19"/><path d="M4 21v-8l5-4.5 5 4.5v8"/><path d="M14 13.5l3.5-3 3.5 3V21"/>'
+                  '<path d="M7.5 21v-4h3v4"/>',
+    "buildings": '<path d="M3 21h18"/><path d="M5 21V9l5-3v15"/><path d="M10 11h9v10"/>'
+                 '<path d="M13 14h3M13 17.5h3M7.5 12v.01M7.5 15.5v.01"/>',
     # --- file ---
     "new": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>'
            '<path d="M12 11.5v6M9 14.5h6"/>',
@@ -130,6 +134,8 @@ NODE_STYLES = {
     "FOLIAGE": ("foliage", "#5cc46a", "Foliage"),
     "GROUND_COVER": ("ground_cover", "#a8d45a", "Ground Cover"),
     "ROADSIDE": ("roadside", "#e8d44a", "Roadside"),
+    "SETTLEMENT": ("settlement", "#e07a5f", "Settlement"),
+    "BUILDINGS": ("buildings", "#c9a27e", "Buildings"),
 }
 STATUS_COLORS = {"dirty": "#f0b429"}
 

@@ -1,0 +1,34 @@
+{
+ "name": "us_auto_repair",
+ "roles": [
+  "edge",
+  "service"
+ ],
+ "objects": [
+  {
+   "shape": "/levels/east_coast_usa/art/shapes/buildings/eca_gastation_auto_repair.DAE",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "front": "-y"
+  }
+ ],
+ "pad": {
+  "margin": 4.0,
+  "terrain_material": "Asphalt"
+ },
+ "driveways": [
+  {
+   "x": 0,
+   "width": 7.0
+  }
+ ],
+ "footprint": [
+  -11.38,
+  -14.55,
+  11.35,
+  14.55
+ ]
+}

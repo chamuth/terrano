@@ -99,7 +99,8 @@ class AssetPreview(QWidget):
             self.stack.setCurrentIndex(1)
             self.info.setText(f"Texture set '{asset.name}'\n{asset.source_label}\n/{asset.vpath}")
             return
-        shape = cat.shape(asset.meta.get("shape", "")) if asset.kind == "forest_item" else asset
+        from src.ui.asset_service import display_shape
+        shape = display_shape(cat, asset)
         if shape is None:
             self.stack.setCurrentIndex(1)
             self.image_label.setText("Shape not found")

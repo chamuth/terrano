@@ -32,7 +32,8 @@ CLASS_DEFAULTS = {
 
 CENTRE_LINES = ["None", "Solid", "Dashed", "Double"]
 
-MODES = ["Procedural + Manual", "Manual Only"]
+# "Settlements + Manual": settlements, hand-placed roads and A through roads; no random destinations
+MODES = ["Procedural + Manual", "Settlements + Manual", "Manual Only"]
 
 
 class RoadNetworkEntity(Entity):
@@ -206,7 +207,17 @@ class RoadNetworkEntity(Entity):
 
     def cache_inputs(self):
         from src.core.foliage import keep_out_signature
-        return keep_out_signature(self)
+        return keep_out_signature(self), self._settlement_signature()
+
+    def preceding_settlements(self):
+        """Settlement records of the Settlement nodes processed before this node."""
+        out = []
+        for e in self.preceding(EntityType.SETTLEMENT):
+            out += list(getattr(e, "settlements", []) or [])
+        return out
+
+    def _settlement_signature(self):
+        return tuple((e.id, getattr(e, "signature", "")) for e in self.preceding(EntityType.SETTLEMENT))
 
     def detail_params(self):
         g = self.get_property
@@ -267,6 +278,16 @@ class RoadNetworkEntity(Entity):
         keep_out, keep_sig = keep_out_field(self, hm.shape[0])
         if keep_out is not None:
             mask_cpu = (1.0 - keep_out) if mask_cpu is None else mask_cpu * (1.0 - keep_out)
+        # Settlements: their streets join the network and routes come in through their gates (the
+        # footprints cost like outside the mask, so roads don't plough through the blocks)
+        settlements = self.preceding_settlements()
+        settle_sig = self._settlement_signature()
+        if settlements:
+            from src.core.settlement import footprint_field, fields_field
+            # Fields cost a little too: roads run along their edges rather than across them
+            inside = np.maximum(footprint_field(settlements, hm.shape[0], terrain_size, scale=0.95),
+                                0.15 * fields_field(settlements, hm.shape[0], terrain_size))
+            mask_cpu = (1.0 - inside) if mask_cpu is None else mask_cpu * (1.0 - inside)
 
         locked = bool(self.get_property("Lock Layout"))
         input_version = getattr(self, "_process_input_version", None)
@@ -275,7 +296,7 @@ class RoadNetworkEntity(Entity):
         waters = self.preceding(EntityType.WATER)
         water_sig = tuple((w.id, w._revision) for w in waters)
         key = (None if locked else input_version, mask_version, self._routing_signature(),
-               self._manual_revision, hm.shape, float(terrain_size), water_sig, keep_sig)
+               self._manual_revision, hm.shape, float(terrain_size), water_sig, keep_sig, settle_sig)
         from src.core.water import merge_water
         level, wet = merge_water(waters, min(hm.shape[0], 1024))
 
@@ -287,7 +308,9 @@ class RoadNetworkEntity(Entity):
                 routing_res=int(self.get_property("Routing Resolution")),
                 manual_roads=self.manual["roads"],
                 manual_destinations=self.manual["destinations"],
-                procedural=self.get_property("Mode") == MODES[0],
+                procedural=self.get_property("Mode") != MODES[2],
+                random_destinations=self.get_property("Mode") == MODES[0],
+                settlements=settlements,
                 mask=mask_cpu, cancel=self.check_cancelled,
                 water=None if wet is None else wet.astype(np.float32),
                 water_cost=float(self.get_property("Water Crossing Cost")))

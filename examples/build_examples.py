@@ -30,6 +30,8 @@ from src.core.foliage_entity import FoliageEntity  # noqa: E402
 from src.core.ground_cover_entity import GroundCoverEntity  # noqa: E402
 from src.core.water_entity import WaterEntity  # noqa: E402
 from src.core.roadside_entity import RoadsideEntity  # noqa: E402
+from src.core.settlement_entity import SettlementEntity  # noqa: E402
+from src.core.buildings_entity import BuildingsEntity  # noqa: E402
 from src.core.preview import render_preview, enabled_entities  # noqa: E402
 
 
@@ -171,6 +173,10 @@ def Coastal_Highway():
                       "Water Crossing Cost": 60.0}))
     root.add_child(P(named(FoliageEntity(), "Coastal Scrub"),
                      {"Forest Coverage %": 25.0, "Patch Scale": 350.0, "Shrubs Density /ha": 500.0,
+                      # scattered trees, shrubs and rocks over the open hills, not only in the forest
+                      "Canopy Habitat": "Forest + Edge", "Small Trees Habitat": "Anywhere",
+                      "Shrubs Habitat": "Anywhere", "Clutter Habitat": "Anywhere",
+                      "Rocks Habitat": "Anywhere", "Rocks Density /ha": 1250.0,
                       # big weathered coastal boulders (west_coast_usa)
                       "Rocks Boulder Types": "eca_rock_big_narrow, eca_rock_big_wide, eca_rock_medium_1, "
                                              "eca_rock_medium_2"}))
@@ -346,6 +352,47 @@ def Lake_District():
     return root
 
 
+@example("Rural County (settlements)",
+         "A river valley settled the way roads grow: one town by the river, villages a few km out, hamlets "
+         "and farmsteads around them, an industrial yard, and fuel stations by the town gates and along the "
+         "main roads. Settlement nodes come before the Road Network, which only connects them (plus two "
+         "through roads off the map); the Buildings node after it fills the lots along the carved streets "
+         "with east_coast_usa houses, shops, a church, farms and gas stations, each lot a BeamNG prefab.",
+         ["Select Towns and change Pattern (Grid / Crossroads / Linear) or Radius: the roads follow.",
+          "Swap the Houses slot for your own lot templates, prefabs or single models (Asset Browser > Lot "
+          "Templates / Prefabs); that re-places the buildings without re-routing a road.",
+          "Place Sites on a Settlement node to put a village exactly where you want it.",
+          "Farmland is a Mask feature: the Fields ground cover paints crops only on the farms' fields.",
+          "Look at it in the Real view, or File > Create BeamNG Level to drive through it."])
+def Rural_County():
+    root = terrain(4000, resolution="1024")
+    root.add_child(gen("Hills", {"Type": "Perlin Noise", "Scale": 1000.0, "Amplitude": 70.0, "Seed": 7}))
+    root.add_child(gen("Detail", {"Type": "Simplex Noise", "Scale": 180.0, "Amplitude": 5.0, "Seed": 31}))
+    root.add_child(flt("Erosion", {"Type": "Erosion"}))
+    root.add_child(P(named(WaterEntity(), "River"), {"Min Catchment (km2)": 1.5, "Lake Min Area (ha)": 3.0}))
+    for kind, props in (("Town", {"Count": 1, "Seed": 4}),
+                        ("Village", {"Count": 3, "Seed": 5}),
+                        ("Hamlet", {"Count": 3, "Seed": 6}),
+                        ("Farmstead", {"Count": 10, "Seed": 7}),
+                        ("Industrial Yard", {"Count": 1, "Seed": 8}),
+                        ("Roadside Services", {})):
+        s = SettlementEntity()
+        s.set_property("Type", kind)
+        root.add_child(P(s, props))
+    root.add_child(P(named(RoadNetworkEntity(), "Roads"),
+                     {"Mode": "Settlements + Manual", "A Through Roads": 2, "Seed": 5, "A Centre Line": "Dashed"}))
+    root.add_child(named(BuildingsEntity(), "Buildings"))
+    root.add_child(P(named(FoliageEntity(), "Woods"), {"Forest Coverage %": 35.0, "Patch Scale": 500.0}))
+    root.add_child(named(GroundCoverEntity(), "Ground Cover"))
+    fields = named(GroundCoverEntity(), "Fields")
+    P(fields, {f"L{i} Enabled": False for i in range(2, 9)})
+    P(fields, {"L1 Material": "Grass3", "L1 Preview Color": "#d2c06a", "Underwater Bed": False,
+               "L1 Grass": "italy/long_dry_grass_distant"})
+    root.add_child(mask("Farmland", {"Type": "Feature", "Feature Type": "Farmland"}, [fields]))
+    root.add_child(named(RoadsideEntity(), "Roadside"))
+    return root
+
+
 # ---------------------------------------------------------------------------
 # Preview rendering
 # ---------------------------------------------------------------------------
@@ -380,6 +427,13 @@ def stats(root):
         out.append(f"{fol - n_rocks:,} trees, shrubs and plants")
     if n_rocks:
         out.append(f"{n_rocks:,} rocks ({sum(int((t.group == 1).sum()) for t in rocks):,} boulders)")
+    for e in _entities(root, EntityType.SETTLEMENT):
+        if e.settlements:
+            out.append(f"{len(e.settlements)} {e.name.lower()}")
+    for b in _entities(root, EntityType.BUILDINGS):
+        lots = b.lots.lots
+        fuel = sum(l.zone in ("fuel", "service") for l in lots)
+        out.append(f"{len(lots)} building lots ({fuel} fuel stations and services)")
     for r in _entities(root, EntityType.ROADSIDE):
         out.append("roadside: " + ", ".join(f"{len(v)} {k.lower()}" for k, v in r.roadside.categories.items()
                                             if len(v)))

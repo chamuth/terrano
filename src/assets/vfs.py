@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 
 SOURCE_PRIORITY = {"project": 0, "user_level": 1, "mod": 2, "game": 3}
 INDEX_TOPS = ("levels/", "art/", "assets/", "core/", "terrano_project/")
-INDEX_EXTS = {".dae", ".cdae", ".dds", ".png", ".jpg", ".jpeg", ".tga", ".link", ".json", ".cs"}
+INDEX_EXTS = {".dae", ".cdae", ".dds", ".png", ".jpg", ".jpeg", ".tga", ".link", ".json", ".cs", ".prefab"}
 TEXTURE_EXTS = (".dds", ".png", ".jpg", ".jpeg", ".tga")
 # Project resources live under <project>/assets and are addressed as terrano_project/...; the level
 # exporter copies them into the level and rewrites the prefix to /levels/<id>/art/terrano/.

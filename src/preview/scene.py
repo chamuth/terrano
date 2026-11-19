@@ -264,7 +264,8 @@ def terrain_material(catalog, name):
 LAYER_MAP_MAX = 2048        # px: the preview's material layer map (the export's goes to 4096)
 
 
-def build_terrain(heightmap, size, road_entities, ground_entities, catalog, base_material="Grass"):
+def build_terrain(heightmap, size, road_entities, ground_entities, catalog, base_material="Grass",
+                  building_entities=()):
     from src.exporters.beamng import auto_resolution, recarve_roads, terrain_layer_map
     from src.exporters.beamng_level import ground_layer_colors, material_base_colors
     from src.exporters.terrain_maps import base_map_px, terrain_base_maps
@@ -277,9 +278,14 @@ def build_terrain(heightmap, size, road_entities, ground_entities, catalog, base
         from src.core.exporter import resample_array
         road_masks = []
         fine = recarve_roads(resample_array(hm, m), size, road_entities, road_masks)
+        if building_entities:
+            from src.exporters.buildings import regrade_lots
+            fine = regrade_lots(fine, size, building_entities, road_entities, road_masks)
     else:
         m = n
-    layers, names = terrain_layer_map(road_entities, m, base_material, ground_entities, road_masks=road_masks)
+    from src.exporters.buildings import lot_paint
+    layers, names = terrain_layer_map(road_entities, m, base_material, ground_entities, road_masks=road_masks,
+                                      lot_paint=lot_paint(building_entities), size=size)
     mats, defs, levels = [], {}, set()
     for name in names:
         tm, found = terrain_material(catalog, name)
@@ -418,6 +424,22 @@ def build_roadside(roadside_entities, terrain, catalog):
     return out
 
 
+def build_buildings(building_entities, terrain, catalog):
+    """(Instances of every lot's objects, driveway DecalRoads drawn first, under the roads)."""
+    from src.exporters.buildings import preview_instances, building_objects
+    statics, forest = preview_instances(building_entities, terrain.size, catalog)
+    out = []
+    for kind, groups in (("static", statics), ("forest", forest)):
+        for ref, rows in groups.items():
+            out.append(Instances(ref, np.array([r[0] for r in rows], np.float64),
+                                 np.array([r[1] for r in rows], np.float64),
+                                 np.array([r[2] for r in rows], np.float64), kind))
+    bx = building_objects(building_entities, terrain.size, GROUP, "preview", catalog, terrain.world_heights,
+                          expand=True)
+    drives = [o for o in bx.objects if o.get("class") == "DecalRoad"]
+    return out, drives
+
+
 def build_water(water_entities, terrain):
     from src.exporters.beamng import water_objects
     objs, _seas = water_objects(water_entities, terrain.size, GROUP)
@@ -443,7 +465,7 @@ def keep_out_signature(entity):
 
 def build_preview_scene(heightmap, size, road_entities=(), foliage_entities=(), ground_entities=(),
                         water_entities=(), roadside_entities=(), catalog=None, sky="Afternoon",
-                        base_material="Grass", previous=None, progress=None):
+                        base_material="Grass", previous=None, progress=None, building_entities=()):
     """
     Build (or update `previous`) the preview scene. progress(fraction, label) between parts.
     Parts whose inputs are unchanged are taken from `previous`.
@@ -458,12 +480,14 @@ def build_preview_scene(heightmap, size, road_entities=(), foliage_entities=(), 
     hm = np.asarray(heightmap, np.float32)
     k_ter = _sig(hm, float(size), base_material, cat_id,
                  [_ent_sig(e, "road_masks", repr(e.class_params())) for e in road_entities],
-                 [_ent_sig(e, "index_map", repr(e.layer_params())) for e in ground_entities])
+                 [_ent_sig(e, "index_map", repr(e.layer_params())) for e in ground_entities],
+                 [_ent_sig(e, "lots") for e in building_entities])
     step(0.0, "Terrain materials")
     if prev.terrain is not None and prev.keys.get("terrain") == k_ter:
         sc.terrain = prev.terrain
     else:
-        sc.terrain = build_terrain(hm, size, road_entities, ground_entities, catalog, base_material)
+        sc.terrain = build_terrain(hm, size, road_entities, ground_entities, catalog, base_material,
+                                   building_entities)
     sc.keys["terrain"] = k_ter
     t = sc.terrain
 
@@ -482,6 +506,9 @@ def build_preview_scene(heightmap, size, road_entities=(), foliage_entities=(), 
         ("roadside", 0.7, "Roadside objects", lambda: build_roadside(roadside_entities, t, catalog),
          [_ent_sig(e, "roadside", repr([e.export_settings(c) for c in e.roadside.categories])
                    if getattr(e, "roadside", None) else None) for e in roadside_entities]),
+        ("buildings", 0.75, "Buildings", lambda: build_buildings(building_entities, t, catalog),
+         [_ent_sig(e, "lots", repr(e.get_property("Driveway Material")),
+                   repr(e.get_property("Paved Driveway Material"))) for e in building_entities]),
         ("water", 0.8, "Water", lambda: build_water(water_entities, t),
          [_ent_sig(e, "water") for e in water_entities]),
         ("ground_decals", 0.85, "Terrain decals",
@@ -503,16 +530,16 @@ def build_preview_scene(heightmap, size, road_entities=(), foliage_entities=(), 
                 value = fn()
             except Exception as e:          # one broken part must not hide the rest
                 sc.warnings.append(f"{label}: {e}")
-                value = ([], []) if name == "roads" else []
+                value = ([], []) if name in ("roads", "buildings") else []
         setattr(sc, "_part_" + name, value)
         sc.keys[name] = key
     sc.decals, sc.meshroads = sc._part_roads
-    sc.decals = list(sc.decals) + list(sc._part_ground_decals)
+    sc.decals = list(sc._part_buildings[1]) + list(sc.decals) + list(sc._part_ground_decals)
     if prev.keys.get("roads") == sc.keys["roads"] and prev.deck_map is not None:
         sc.deck_map = prev.deck_map
     elif sc.meshroads:
         sc.deck_map = deck_heights(sc.meshroads, t)
-    sc.instances = list(sc._part_foliage) + list(sc._part_roadside)
+    sc.instances = list(sc._part_foliage) + list(sc._part_roadside) + list(sc._part_buildings[0])
     sc.water = sc._part_water
     sc.grass = sc._part_grass
     step(1.0, "Scene ready")

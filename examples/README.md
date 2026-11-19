@@ -47,7 +47,7 @@ Hills that fall into the sea. A Water node sets the sea level, the main road net
 
 `Coastal_Highway/Coastal_Highway.terrano`: 4 km map at 512x512, heights -58 to 380 m.
 
-Generates: 6 river segments, 0 lakes, 0 swamp pools, sea at 94 m; 15 roads (A 18.3 km, B 4.5 km, C 2.1 km), 10 bridges; road widths A 7-9 m, B 4.75-6.25 m, C 2.5-3.5 m; 130,151 trees, shrubs and plants; 6,257 rocks (1,119 boulders); roadside: 413 guardrails, 667 poles, 36 curve signs, 26 junction lamps.
+Generates: 6 river segments, 0 lakes, 0 swamp pools, sea at 94 m; 15 roads (A 18.3 km, B 4.5 km, C 2.1 km), 10 bridges; road widths A 7-9 m, B 4.75-6.25 m, C 2.5-3.5 m; 630,765 trees, shrubs and plants; 536,773 rocks (36,773 boulders); roadside: 413 guardrails, 667 poles, 36 curve signs, 26 junction lamps.
 
 Things to try:
 
@@ -123,3 +123,21 @@ Things to try:
 - Each road gets its own width within the class's Width Variation %. In BeamNG, roads get edge blends (grass or dirt from the ground beside them), wear overlays, and dirt tracked onto the asphalt where trails join.
 - Ground Cover: rocky dirt where the Erosion wore the soil away (layer 7, Erosion Map: Wear), dry grass on sun-facing slopes (layer 3, Aspect), and leaves, mud and gravel decals per layer.
 - File > Create BeamNG Level builds a complete level from it; asset fields use official game content, so it loads with no extra mods.
+
+## Rural County (settlements)
+
+![Rural County (settlements)](Rural_County/preview.png)
+
+A river valley settled the way roads grow: one town by the river, villages a few km out, hamlets and farmsteads around them, an industrial yard, and fuel stations by the town gates and along the main roads. Settlement nodes come before the Road Network, which only connects them (plus two through roads off the map); the Buildings node after it fills the lots along the carved streets with east_coast_usa houses, shops, a church, farms and gas stations, each lot a BeamNG prefab.
+
+`Rural_County/Rural_County.terrano`: 4 km map at 1024x1024, heights -106 to 85 m.
+
+Generates: 34 river segments, 4 lakes, 0 swamp pools; 24 roads (A 9.6 km, B 6.6 km, C 8.1 km), 3 bridges; road widths A 7.75-9 m, B 4.75-5.5 m, C 2.5-3.5 m; 160,605 trees, shrubs and plants; 4,091 rocks (714 boulders); 1 towns; 3 villages; 3 hamlets; 10 farmsteads; 1 industrial yards; 201 building lots (6 fuel stations and services); roadside: 230 guardrails, 432 poles, 42 curve signs, 40 junction lamps.
+
+Things to try:
+
+- Select Towns and change Pattern (Grid / Crossroads / Linear) or Radius: the roads follow.
+- Swap the Houses slot for your own lot templates, prefabs or single models (Asset Browser > Lot Templates / Prefabs); that re-places the buildings without re-routing a road.
+- Place Sites on a Settlement node to put a village exactly where you want it.
+- Farmland is a Mask feature: the Fields ground cover paints crops only on the farms' fields.
+- Look at it in the Real view, or File > Create BeamNG Level to drive through it.

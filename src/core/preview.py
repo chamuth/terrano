@@ -38,16 +38,26 @@ def render_preview(root, hm, size, path=None, px=900):
     light /= np.linalg.norm(light)
     shade = np.clip((nx * light[0] + ny * light[1] + nz * light[2]) / norm, 0, 1)
 
-    gcs = enabled_entities(root, EntityType.GROUND_COVER)
-    if gcs and gcs[-1].index_map is not None:
-        base = gcs[-1].preview(max_resolution=n).astype(np.float64)
-        if base.shape[0] != n:
-            base = np.asarray(Image.fromarray((base * 255).astype(np.uint8)).resize((n, n)), np.float64) / 255
-    else:
-        t = (hm - hm.min()) / max(float(np.ptp(hm)), 1e-6)
-        stops = np.array([[0.36, 0.55, 0.3], [0.55, 0.62, 0.38], [0.6, 0.5, 0.36], [0.85, 0.85, 0.85]])
-        pos = np.array([0.0, 0.4, 0.75, 1.0])
-        base = np.stack([np.interp(t, pos, stops[:, k]) for k in range(3)], axis=-1)
+    t = (hm - hm.min()) / max(float(np.ptp(hm)), 1e-6)
+    stops = np.array([[0.36, 0.55, 0.3], [0.55, 0.62, 0.38], [0.6, 0.5, 0.36], [0.85, 0.85, 0.85]])
+    pos = np.array([0.0, 0.4, 0.75, 1.0])
+    base = np.stack([np.interp(t, pos, stops[:, k]) for k in range(3)], axis=-1)
+    # Ground Cover nodes in order, each over what it paints (as the export's layer map does)
+    from src.core.ground_cover import UNPAINTED
+    for g in enabled_entities(root, EntityType.GROUND_COVER):
+        if g.index_map is None:
+            continue
+        col = g.preview(max_resolution=n).astype(np.float64)
+        idx = g.index_map
+        if idx.shape[0] != col.shape[0]:
+            k = np.rint(np.linspace(0, idx.shape[0] - 1, col.shape[0])).astype(int)
+            idx = idx[np.ix_(k, k)]
+        if col.shape[0] != n:
+            col = np.asarray(Image.fromarray((col * 255).astype(np.uint8)).resize((n, n)), np.float64) / 255
+            k = np.rint(np.linspace(0, idx.shape[0] - 1, n)).astype(int)
+            idx = idx[np.ix_(k, k)]
+        painted = idx != UNPAINTED
+        base[painted] = col[painted]
     rgb = base * (0.35 + 0.75 * shade[..., None])
 
     waters = enabled_entities(root, EntityType.WATER)
@@ -78,6 +88,15 @@ def render_preview(root, hm, size, path=None, px=900):
         for river in ent.water.rivers:
             w = max(1, int(round(float(np.median(river.width)) / size * px)) + 1)
             draw.line(to_px(river.points), fill=(45, 105, 200), width=w)
+    # Farm fields and building lots (pads), under the roads
+    for ent in enabled_entities(root, EntityType.SETTLEMENT):
+        for s in getattr(ent, "settlements", []):
+            for f in s.fields:
+                draw.polygon(to_px(f), outline=(150, 175, 70))
+    for ent in enabled_entities(root, EntityType.BUILDINGS):
+        for lot in ent.lots.lots:
+            fill = (235, 150, 60) if lot.zone in ("fuel", "service") else (225, 215, 195)
+            draw.polygon(to_px(lot.corners()), fill=fill, outline=(70, 60, 50))
     for ent in enabled_entities(root, EntityType.ROAD):
         for road in sorted(ent.network.roads, key=lambda r: "CBA".index(r.cls)):
             col = tuple(int(c * 255) for c in CLASS_COLORS[road.cls][:3])
