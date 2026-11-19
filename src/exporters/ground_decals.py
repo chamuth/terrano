@@ -5,7 +5,7 @@ Ghost Recon Wildlands breaks up its terrain materials with decals placed by the 
 them (material, flow, curvature). Here each Ground Cover layer can name DecalData (`Decals`, e.g. fallen
 leaves on the forest floor, dirty ground on mud, gravel on rocky dirt) with a rate per hectare and a
 size: they go on pixels painted with that layer, away from its edges (so they don't spill onto the
-neighbouring material) and off the road surfaces of preceding Road Networks. The result is a
+neighbouring material), off the road surfaces and out of Keep Out masks. The result is a
 `road_details.RoadDetails` with decal instances only, so `decal_rows` / `write_decals` and the Real
 preview handle it like the road detail.
 """
@@ -38,6 +38,10 @@ def plan_ground_decals(entity, size, rects=None, seed=0, road_distance=None):
     roads = None
     if road_distance is not None:
         roads = np.asarray(road_distance, np.float32)[::step, ::step][:m, :m]
+    keep_out = None
+    if hasattr(entity, "preceding"):
+        from src.core.foliage import keep_out_field
+        keep_out, _sig = keep_out_field(entity, m)
     per_layer = []
     for i, layer in enumerate(entity.layer_params()):
         if not layer.enabled or not layer.decals or layer.decal_rate <= 0 or layer.decal_size <= 0:
@@ -50,6 +54,8 @@ def plan_ground_decals(entity, size, rects=None, seed=0, road_distance=None):
         ok = inside >= max(0.35 * layer.decal_size, 0.5 * cell)
         if roads is not None:
             ok &= roads >= layer.decal_size * 0.7 + ROAD_MARGIN
+        if keep_out is not None:
+            ok &= keep_out < 0.5
         cells = np.flatnonzero(ok)
         if len(cells) == 0:
             continue

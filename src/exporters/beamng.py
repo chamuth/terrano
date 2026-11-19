@@ -1094,6 +1094,12 @@ def terrain_normals(heights_fn, xz, d=1.0):
     return n / np.linalg.norm(n, axis=1, keepdims=True)
 
 
+def _subset(tier, keep):
+    from src.core.foliage import FoliageTier
+    return FoliageTier(xz=tier.xz[keep], yaw=tier.yaw[keep], scale=tier.scale[keep], variant=tier.variant[keep],
+                       group=tier.group[keep])
+
+
 def forest_instances(foliage_entities, heights_fn, size, sink=0.0, catalog=None):
     """
     {item type: (pos (n, 3) BeamNG xyz, rot (n, 9) row-major, scale (n,))} for all instances of the
@@ -1107,15 +1113,37 @@ def forest_instances(foliage_entities, heights_fn, size, sink=0.0, catalog=None)
     heights = {}
     for ent in foliage_entities:
         params = ent.tier_params()
+        ground = None
         for name, tier in ent.foliage.tiers.items():
             tp = params.get(name)
             types = tp.types() if tp is not None else []
-            if not types or len(tier) == 0:
+            if tp is None or not (types or tp.material_types) or len(tier) == 0:
                 continue
             boulders = tp.boulder_type_list()
-            tidx = tier.type_index(len(types))
-            bidx = tier.type_index(len(boulders))
-            names = [boulders[bidx[i]] if tier.group[i] == 1 else types[tidx[i]] for i in range(len(tier))]
+            if tp.material_types:
+                # Species by the ground material under each instance (Types by Material, from the
+                # project's Ground Cover layers as exported); unmapped materials use the tier's types
+                from src.core.foliage import materials_at
+                if ground is None:
+                    ground = ent.ground_materials() if hasattr(ent, "ground_materials") else (None, [])
+                mats = materials_at(ground[0], ground[1], tier.xz, size)
+                names = [None] * len(tier)
+                for mat in set(mats):
+                    sel = np.flatnonzero(mats == mat)
+                    on = tp.types_on(mat)
+                    if on:
+                        for k, j in zip(sel, tier.type_index(len(on))[sel]):
+                            names[k] = on[j]
+                bidx = tier.type_index(len(boulders))
+                names = [boulders[bidx[i]] if tier.group[i] == 1 and boulders else names[i] for i in range(len(tier))]
+                keep = np.array([t is not None for t in names])
+                if not keep.all():
+                    tier = _subset(tier, keep)
+                    names = [t for t in names if t is not None]
+            else:
+                tidx = tier.type_index(len(types))
+                bidx = tier.type_index(len(boulders))
+                names = [boulders[bidx[i]] if tier.group[i] == 1 else types[tidx[i]] for i in range(len(tier))]
             z = np.asarray(heights_fn(tier.xz), np.float64)
             scale = tier.scale.astype(np.float64)
             if tp.sink > 0.0:

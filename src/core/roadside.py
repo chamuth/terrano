@@ -243,13 +243,15 @@ def _guardrails(ctx, p):
                 if side < 0:  # right side: turn the rail around so its face (-Y) points at the road
                     yaw, pitch = yaw + np.pi, -pitch
                 hm_mid = 0.5 * (h0 + h1)
-                # Rails also run over water (bridges): only the mask limits them
-                ok = np.ones(len(mid), bool) if ctx.mask is None else _sample(ctx.mask, mid, ctx.size) > 0.5
+                # Rails also run over water (bridges): only the mask limits them (both ends inside it)
+                ok = np.ones(len(mid), bool) if ctx.mask is None else                     (_sample(ctx.mask, a0, ctx.size) > 0.5) & (_sample(ctx.mask, a1, ctx.size) > 0.5)
                 chord = np.hypot(horiz, h1 - h0)    # what the segment must span (longer outside curves)
                 for m in np.flatnonzero(ok):
                     rows.append((mid[m, 0], mid[m, 1], hm_mid[m], yaw[m], pitch[m], 0, chord[m]))
                 # end caps (slot 1) at both run ends
                 for e_pt, e_t, e_h, flip in ((a0[0], d[0], h0[0], 0.0), (a1[-1], d[-1], h1[-1], np.pi)):
+                    if ctx.mask is not None and _sample(ctx.mask, e_pt[None], ctx.size)[0] <= 0.5:
+                        continue
                     y = float(np.arctan2(e_t[1], e_t[0])) + flip + (np.pi if side < 0 else 0.0)
                     rows.append((e_pt[0], e_pt[1], e_h, y, 0.0, 1, 0.0))
     return RoadsideItems.build(rows)
