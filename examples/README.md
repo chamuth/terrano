@@ -30,7 +30,7 @@ Ridged mountains with hydraulic and thermal erosion, deep glacial-style lakes an
 
 `Alpine_Lakes/Alpine_Lakes.terrano`: 4 km map at 512x512, heights -468 to 261 m.
 
-Generates: 17 river segments, 8 lakes, 0 swamp pools; 135,350 trees, shrubs and plants; 30,146 rocks (6,483 boulders).
+Generates: 17 river segments, 8 lakes, 0 swamp pools; 135,523 trees, shrubs and plants; 30,242 rocks (6,487 boulders).
 
 Things to try:
 
@@ -47,7 +47,7 @@ Hills that fall into the sea. A Water node sets the sea level, the main road net
 
 `Coastal_Highway/Coastal_Highway.terrano`: 4 km map at 512x512, heights -58 to 380 m.
 
-Generates: 6 river segments, 0 lakes, 0 swamp pools, sea at 94 m; 15 roads (A 18.3 km, B 4.5 km, C 2.1 km), 10 bridges; road widths A 7-9 m, B 4.75-6.25 m, C 2.5-3.5 m; 630,765 trees, shrubs and plants; 536,773 rocks (36,773 boulders); roadside: 413 guardrails, 667 poles, 36 curve signs, 26 junction lamps.
+Generates: 6 river segments, 0 lakes, 0 swamp pools, sea at 94 m; 15 roads (A 18.2 km, B 4.2 km, C 1.6 km), 11 bridges; road widths A 7-9 m, B 4.75-6.25 m, C 2.5-3.5 m; 630,604 trees, shrubs and plants; 536,917 rocks (36,917 boulders); roadside: 390 guardrails, 651 poles, 35 curve signs, 28 junction lamps.
 
 Things to try:
 
@@ -63,13 +63,35 @@ Twisty back roads and trails through dense, patchy woodland: a playground for ra
 
 `Forest_Rally_Stage/Forest_Rally_Stage.terrano`: 3 km map at 512x512, heights -149 to 140 m.
 
-Generates: 6 river segments, 0 lakes, 0 swamp pools; 26 roads (A 4.9 km, B 12.7 km, C 8.2 km), 8 bridges; road widths A 8-8.25 m, B 4.75-6.25 m, C 2.5-3.5 m; 229,115 trees, shrubs and plants; 6,922 rocks (796 boulders); roadside: 208 guardrails, 499 poles, 39 curve signs, 44 junction lamps.
+Generates: 6 river segments, 0 lakes, 0 swamp pools; 25 roads (A 6.6 km, B 10.7 km, C 7.4 km), 18 bridges; road widths A 8-8.25 m, B 4.75-6.25 m, C 2.5-3.5 m; 229,370 trees, shrubs and plants; 6,885 rocks (813 boulders); roadside: 343 guardrails, 489 poles, 30 curve signs, 35 junction lamps.
 
 Things to try:
 
 - B and C roads have higher Max Grade % and low Straightness, so they twist and climb.
 - Roadside > Curve Sign Warn Radius sets how tight a bend must be to get a sign.
 - Foliage > Road Clearance keeps trees off the verges; lower it for a tighter tunnel of trees.
+
+## Rock Crawl Trails (4x4)
+
+![Rock Crawl Trails (4x4)](Rock_Crawl_Trails/preview.png)
+
+A small, rugged granite basin crossed by off-road trails you can only crawl up in low range 4WD. The trails are allowed grades up to 50%, follow the ground with almost no earthworks (no smoothing, no camber, at most 1.2 m of cut or fill), and cross the creeks on low fills instead of bridges. Rock steps and embedded boulders are added after the roads are carved, so the trail surface gets ledges and humps too, and clustered rock gardens sit right on the trails. Stretches of the trails turn into rutted, waterlogged mud holes. A gravel track leads in; tight pines and boulder piles line the trails.
+
+`Rock_Crawl_Trails/Rock_Crawl_Trails.terrano`: 1.5 km map at 1024x1024, heights -68 to 140 m.
+
+Generates: 9 river segments, 0 lakes, 0 swamp pools; 25 roads (A 0.0 km, B 1.3 km, C 6.1 km), 0 bridges; road widths B 4.75-4.75 m, C 2.75-3.75 m; 37,505 trees, shrubs and plants; 27,566 rocks (9,008 boulders).
+
+Things to try:
+
+- Road Network > C Max Grade % and C Straightness set how steeply and directly the trails attack the slopes; C Profile Smoothing 0 keeps every bump of the ground.
+- Earthworks > Max Cut/Fill is low, so trails ride over the terrain instead of cutting benches into it; raise it for easier trails.
+- Rock Steps and Embedded Boulders come after the Road Network: they roughen the trail surfaces too. Their Amplitude is the difficulty knob (disable them for a gentle 4x4 track).
+- The map is 1.5 km at 1024 (1.47 m terrain squares), fine enough for BeamNG to keep the rock steps: the export runs at the same resolution, so the trails aren't re-carved smooth.
+- On the Trails is a Mask of the trails' surfaces (Feature Type: C Road Surface). The Trail Rocks node inside it has Avoid Roads off, so its rock gardens land on the trails as obstacles; Rocks Density /ha and Clustering set how many and how bunched up.
+- Foliage > Road Clearance is 0.3 m: pines and boulders sit right at the trail edge.
+- Variety: Pines & Boulders picks species by the ground under each tree (Types by Material): Douglas firs, Scots pines and aspens on forest_floor, radiata pines and junipers on the dry sun-facing Grass3, ancient junipers and weathered pines on RockyDirt and rock. Rocks mix four granite-like families (eca, pac, NZ jagged, desert) with wide scale ranges; all are official game content.
+- Mud holes: Trails > C Mud % turns a quarter of every trail into rutted mud wallows (sections of about C Mud Length, preferring dips and flatter ground) on the same road: the trail runs into them over 8 m. C Rut Depth sets the ruts (holes reach twice that, left and right independently). They are painted with the Mud terrain material (BeamNG's MUD ground model: wheels sink and slip) and get mud, rut and muddy-water decals (the Mud group); C Mud Puddles /km scatters more puddles along the dry trail.
+- Outside the Mud and Not in the Mud are inverted Mud Sections masks: the rock noise and the trail rocks stay out of the mud holes. Away from the Creeks (an inverted Water mask) keeps the rock noise off the creek beds and banks: terrain changed after a Water node no longer matches the river surfaces, which then sink under ground or float.
 
 ## Desert Mesas
 
@@ -114,7 +136,7 @@ Everything together, ready for File > Create BeamNG Level: lakes, rivers and swa
 
 `Lake_District/Lake_District.terrano`: 4 km map at 1024x1024, heights -218 to 131 m.
 
-Generates: 15 river segments, 7 lakes, 174 swamp pools; 21 roads (A 18.2 km, B 7.0 km, C 4.5 km), 17 bridges; road widths A 7.25-8.75 m, B 5-6 m, C 2.5-3.5 m; 228,007 trees, shrubs and plants; 10,089 rocks (1,410 boulders); roadside: 1470 guardrails, 665 poles, 42 curve signs, 33 junction lamps.
+Generates: 15 river segments, 7 lakes, 174 swamp pools; 21 roads (A 16.0 km, B 12.9 km, C 2.7 km), 25 bridges; road widths A 7.25-8.75 m, B 5-6 m, C 2.5-3.5 m; 227,916 trees, shrubs and plants; 10,001 rocks (1,410 boulders); roadside: 1791 guardrails, 762 poles, 36 curve signs, 32 junction lamps.
 
 Things to try:
 
@@ -132,7 +154,7 @@ A river valley settled the way roads grow: one town by the river, villages a few
 
 `Rural_County/Rural_County.terrano`: 4 km map at 1024x1024, heights -106 to 85 m.
 
-Generates: 34 river segments, 4 lakes, 0 swamp pools; 24 roads (A 9.6 km, B 6.6 km, C 8.1 km), 3 bridges; road widths A 7.75-9 m, B 4.75-5.5 m, C 2.5-3.5 m; 160,605 trees, shrubs and plants; 4,091 rocks (714 boulders); 1 towns; 3 villages; 3 hamlets; 10 farmsteads; 1 industrial yards; 201 building lots (6 fuel stations and services); roadside: 230 guardrails, 432 poles, 42 curve signs, 40 junction lamps.
+Generates: 34 river segments, 4 lakes, 0 swamp pools; 24 roads (A 9.6 km, B 6.6 km, C 8.1 km), 3 bridges; road widths A 7.75-9 m, B 4.75-5.5 m, C 2.5-3.5 m; 160,478 trees, shrubs and plants; 4,143 rocks (713 boulders); 1 towns; 3 villages; 3 hamlets; 10 farmsteads; 1 industrial yards; 201 building lots (6 fuel stations and services); roadside: 230 guardrails, 432 poles, 42 curve signs, 40 junction lamps.
 
 Things to try:
 

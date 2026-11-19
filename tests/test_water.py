@@ -240,6 +240,13 @@ class TestWaterExport(unittest.TestCase):
         for r in rivers:
             self.assertTrue(all(len(nd) == 8 and nd[3] > 0 and nd[4] > 0 for nd in r["nodes"]))
             self.assertEqual(r["position"], r["nodes"][0][:3])
+            # flowing: ripples and foam scroll downstream (a still surface without them)
+            ripples = r["Ripples (texture animation)"]
+            self.assertEqual(len(ripples), 3)
+            self.assertTrue(all(rp["rippleSpeed"] != 0 and rp["rippleDir"][1] > 0 for rp in ripples))
+            self.assertGreater(r["overallRippleMagnitude"], 0)
+            self.assertTrue(r["rippleTex"].startswith("core/art/water/"))
+        self.assertNotIn("changed the terrain around its rivers", msg)
         n_blocks = sum(len(b.blocks) for b in ws.bodies)
         self.assertEqual(len(blocks), n_blocks)
         levels = {round(b.level, 4) for b in ws.bodies}
@@ -255,6 +262,89 @@ class TestWaterExport(unittest.TestCase):
         with open(files[0]) as f:
             data = json.load(f)
         self.assertEqual(len(data["rivers"]), len(ws.rivers))
+
+
+class TestWaterAfterEdits(unittest.TestCase):
+    """Nodes after a Water node that change the heights make its rivers sink or float."""
+
+    def scene(self, noise_mask=False):
+        from src.core.scene import MaskEntity
+        X, Z = grid()
+        root = TerrainEntity()
+        root.set_property("Size", SIZE)
+        root.add_child(FixedTerrain(valley()))
+        water = WaterEntity()
+        water.set_property("Min Catchment (km2)", 0.2)
+        water.set_property("Lakes", False)
+        root.add_child(water)
+        noise = FixedNoise((2.0 * np.sin(X / 23.0) * np.sin(Z / 31.0)).astype(np.float32))
+        if noise_mask:
+            m = MaskEntity("Mask")
+            m.set_property("Type", "Feature")
+            m.set_property("Feature Type", "Water")
+            m.set_property("Invert", True)
+            m.add_child(noise)
+            root.add_child(m)
+        else:
+            root.add_child(noise)
+        out, _ = root.process(xp.zeros((N, N), xp.float32), terrain_size=SIZE, input_version="ROOT")
+        self.root = root
+        return np.array(to_cpu(out)), water
+
+    def warnings(self, hm, water):
+        from src.core.foliage import bilinear_heights
+        return beamng.river_mismatch_warnings([water], lambda xz: bilinear_heights(hm, xz, SIZE))
+
+    def test_warns_when_noise_moves_the_river_banks(self):
+        hm, water = self.scene()
+        w = self.warnings(hm, water)
+        self.assertEqual(len(w), 1)
+        self.assertIn("Feature Type: Water", w[0])
+
+    def test_inverted_water_mask_keeps_rivers_intact(self):
+        hm, water = self.scene(noise_mask=True)
+        self.assertEqual(self.warnings(hm, water), [])
+
+    def test_water_feature_is_soft(self):
+        from src.core.scene import MaskEntity, WATER_FEATURE_REACH
+        _hm, water = self.scene()
+        m = MaskEntity("Mask")
+        m.set_property("Type", "Feature")
+        m.set_property("Feature Type", "Water")
+        self.root.add_child(m)
+        mask = np.asarray(to_cpu(m.generate_mask(np.zeros((N, N), np.float32), SIZE)))
+        wet = water.water.wet(N)
+        self.assertTrue(np.all(mask[wet] > 0.99))
+        self.assertTrue(((mask > 0.05) & (mask < 0.95)).any())
+        from src.core.water import water_distance
+        far = water_distance([water], N, SIZE) > WATER_FEATURE_REACH + SIZE / (N - 1)
+        self.assertTrue(np.all(mask[far] == 0))
+
+
+class FixedNoise(Entity):
+    """Adds a fixed height field (detail noise after the Water node)."""
+
+    def __init__(self, add):
+        super().__init__("Noise", entity_type=EntityType.GENERATOR)
+        self.add = np.asarray(add, np.float32)
+
+    def on_process(self, heightmap, mask, terrain_size):
+        m = 1.0 if mask is None else mask
+        heightmap += to_device(self.add) * m
+
+
+
+class TestRiverSources(unittest.TestCase):
+    def test_sources_taper(self):
+        from src.core.water import SOURCE_TIP
+        _out, ws = generate_water(valley(), SIZE, WaterParams(lakes=False, river_min_catchment=0.2))
+        tapered = 0
+        for r in ws.rivers:
+            if r.width[0] < 0.5 * r.width[min(len(r.width) - 1, len(r.width) // 2)]:
+                tapered += 1
+                self.assertLess(r.width[0], (SOURCE_TIP + 0.05) * r.width.max())
+                self.assertTrue(np.all(np.diff(r.width[:5]) >= -1e-9))      # widens downstream from the tip
+        self.assertGreater(tapered, 0)
 
 
 if __name__ == "__main__":

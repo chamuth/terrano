@@ -17,6 +17,9 @@ segments. That gives the lateral distance d and the road surface height h_r. Cro
                              cutting where below (cut), plus a V-ditch in cuts
     near max_width        smooth fade back to the current terrain
 
+In mud sections (`road.mud`, src/core/road_mud.py) the surface and shoulder get ruts, holes and
+berms on top of that cross-section.
+
 Pixels whose nearest sample lies in a bridge span (`road.bridges`) are left untouched:
 the valley or river stays open under the deck and no road surface is painted there.
 
@@ -27,6 +30,7 @@ from scipy.ndimage import binary_dilation
 from scipy.spatial import cKDTree
 
 from src.core.roads import ROAD_CLASSES, world_to_pixel, road_params
+from src.core.road_mud import mud_envelope, mud_delta, _arclength
 
 TILE = 32
 # Pixels whose bilinear footprint reaches the road surface hold road height: a car on the surface
@@ -129,14 +133,18 @@ def carve_roads(heightmap, size, network, classes, earthworks):
 
         pts = world_to_pixel(road.points, size, n)
         hts = np.asarray(road.heights, dtype=np.float64)
-        proj = project_pixels(pts, [hts], reach / px + 1.5, n)
+        env = mud_envelope(road) if p.rut_depth > 0 else None
+        values = [hts] if env is None else [hts, _arclength(road.points), env]
+        proj = project_pixels(pts, values, reach / px + 1.5, n)
         if proj is None:
             continue
-        rows, cols, d_px, j, (best_h,) = proj
+        rows, cols, d_px, j, vals = proj
+        best_h = vals[0]
         flags = bridge_flags(road)
         if flags is not None:
             keep = ~flags[j]
-            rows, cols, d_px, best_h = rows[keep], cols[keep], d_px[keep], best_h[keep]
+            rows, cols, d_px, best_h, j = rows[keep], cols[keep], d_px[keep], best_h[keep], j[keep]
+            vals = [v[keep] for v in vals]
             if rows.size == 0:
                 continue
 
@@ -156,6 +164,18 @@ def carve_roads(heightmap, size, network, classes, earthworks):
                                np.minimum(slope_h, surface_edge + earthworks.cut_slope * e - v),
                                slope_h)
         new_h = np.where(d > edge, slope_h, new_h)
+        if env is not None:
+            # Mud sections: ruts, holes and berms in the surface and shoulder
+            s_at, e_at = vals[1], vals[2]
+            mud = (e_at > 0) & (d <= edge)
+            if mud.any():
+                last = len(pts) - 1
+                jj = j[mud]
+                tan = pts[np.minimum(jj + 1, last)] - pts[np.maximum(jj - 1, 0)]
+                q = np.column_stack([cols[mud], rows[mud]]).astype(np.float64) - pts[jj]
+                side = np.where(tan[:, 0] * q[:, 1] - tan[:, 1] * q[:, 0] >= 0, 1.0, -1.0)
+                new_h[mud] += mud_delta(d[mud], side, s_at[mud], e_at[mud], hw, edge, p.rut_depth, px,
+                                        getattr(road, "mud_seed", 0))
 
         # Fade back to the current terrain approaching the earthwork limit
         fade = _smoothstep((e - 0.75 * earthworks.max_width) / max(0.25 * earthworks.max_width, 1e-6))

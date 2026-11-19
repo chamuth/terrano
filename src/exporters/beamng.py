@@ -41,7 +41,9 @@ CLASS_DECAL = {
     "B": dict(drivability=1.0, renderPriority=11, textureLength=10),
     "C": dict(drivability=0.5, renderPriority=12, textureLength=48),
 }
-DECAL_PRIORITY = {"line": 2, "junction": 3, "overlay": 5, "edge": 7}
+DECAL_PRIORITY = {"line": 2, "junction": 3, "overlay": 5, "edge": 7,
+                  # Mud sections: muddy water over the ruts over the mud surface, all over the dirt edges
+                  "mud_water": 3, "ruts": 4, "mud": 6}
 
 
 @dataclass
@@ -475,6 +477,70 @@ def junction_dirt_paths(network, classes, length):
     return out
 
 
+# Dead ends (road ends that meet no other road): the surface and wear decals fade out over the last
+# fan length and splay up to (1 + FAN_WIDEN) x wide there, like ground worn by vehicles turning round;
+# the edge blends and lines fade out over it too. The terrain under them is painted with the road's
+# material in a round cap (carving and paint project onto the end point), so the decal runs out on dirt.
+FAN_WIDEN = 0.5
+
+
+def fan_length(width):
+    return max(10.0, 3.0 * float(width))
+
+
+def free_ends(network, classes):
+    """{road index: (start free, end free)}: ends that meet no other road (dead ends, map edges)."""
+    from scipy.spatial import cKDTree
+    from src.core.roads import road_params
+    roads = [(i, r) for i, r in enumerate(network.roads)
+             if r.heights is not None and len(r.points) >= 2 and r.cls in classes]
+    if not roads:
+        return {}
+    pts = np.vstack([r.points for _, r in roads])
+    owner = np.concatenate([np.full(len(r.points), i) for i, r in roads])
+    half = np.concatenate([np.full(len(r.points), road_params(r, classes).width / 2.0) for _, r in roads])
+    kd = cKDTree(pts)
+    reach = float(half.max()) * 2.0 + 2.0
+    out = {}
+    for i, r in roads:
+        hw = road_params(r, classes).width / 2.0
+        free = []
+        for end, q in ((0, r.points[0]), (1, r.points[-1])):
+            if end == 1 and getattr(r, "join_road", None) is not None:
+                free.append(False)
+                continue
+            near = np.asarray(kd.query_ball_point(q, reach), dtype=np.int64)
+            near = near[owner[near] != i]
+            d = np.linalg.norm(pts[near] - q, axis=1) if len(near) else np.zeros(0)
+            free.append(not bool((d <= hw + half[near] + 1.5).any()))
+        out[i] = tuple(free)
+    return out
+
+
+def _fan_nodes(points_xz, heights, size, width, tolerance, lift, fan_start, fan_end):
+    """_line_nodes with extra nodes over the fan length at free ends and their widths splayed out."""
+    pts = np.asarray(points_xz, dtype=np.float64)
+    at = decal_node_positions(pts, width)
+    length = float(at[-1])
+    fan = min(fan_length(width), 0.4 * length)
+    forced = []
+    if fan_start:
+        forced += [0.5 * fan, fan]
+    if fan_end:
+        forced += [length - fan, length - 0.5 * fan]
+    at = _with_nodes_at(at, [f for f in forced if 0.0 < f < length], max(DECAL_MIN_SPACING, float(width)))
+    nodes = _line_nodes(pts, heights, size, width, tolerance, lift=lift, at=at)
+    for node, a in zip(nodes, at):
+        k = 0.0
+        if fan_start:
+            k = max(k, 1.0 - a / fan)
+        if fan_end:
+            k = max(k, 1.0 - (length - a) / fan)
+        if k > 0:
+            node[3] = round(float(width) * (1.0 + FAN_WIDEN * min(k, 1.0) ** 2), 3)
+    return nodes, fan
+
+
 def decal_roads(network, size, classes, group, options, markings=None, heights_fn=None, verge_fn=None):
     """
     DecalRoad objects (dicts) for a RoadNetwork, drawn top to bottom by renderPriority (lower on top):
@@ -487,10 +553,12 @@ def decal_roads(network, size, classes, group, options, markings=None, heights_f
     """
     from src.core.roads import road_params
     from src.core.road_carving import bridge_flags
+    from src.core.road_mud import mud_flags
     markings = markings or DEFAULT_MARKINGS
     cat = getattr(options, "catalog", None)
     out = []
     gaps = marking_gaps(network, classes)
+    ends = free_ends(network, classes)
     tol = options.node_tolerance
 
     for i, road in enumerate(network.roads):
@@ -506,12 +574,27 @@ def decal_roads(network, size, classes, group, options, markings=None, heights_f
         preset = CLASS_DECAL[road.cls]
         tl = decal_texture_length(cat, p.decal_material, p.width, preset["textureLength"])
         pieces = _pieces(0, n - 1, over)
+        free = ends.get(i, (False, False))
+        fan = fan_length(p.width)
+
+        def end_fades(a, b, length, free=free, fan=fan, n=n):
+            """(fan at start, fan at end, startEndFade) of samples a..b: fans only at the road's dead ends."""
+            fs, fe = free[0] and a == 0, free[1] and b == n - 1
+            f = min(fan, 0.4 * length)
+            return fs, fe, [round(f, 2) if fs else 0, round(f, 2) if fe else 0]
+
         for m, (a, b, on_bridge) in enumerate(pieces):
-            nodes = _line_nodes(road.points[a:b + 1], road.heights[a:b + 1], size, p.width, tol)
+            fs, fe, fade = end_fades(a, b, s[b] - s[a])
+            if fs or fe:
+                nodes, _ = _fan_nodes(road.points[a:b + 1], road.heights[a:b + 1], size, p.width, tol, 0.02, fs, fe)
+            else:
+                nodes = _line_nodes(road.points[a:b + 1], road.heights[a:b + 1], size, p.width, tol)
             nav = (dict(drivability=-1) if getattr(options, "ai_roads", False) else
                    dict(drivability=preset["drivability"], lanesLeft=lanes // 2, lanesRight=lanes - lanes // 2))
             obj = _decal(base + (f"_{m}" if len(pieces) > 1 else ""), group, p.decal_material, nodes,
                          preset["renderPriority"], tl, **nav)
+            if fs or fe:
+                obj["startEndFade"] = fade      # dead end: fades out on the road-coloured ground
             if on_bridge:
                 obj["overObjects"] = True  # also project onto the bridge deck (MeshRoad)
             out.append(obj)
@@ -520,12 +603,22 @@ def decal_roads(network, size, classes, group, options, markings=None, heights_f
         # Wear overlay: stops at the parent's edge where this road joins another
         if getattr(p, "overlay_material", ""):
             keep = _gap_mask(s, [g for g in own_gaps if g[2] == 0], 0.0, p.width)
+            muddy = mud_flags(road, 0.05)
+            if muddy is not None:
+                keep &= ~muddy      # dry tyre tracks don't cross the mud
             parts = [pc for a, b in _runs_of(keep) if b > a for pc in _pieces(a, b, over)]
             otl = decal_texture_length(cat, p.overlay_material, p.width, 40)
             for m, (a, b, on_bridge) in enumerate(parts):
-                nodes = _line_nodes(road.points[a:b + 1], road.heights[a:b + 1], size, p.width, tol, lift=0.022)
+                fs, fe, fade = end_fades(a, b, s[b] - s[a])
+                if fs or fe:
+                    nodes, _ = _fan_nodes(road.points[a:b + 1], road.heights[a:b + 1], size, p.width, tol, 0.022,
+                                          fs, fe)
+                else:
+                    nodes = _line_nodes(road.points[a:b + 1], road.heights[a:b + 1], size, p.width, tol, lift=0.022)
                 obj = _decal(f"{base}_wear" + (f"_{m}" if len(parts) > 1 else ""), group, p.overlay_material,
                              nodes, DECAL_PRIORITY["overlay"], otl, drivability=-1)
+                if fs or fe:
+                    obj["startEndFade"] = fade
                 if on_bridge:
                     obj["overObjects"] = True
                 out.append(obj)
@@ -553,16 +646,21 @@ def decal_roads(network, size, classes, group, options, markings=None, heights_f
                         z = (np.asarray(heights_fn(pts[ra:rb + 1]), np.float64) if heights_fn is not None
                              else road.heights[ra:rb + 1])
                         nodes = _line_nodes(pts[ra:rb + 1], z, size, ew, tol, lift=0.03)
+                        efade = end_fades(ra, rb, s[rb] - s[ra])[2]
+                        efade = [max(1, efade[0]), max(1, efade[1])]
                         if side < 0:
                             # Edge textures are one-sided: opaque with a hard edge at u = 1, fading
                             # out towards u = 0, and BeamNG lays u = 0 on the left of travel. Stock
                             # levels run every edge decal with the road on its right, so the hard
                             # edge meets the asphalt and the fade runs out over the verge.
                             nodes = nodes[::-1]
+                            efade = efade[::-1]
                         out.append(_decal(f"{base}_edge{'L' if side > 0 else 'R'}{k}", group, mat, nodes,
                                           DECAL_PRIORITY["edge"], decal_texture_length(cat, mat, ew, 8),
-                                          drivability=-1, startEndFade=[1, 1]))
+                                          drivability=-1, startEndFade=efade))
                         k += 1
+
+        out += _mud_decals(road, i, p, size, group, cat, heights_fn, tol)
 
         if not options.markings:
             continue
@@ -578,6 +676,9 @@ def decal_roads(network, size, classes, group, options, markings=None, heights_f
                                     float(markings.get("width", 0.15)), tol, lift=0.025)
                 line = _decal(f"{base}_line{k}" + (f"_{m}" if len(parts) > 1 else ""), group, material, nodes,
                               DECAL_PRIORITY["line"], 6, drivability=-1)
+                lfade = end_fades(a, b, s[b] - s[a])[2]
+                if any(lfade):
+                    line["startEndFade"] = lfade
                 if on_bridge:
                     line["overObjects"] = True
                 out.append(line)
@@ -599,6 +700,67 @@ def decal_roads(network, size, classes, group, options, markings=None, heights_f
             out.append(_decal(f"{group}_{road.cls}_{i}_junction_dirt{'a' if d > 0 else 'b'}", group, dirt, nodes,
                               DECAL_PRIORITY["junction"], decal_texture_length(cat, dirt, w, 8), drivability=-1,
                               startEndFade=[2, round(0.6 * length, 1)]))
+    return out
+
+
+def _mud_decals(road, i, p, size, group, cat, heights_fn, tol):
+    """
+    DecalRoads of a road's mud sections: a mud surface over the surface and shoulders, rut furrows on
+    it (both fading in over the section's ramps, so the trail runs into the mud) and muddy water in
+    the holes of the ruts, plus the class's scattered mud puddles along the rest of the road
+    (src/core/road_mud.py). On the terrain (`heights_fn`) when given: the ruts lie below the profile.
+    """
+    from src.core.road_mud import RAMP, mud_puddles
+    out = []
+    spans = getattr(road, "mud", None) or []
+    if not spans and getattr(p, "mud_puddles_per_km", 0.0) <= 0:
+        return out
+    s = _arclength(road.points)
+    base = f"{group}_{road.cls}_{i}"
+
+    def ground(pts, fallback):
+        return np.asarray(heights_fn(pts), np.float64) if heights_fn is not None else fallback
+
+    for k, (a, b) in enumerate(spans):
+        pts = road.points[a:b + 1]
+        if len(pts) < 2:
+            continue
+        ramp = round(min(RAMP, 0.3 * float(s[b] - s[a])), 2)
+        layers = ((p.mud_material, p.width + 2.0 * p.shoulder + 1.0, DECAL_PRIORITY["mud"], 0.03, 0.0),
+                  (p.rut_material, min(p.width, 2.8), DECAL_PRIORITY["ruts"], 0.035, ramp * 0.5))
+        for name, (material, width, prio, lift, extra) in zip(("mud", "ruts"), layers):
+            if not material:
+                continue
+            nodes = _line_nodes(pts, ground(pts, road.heights[a:b + 1]), size, width, tol, lift=lift)
+            out.append(_decal(f"{base}_{name}{k}", group, material, nodes, prio,
+                              decal_texture_length(cat, material, width, 4.0 * width), drivability=-1,
+                              startEndFade=[ramp + extra, ramp + extra]))
+    def strip(name, material, s0, s1, off, wd, prio, lift, fade):
+        # A decal along the road from s0 to s1, `off` to the side, textured once across
+        if s0 < 0 or s1 > s[-1] or s1 - s0 < 1.0:
+            return
+        at = np.linspace(s0, s1, max(3, int(np.ceil((s1 - s0) / 3.0)) + 1))
+        centre = np.column_stack([np.interp(at, s, road.points[:, 0]), np.interp(at, s, road.points[:, 1])])
+        pts = offset_polyline(centre, off)
+        z = ground(pts, np.interp(at, s, road.heights))
+        sub = _arclength(pts)
+        nodes = _line_nodes(pts, z, size, wd, at=decal_node_positions(pts, wd) if s1 - s0 > 8.0 else sub,
+                            lift=lift)
+        fade = round(min(fade, 0.45 * (s1 - s0)), 2)
+        out.append(_decal(name, group, material, nodes, prio, decal_texture_length(cat, material, wd, wd),
+                          drivability=-1, startEndFade=[fade, fade]))
+
+    for k, (s0, s1, off, wd, kind) in enumerate(mud_puddles(road, p, 0, p.mud_puddles_per_km)):
+        if kind == "patch":
+            # a small mud hole on the dry trail, water in its middle
+            if p.mud_material:
+                strip(f"{base}_mudpatch{k}", p.mud_material, s0, s1, off, wd, DECAL_PRIORITY["mud"], 0.03,
+                      0.4 * (s1 - s0))
+            sc, half = 0.5 * (s0 + s1), 0.3 * (s1 - s0)
+            s0, s1, wd = sc - half, sc + half, 0.55 * wd
+        if p.mud_puddle_material:
+            strip(f"{base}_mudwater{k}", p.mud_puddle_material, s0, s1, off, wd, DECAL_PRIORITY["mud_water"],
+                  0.04, 1.5 if kind == "rut" else 0.4 * (s1 - s0))
     return out
 
 
@@ -865,6 +1027,25 @@ def terrain_layer_map(road_entities, n, base_material, ground_entities=(), road_
                 from src.core.exporter import resample_array
                 m = resample_array(m.astype(np.float32), n)
             layers[_road_paint(m >= 128, classes[cls].shoulder, size, n)] = materials.index(name)
+    # Mud sections over the road surfaces (their material sets the MUD ground model)
+    if size:
+        from src.core.road_mud import mud_paint
+        for ent in road_entities:
+            net = getattr(ent, "network", None)
+            if net is None or not any(getattr(r, "mud", None) for r in net.roads):
+                continue
+            classes = ent.class_params()
+            by_mat = {}
+            for c, p in classes.items():
+                if p.enabled and p.mud_share > 0:
+                    by_mat.setdefault(p.mud_terrain_material or base_material, []).append(c)
+            for name, cls_list in by_mat.items():
+                hit = mud_paint(net, {c: classes[c] for c in cls_list}, size, n)
+                if not hit.any():
+                    continue
+                if name not in materials:
+                    materials.append(name)
+                layers[hit] = materials.index(name)
     return layers, materials
 
 
@@ -898,6 +1079,30 @@ WATER_TEMPLATE = {
     "rippleTex": "core/art/water/ripple.dds",
 }
 SWAMP_COLOR = [70, 78, 40, 255]
+# Rivers flow through their animated ripples and foam: the textures scroll along the river (rippleDir /
+# foamDir [0, 1] is downstream in the River's own UV space) at rippleSpeed. Without them the surface is
+# still. Values from east_coast_usa's stock river (core textures only).
+RIVER_TEMPLATE = {
+    "baseColor": [104, 97, 87, 255],
+    "depthGradientTex": "core/art/water/river_depthcolor_ramp_b.png",
+    "foamTex": "core/art/water/waterfall_foam_d.dds",
+    "rippleTex": "core/art/water/waterfall_foam_n.dds",
+    "Ripples (texture animation)": [
+        {"rippleDir": [0, 0.5], "rippleMagnitude": 0.7, "rippleSpeed": 0.1, "rippleTexScale": [8, 6]},
+        {"rippleDir": [0, 1], "rippleMagnitude": 0.9, "rippleSpeed": 0.2, "rippleTexScale": [7, 5]},
+        {"rippleDir": [0, 0.8], "rippleMagnitude": 0.7, "rippleSpeed": 0.7, "rippleTexScale": [6, 4]}],
+    "Foam": [{"foamDir": [0, 1], "foamOpacity": 0.5, "foamSpeed": -0.1, "foamTexScale": [2, 2]},
+             {"foamDir": [0, 1], "foamOpacity": 1, "foamSpeed": -0.1, "foamTexScale": [1, 1]}],
+    "Waves (vertex undulation)": [
+        {"waveDir": [0, 1], "waveMagnitude": 0.2, "waveSpeed": 3},
+        {"waveDir": [0.707, 0.707], "waveMagnitude": 0.2, "waveSpeed": 5},
+        {"waveDir": [0.5, 0.86], "waveMagnitude": 0.2, "waveSpeed": 5}],
+    "overallRippleMagnitude": 20, "overallFoamOpacity": 4, "overallWaveMagnitude": 0,
+    "foamMaxDepth": 1, "foamAmbientLerp": 1, "foamRippleInfluence": 0.1,
+    "underwaterColor": [108, 95, 75, 240], "waterFogDensity": 1, "waterFogDensityOffset": 0.05,
+    "wetDarkening": 0.7, "wetDepth": 1, "distortFullDepth": 5,
+    "segmentLength": 1, "subdivideLength": 0.25,
+}
 
 
 def water_objects(water_entities, size, group, tolerance=0.25):
@@ -914,7 +1119,7 @@ def water_objects(water_entities, size, group, tolerance=0.25):
                       round(float(di), 3), 0, 0, 1] for (x, y, z), wi, di in zip(xyz, w, d)]
             out.append({"name": f"{group}_river_{e_i}_{i}", "class": "River", "persistentId": str(uuid.uuid4()),
                         "__parent": group, "position": nodes[0][:3], "nodes": nodes,
-                        "overallWaveMagnitude": 0, **WATER_TEMPLATE})
+                        **WATER_TEMPLATE, **RIVER_TEMPLATE})
         for i, body in enumerate(ws.bodies):
             for k, (x0, z0, x1, z1, bottom) in enumerate(body.blocks):
                 depth = max(float(body.level - bottom), 0.5)
@@ -935,6 +1140,77 @@ def water_objects(water_entities, size, group, tolerance=0.25):
                     "__parent": group, "position": [0, 0, round(max(seas), 4)], "overallRippleMagnitude": 1,
                     **WATER_TEMPLATE})
     return out, seas
+
+
+def river_mismatch_warnings(water_entities, heights_fn, road_entities=(), share=0.1):
+    """
+    Warnings for rivers the exported terrain no longer fits: compared with the terrain the Water node
+    left (`WaterSet.carved`), nodes after it (detail noise, filters) raised the bed above the water
+    surface (the river sinks under ground) or lowered the banks below it (its edges hang in the air).
+    Ground within a road's earthworks (causeways, fills, carved after the water on purpose) is left out.
+    """
+    from scipy.spatial import cKDTree
+    from src.core.foliage import bilinear_heights
+    from src.core.roads import road_params
+    road_pts, reach = [], []
+    for e in road_entities:
+        net = getattr(e, "network", None)
+        if net is None or not net.roads:
+            continue
+        classes, works = e.class_params(), e.earthwork_params()
+        for r in net.roads:
+            if len(r.points) and r.cls in classes:
+                p = road_params(r, classes)
+                road_pts.append(r.points)
+                reach.append(np.full(len(r.points), p.width / 2.0 + p.shoulder + works.max_width + 2.0))
+    kd = cKDTree(np.vstack(road_pts)) if road_pts else None
+    reach = np.concatenate(reach) if reach else None
+    max_reach = float(reach.max()) if reach is not None else 0.0
+
+    def off_road(pts):
+        if kd is None:
+            return np.ones(len(pts), bool)
+        found = np.zeros(len(pts), bool)
+        for k, near in enumerate(kd.query_ball_point(pts, max_reach)):
+            if near:
+                d = np.linalg.norm(kd.data[near] - pts[k], axis=1)
+                found[k] = bool((d <= reach[near]).any())
+        return ~found
+
+    out = []
+    for ent in water_entities:
+        ws = getattr(ent, "water", None)
+        ref = getattr(ws, "carved", None)
+        if ref is None:
+            continue
+        size = float(ws.size)
+        before = lambda xz: bilinear_heights(ref, xz, size)  # noqa: E731
+        buried = floating = total = 0
+        for r in ws.rivers or []:
+            pts = np.asarray(r.points, np.float64)
+            if len(pts) < 2:
+                continue
+            keep = off_road(pts)
+            if not keep.any():
+                continue
+            pts, surf = pts[keep], np.asarray(r.surface, np.float64)[keep]
+            t = np.gradient(np.asarray(r.points, np.float64), axis=0)[keep]
+            t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)
+            nrm = np.column_stack([-t[:, 1], t[:, 0]])
+            now, was = np.asarray(heights_fn(pts)), np.asarray(before(pts))
+            buried += int(((now > surf + 0.1) & (now > was + 0.25)).sum())
+            for side in (1.0, -1.0):
+                bank = pts + side * nrm * (np.asarray(r.width, np.float64)[keep][:, None] / 2.0 + 1.0)
+                now, was = np.asarray(heights_fn(bank)), np.asarray(before(bank))
+                floating += int(((now < surf - 0.3) & (now < was - 0.25)).sum())
+            total += len(pts)
+        if total and (buried > share * total or floating > 2 * share * total):
+            out.append(f"Water node '{ent.name}': nodes after it changed the terrain around its rivers (bed "
+                       f"raised above the water on {100 * buried / total:.0f}% of their length, banks lowered "
+                       f"below it on {50 * floating / total:.0f}%), so they sink under ground or float. Move "
+                       "those nodes before the Water node, or keep them off the water with an inverted Mask "
+                       "(Feature Type: Water).")
+    return out
 
 
 def _existing_objects(level_dir, own_group_dir, cls):
@@ -1501,6 +1777,7 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
                 (" (this export adds its own sea)." if seas else ", or add a Sea to the Water node at that level."))
         for ent in water_entities:
             options.warnings += list(getattr(ent.water, "warnings", []))
+        options.warnings += river_mismatch_warnings(water_entities, heights_fn, road_entities)
 
     # Roadside objects: TSStatics in our group, forest items alongside foliage
     roadside_count, roadside_forest = 0, {}

@@ -99,6 +99,7 @@ class WaterSet:
     wet_map: np.ndarray = None     # (m, m) bool: water above the (carved) ground
     size: float = 1000.0
     warnings: list = field(default_factory=list)
+    carved: np.ndarray = None      # the terrain as the Water node left it (see WaterEntity.on_process)
 
     def is_empty(self):
         return not self.rivers and not self.bodies and self.sea_level is None
@@ -161,6 +162,11 @@ def water_distance(entities, n, size):
 # ---------------------------------------------------------------------------
 # Rivers
 # ---------------------------------------------------------------------------
+
+# River sources taper over this many metres (at most) from SOURCE_TIP x their width
+SOURCE_TAPER = 30.0
+SOURCE_TIP = 0.15
+
 
 def _trace_segments(channel, recv, indeg):
     """Cut the channel cells' receiver tree into paths between sources/confluences/outlets."""
@@ -249,6 +255,14 @@ def _build_rivers(dem, filled, acc, cell, size, p, stop_level, allowed):
         # Smooth the surface without raising it, then keep it monotone downstream
         sf = np.minimum(sf, ndimage.gaussian_filter1d(sf, 2.0, mode="nearest"))
         sf = np.minimum.accumulate(sf)
+        if indeg[path[0]] == 0:
+            # A source: narrow and shallow to a point instead of starting square (bed and River object)
+            s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
+            taper = min(SOURCE_TAPER, 0.35 * s[-1], 8.0 * float(w[0]))
+            if taper > 0:
+                k = np.clip(s / taper, 0.0, 1.0)
+                k = SOURCE_TIP + (1.0 - SOURCE_TIP) * k * k * (3.0 - 2.0 * k)
+                w, d = w * k, d * (0.5 + 0.5 * k)
         rivers.append(River(pts, sf.astype(np.float64), w.astype(np.float64), d.astype(np.float64)))
     return rivers
 
