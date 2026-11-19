@@ -92,6 +92,8 @@ class FoliageEntity(Entity):
         self.define_property("Treeline (Height %)", float, 85.0, 0.0, 100.0, group=g)
         self.define_property("Treeline Fade %", float, 5.0, 0.0, 50.0, group=g)
         self.define_property("Road Clearance", float, 3.0, 0.0, 50.0, group=g)
+        # Off: place on the road surfaces too (e.g. rock gardens on trails, under a Road Surface mask)
+        self.define_property("Avoid Roads", bool, True, group=g)
         self.define_property("Moisture Influence", float, 0.5, 0.0, 1.0, group=g)
         self.define_property("Water Clearance", float, 2.0, 0.0, 100.0, group=g)
         self.define_property("Sun Azimuth", float, 200.0, 0.0, 360.0, group=g)
@@ -249,7 +251,8 @@ class FoliageEntity(Entity):
         self.check_cancelled()
 
         params = self.params()
-        roads = RoadClearance.from_road_entities(self.preceding_road_entities(), params.road_clearance)
+        roads = (RoadClearance.from_road_entities(self.preceding_road_entities(), params.road_clearance)
+                 if self.get_property("Avoid Roads") else None)
 
         # Keep out of the water of preceding Water nodes (plus a clearance)
         from src.core.water import water_distance

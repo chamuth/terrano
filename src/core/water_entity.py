@@ -84,4 +84,11 @@ class WaterEntity(Entity):
         mask_cpu = None if mask is None else np.asarray(to_cpu(mask), dtype=np.float32)
         out, water = generate_water(hm, terrain_size, self.params(), mask=mask_cpu, cancel=self.check_cancelled)
         heightmap[:] = to_device(out)
+        # The terrain as this node left it (at most 1024²): exporters compare the final terrain with it to
+        # warn when later nodes bury the rivers or lower their banks (beamng.river_mismatch_warnings)
+        if out.shape[0] > 1024:
+            from src.core.exporter import resample_array
+            water.carved = np.asarray(resample_array(out, 1024), np.float32)
+        else:
+            water.carved = out
         self.water, self.terrain_size = water, float(terrain_size)

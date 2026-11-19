@@ -260,9 +260,6 @@ class TestDecalNodes(unittest.TestCase):
         self.assertEqual(len(nodes), 2)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class TestAIRoads(unittest.TestCase):
     """Invisible drivable DecalRoads for BeamNG's AI and traffic (beamng.ai_roads)."""
@@ -334,3 +331,42 @@ class TestAIRoads(unittest.TestCase):
         ai = [o for o in self.ai(net) if o["name"].startswith("g_ai_A")]
         self.assertEqual(len(ai), 1)
         self.assertTrue(ai[0]["overObjects"])
+
+
+class TestDeadEnds(unittest.TestCase):
+    def test_free_ends(self):
+        classes = RoadNetworkEntity().class_params()
+        net = junction_network()
+        ends = beamng.free_ends(net, classes)
+        self.assertEqual(ends[0], (True, True))      # the A road's ends meet nothing
+        self.assertEqual(ends[1], (True, False))     # the C road starts in the open, ends on the A road
+
+    def test_dead_end_fans_and_fades(self):
+        ent = RoadNetworkEntity()
+        classes = ent.class_params()
+        objs = decals(junction_network(), classes, ent)
+        c = next(o for o in objs if o["name"] == "g_C_1")
+        width = classes["C"].width
+        fan = beamng.fan_length(width)
+        self.assertEqual(c["startEndFade"], [round(fan, 2), 0])          # fades at the dead end only
+        w = [nd[3] for nd in c["nodes"]]
+        self.assertAlmostEqual(w[0], width * (1 + beamng.FAN_WIDEN), places=2)  # splayed at the end
+        self.assertAlmostEqual(w[-1], width, places=3)                     # normal at the junction
+        self.assertTrue(all(a >= b - 1e-6 for a, b in zip(w, w[1:])))
+        wear = next(o for o in objs if o["name"].startswith("g_C_1_wear"))
+        self.assertGreater(wear["startEndFade"][0], 0)
+        self.assertEqual(wear["startEndFade"][1], 0)
+        # node spacing stays sane (BeamNG's spline folds over dense nodes)
+        xy = np.array([nd[:2] for nd in c["nodes"]])
+        self.assertGreaterEqual(np.linalg.norm(np.diff(xy, axis=0), axis=1).min(), 0.5 * max(4.0, width) - 1e-6)
+        # roads that meet others at both ends get no fade
+        a_mid = Road("A", straight(-200, 0, 200, 0), np.zeros(200))
+        b = Road("B", straight(-100, -100, -100, 0, 100), np.zeros(100), join_road=0)
+        b.points = np.vstack([straight(-100, 0, -100, -100, 100)[::-1]])
+        net = RoadNetwork(roads=[a_mid, b, Road("B", straight(-100, -100, 100, -100, 200), np.zeros(200))])
+        ends = beamng.free_ends(net, classes)
+        self.assertEqual(ends[1], (False, False))
+
+
+if __name__ == "__main__":
+    unittest.main()

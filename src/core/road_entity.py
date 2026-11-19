@@ -9,6 +9,7 @@ from src.core.roads import (ROAD_CLASSES, RoadClassParams, EarthworkParams, Brid
                             RoadNetwork, Road, assign_widths)
 from src.core.road_generation import generate_layout, compute_profiles
 from src.core.road_carving import carve_roads
+from src.core.road_mud import plan_mud, mud_field
 
 CLASS_LABELS = {"A": "A Roads (Main)", "B": "B Roads (Back)", "C": "C Roads (Trails)"}
 
@@ -70,7 +71,7 @@ class RoadNetworkEntity(Entity):
             # Each road's width is drawn within +- this % of the class width
             self.define_property(f"{c} Width Variation %", float, d["width_var"], 0.0, 50.0, group=g)
             self.define_property(f"{c} Shoulder", float, d["shoulder"], 0.0, 5.0, group=g)
-            self.define_property(f"{c} Max Grade %", float, d["grade"], 1.0, 40.0, group=g)
+            self.define_property(f"{c} Max Grade %", float, d["grade"], 1.0, 100.0, group=g)
             self.define_property(f"{c} Straightness", float, d["straightness"], 0.0, 1.0, group=g)
             self.define_property(f"{c} Profile Smoothing", float, d["smoothing"], 0.0, 200.0, group=g)
             self.define_property(f"{c} Ditch Depth", float, d["ditch"], 0.0, 3.0, group=g)
@@ -95,6 +96,23 @@ class RoadNetworkEntity(Entity):
             self.define_property(f"{c} Edge Lines", bool, d["edges"], group=g, affects_output=False)
             # Scales the Road Detail cracks, patches and potholes on this class's paved roads
             self.define_property(f"{c} Wear", float, d["wear"], 0.0, 5.0, group=g, affects_output=False)
+            # Mud sections (src/core/road_mud.py): % of each road's length turned into rutted mud
+            self.define_property(f"{c} Mud %", float, 0.0, 0.0, 100.0, group=g)
+            self.define_property(f"{c} Mud Length", float, 40.0, 18.0, 400.0, group=g)
+            self.define_property(f"{c} Rut Depth", float, 0.35, 0.0, 1.5, group=g)
+            # Export-only: muddy water puddles scattered along the rest of the road
+            self.define_property(f"{c} Mud Puddles /km", float, 0.0, 0.0, 200.0, group=g, affects_output=False)
+
+        # Export-only materials of the mud sections (BeamNG): the terrain material sets the ground model
+        g = "Mud"
+        self.define_property("Mud Terrain Material", str, "Mud", group=g, affects_output=False,
+                             resource="terrain_material")
+        self.define_property("Mud Decal Material", str, "mud_large", group=g, affects_output=False,
+                             resource="decal_material")
+        self.define_property("Rut Decal Material", str, "mud_furrows", group=g, affects_output=False,
+                             resource="decal_material")
+        self.define_property("Mud Puddle Material", str, "mud_water", group=g, affects_output=False,
+                             resource="decal_material")
 
         self.define_property("Fill Slope", float, 0.5, 0.1, 3.0, group="Earthworks")
         self.define_property("Cut Slope", float, 1.0, 0.1, 5.0, group="Earthworks")
@@ -165,6 +183,7 @@ class RoadNetworkEntity(Entity):
         # Results (replaced atomically by the worker thread)
         self.network = RoadNetwork()
         self.road_masks = {}
+        self.mud_mask = None       # float (N, N) 0..1: soft mask of the mud sections (Mud Sections feature)
         self.terrain_size = 1000.0
         self._layout_cache = None  # (key, RoadNetwork without heights)
 
@@ -185,7 +204,13 @@ class RoadNetworkEntity(Entity):
                 lanes=int(p("Lanes")), speed_limit=float(p("Speed Limit")), centre_line=str(p("Centre Line")), edge_lines=bool(p("Edge Lines")),
                 unpaved=bool(p("Unpaved")), overlay_material=str(p("Overlay Material")),
                 grass_edge_material=str(p("Grass Edge Material")), dirt_edge_material=str(p("Dirt Edge Material")),
-                edge_width=float(p("Edge Decal Width")))
+                edge_width=float(p("Edge Decal Width")),
+                mud_share=float(p("Mud %")) / 100.0, mud_length=float(p("Mud Length")),
+                rut_depth=float(p("Rut Depth")), mud_puddles_per_km=float(p("Mud Puddles /km")),
+                mud_terrain_material=str(self.get_property("Mud Terrain Material")),
+                mud_material=str(self.get_property("Mud Decal Material")),
+                rut_material=str(self.get_property("Rut Decal Material")),
+                mud_puddle_material=str(self.get_property("Mud Puddle Material")))
         return out
 
     def bridge_params(self):
@@ -324,8 +349,11 @@ class RoadNetworkEntity(Entity):
         earthworks = self.earthwork_params()
         compute_profiles(network, hm, terrain_size, classes, max_deviation=earthworks.max_depth,
                          cancel=self.check_cancelled, bridge=self.bridge_params(), water_level=level)
+        plan_mud(network, classes, int(self.get_property("Seed")))
         self.check_cancelled()
         carved, masks = carve_roads(hm, terrain_size, network, classes, earthworks)
 
         heightmap[:] = to_device(carved)
+        self.mud_mask = (mud_field(network, classes, terrain_size, hm.shape[0])
+                         if any(r.mud for r in network.roads) else None)
         self.network, self.road_masks, self.terrain_size = network, masks, float(terrain_size)

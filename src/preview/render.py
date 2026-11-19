@@ -591,6 +591,23 @@ def _mat(m):
     return np.ascontiguousarray(np.asarray(m, np.float64).T, dtype="f4").tobytes()
 
 
+def _average_part_color(textures):
+    """Mean sRGB colour (0..1, RGBA tuple) of the opaque texels of a shape's textured parts, or None."""
+    acc, n = np.zeros(3), 0
+    for row in textures:
+        for _mm, rgba in row:
+            if rgba is None:
+                continue
+            a = np.asarray(rgba)[::4, ::4].reshape(-1, 4)
+            a = a[a[:, 3] >= 128]
+            if len(a):
+                acc += a[:, :3].astype(np.float64).sum(0) / 255.0
+                n += len(a)
+    if not n:
+        return None
+    return tuple(float(v) for v in acc / n) + (1.0,)
+
+
 def _set(prog, name, value):
     """Set a uniform if the program uses it (GLSL drops unused ones)."""
     if name not in prog:
@@ -788,6 +805,16 @@ class Renderer:
                     if mm.color else None
                 row.append((mm, rgba))
             tex.append(row)
+        # Untextured parts of lower LODs (`lod_vertcol` on stock rocks: colour in the vertex colours, which
+        # the preview doesn't read) would show the dae's effect colour, often white: give them the average
+        # colour of the shape's textured parts instead.
+        if any(rgba is None for row in tex for _mm, rgba in row):
+            avg = _average_part_color(tex)
+            if avg is not None:
+                for (_d, groups), row in zip(data.lods, tex):
+                    for g, (_mm, rgba) in zip(groups, row):
+                        if rgba is None:
+                            g.color = avg
         return data, tex
 
     def _prepare_instances(self, scene):

@@ -314,6 +314,52 @@ class TestFoliageEntity(unittest.TestCase):
                 d, _ = cKDTree(fine).query(tier.xz)
                 self.assertGreaterEqual(d.min(), p.width / 2 + p.shoulder + 2.0 - 0.6)
 
+    def test_on_roads_under_road_surface_mask(self):
+        # Rock gardens on trails: a Foliage node that doesn't avoid roads, under a Road Surface mask
+        root, _, roads, fol = self.scene(with_roads=True)
+        root.remove_child(fol)
+        for t in ("Canopy", "Small Trees", "Shrubs", "Clutter"):
+            fol.set_property(f"{t} Enabled", False)
+        for k, v in {"Avoid Roads": False, "Rocks Habitat": "Anywhere", "Rocks Min Slope": 0.0,
+                     "Rocks Density /ha": 800.0, "Rocks Spacing": 1.0, "Rocks Boulder %": 0.0}.items():
+            fol.set_property(k, v)
+        surface = MaskEntity()
+        surface.set_property("Type", "Feature")
+        surface.set_property("Feature Type", "Road Surface")
+        surface.add_child(fol)
+        root.add_child(surface)
+        self.run_scene(root)
+
+        m = np.asarray(to_cpu(surface._self_cache[1]))
+        expected = np.max([np.asarray(v, np.float32) / 255.0 for v in roads.road_masks.values()], axis=0)
+        np.testing.assert_allclose(m, expected, atol=1e-6)
+        xz = fol.foliage.tiers["Rocks"].xz
+        self.assertGreater(len(xz), 10)
+        classes = roads.class_params()
+        fine = np.concatenate([np.linspace(a, b, 20) for r in roads.network.roads
+                               for a, b in zip(r.points[:-1], r.points[1:])])
+        d, _ = cKDTree(fine).query(xz)
+        widest = max(r.width or classes[r.cls].width for r in roads.network.roads)
+        # on the surfaces (coverage reaches half a cell past the edge, sampled bilinearly: + 1.5 cells)
+        self.assertLessEqual(d.max(), widest / 2 + 1.5 * SIZE / (N - 1))
+
+        # one class only
+        surface.set_property("Feature Type", "C Road Surface")
+        c_only = np.asarray(to_cpu(surface.road_feature("C", m.shape)))
+        np.testing.assert_allclose(c_only, np.asarray(roads.road_masks["C"], np.float32) / 255.0, atol=1e-6)
+
+        # avoiding roads (the default) keeps the road clearance (only the mask's soft fringe is left)
+        on_roads = len(xz)
+        fol.set_property("Avoid Roads", True)
+        self.run_scene(root)
+        xz = fol.foliage.tiers["Rocks"].xz
+        self.assertLess(len(xz), on_roads / 5)
+        for r in roads.network.roads:
+            fine = np.concatenate([np.linspace(a, b, 20) for a, b in zip(r.points[:-1], r.points[1:])])
+            if len(xz):
+                d, _ = cKDTree(fine).query(xz)
+                self.assertGreaterEqual(d.min(), r.width / 2 + classes[r.cls].shoulder + 3.0 - 0.6)
+
     def test_serializer_round_trip(self):
         root, _, _, fol = self.scene()
         fol.set_property("Shrubs Habitat", "Open")
