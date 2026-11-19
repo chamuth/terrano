@@ -217,6 +217,166 @@ def Forest_Rally_Stage():
     return root
 
 
+# Granite-looking rocks of four official families (east_coast_usa, template, automation_test_track and
+# johnson_valley): grey and tan, rounded and jagged, so neighbouring rocks rarely repeat.
+GRANITE_BOULDERS = ("eca_rock_big_narrow, eca_rock_big_wide, eca_rock_medium_1, eca_rock_medium_2, "
+                    "pac_rock_large_1, pac_rock_large_2, pac_rock_large_3, pac_rock_large_4, pac_rock_medium_1, "
+                    "pac_rock_medium_2, pac_rock_medium_3, pac_rock_medium_flat, rocks_nz_jagged_big_narrow, "
+                    "rocks_nz_jagged_big_wide, rocks_nz_jagged_medium_1, rocks_nz_jagged_medium_2, "
+                    "rocks_nz_jagged_sep_medium, rocks_nz_jagged_sep_flat, desert_rocks_large_02, "
+                    "desert_rocks_large_05, desert_rocks_large_07, desert_rocks_medium_01, desert_rocks_medium_03, "
+                    "desert_rocks_medium_05")
+GRANITE_STONES = ("eca_rock_small, eca_rock_small_2, eca_rock_small_3, eca_rock_small_4, eca_rock_small_5, "
+                  "pac_rock_small_1, pac_rock_small_2, pac_rock_small_3, pac_rock_small_4, pac_rock_small_5, "
+                  "rocks_nz_jagged_small, rocks_nz_jagged_small_2, rocks_nz_jagged_small_3, rocks_nz_jagged_small_4, "
+                  "rocks_nz_jagged_small_5, desert_rocks_small_01, desert_rocks_small_03, desert_rocks_small_05, "
+                  "desert_rocks_small_07, desert_rocks_small_09")
+TRAIL_STONES = ("eca_rock_small, eca_rock_small_2, eca_rock_small_3, eca_rock_small_4, pac_rock_small_1, "
+                "pac_rock_small_2, pac_rock_small_4, rocks_nz_jagged_small, rocks_nz_jagged_small_2, "
+                "rocks_nz_jagged_small_3, desert_rocks_small_01, desert_rocks_small_03, desert_rocks_small_05, "
+                "desert_rocks_small_07, rocks_nz_jagged_small, rocks_nz_jagged_small_3, desert_rocks_small_05")
+
+
+@example("Rock Crawl Trails (4x4)",
+         "A small, rugged granite basin crossed by off-road trails you can only crawl up in low range "
+         "4WD. The trails are allowed grades up to 50%, follow the ground with almost no earthworks "
+         "(no smoothing, no camber, at most 1.2 m of cut or fill), and cross the creeks on low fills "
+         "instead of bridges. Rock steps and embedded boulders are added after the roads are carved, so "
+         "the trail surface gets ledges and humps too, and clustered rock gardens sit right on the "
+         "trails. Stretches of the trails turn into rutted, waterlogged mud holes. A gravel track leads "
+         "in; tight pines and boulder piles line the trails.",
+         ["Road Network > C Max Grade % and C Straightness set how steeply and directly the trails attack "
+          "the slopes; C Profile Smoothing 0 keeps every bump of the ground.",
+          "Earthworks > Max Cut/Fill is low, so trails ride over the terrain instead of cutting benches "
+          "into it; raise it for easier trails.",
+          "Rock Steps and Embedded Boulders come after the Road Network: they roughen the trail surfaces "
+          "too. Their Amplitude is the difficulty knob (disable them for a gentle 4x4 track).",
+          "The map is 1.5 km at 1024 (1.47 m terrain squares), fine enough for BeamNG to keep the rock "
+          "steps: the export runs at the same resolution, so the trails aren't re-carved smooth.",
+          "On the Trails is a Mask of the trails' surfaces (Feature Type: C Road Surface). The Trail Rocks "
+          "node inside it has Avoid Roads off, so its rock gardens land on the trails as obstacles; "
+          "Rocks Density /ha and Clustering set how many and how bunched up.",
+          "Foliage > Road Clearance is 0.3 m: pines and boulders sit right at the trail edge.",
+          "Variety: Pines & Boulders picks species by the ground under each tree (Types by Material): Douglas "
+          "firs, Scots pines and aspens on forest_floor, radiata pines and junipers on the dry sun-facing "
+          "Grass3, ancient junipers and weathered pines on RockyDirt and rock. Rocks mix four granite-like "
+          "families (eca, pac, NZ jagged, desert) with wide scale ranges; all are official game content.",
+          "Mud holes: Trails > C Mud % turns a quarter of every trail into rutted mud wallows (sections of "
+          "about C Mud Length, preferring dips and flatter ground) on the same road: the trail runs into "
+          "them over 8 m. C Rut Depth sets the ruts (holes reach twice that, left and right independently). "
+          "They are painted with the Mud terrain material (BeamNG's MUD ground model: wheels sink and slip) "
+          "and get mud, rut and muddy-water decals (the Mud group); C Mud Puddles /km scatters more puddles "
+          "along the dry trail.",
+          "Outside the Mud and Not in the Mud are inverted Mud Sections masks: the rock noise and the trail "
+          "rocks stay out of the mud holes. Away from the Creeks (an inverted Water mask) keeps the rock "
+          "noise off the creek beds and banks: terrain changed after a Water node no longer matches the "
+          "river surfaces, which then sink under ground or float."])
+def Rock_Crawl_Trails():
+    root = terrain(1500, resolution="1024")
+    root.add_child(gen("Granite Domes", {"Type": "Perlin Noise", "Perlin Style": "Billowy", "Scale": 450.0,
+                                         "Amplitude": 55.0, "Octaves": 4, "Seed": 4404}))
+    root.add_child(gen("Ridges", {"Type": "Perlin Noise", "Perlin Style": "Ridged", "Scale": 220.0,
+                                  "Amplitude": 20.0, "Octaves": 5, "Seed": 4405}))
+    root.add_child(flt("Erosion", {"Type": "Erosion", "Valley Strength": 1.0, "Talus Angle": 42.0,
+                                   "Debris Depth": 3.0}))
+    root.add_child(P(named(WaterEntity(), "Creeks"),
+                     {"Min Catchment (km2)": 0.12, "Max Width": 6.0, "Lakes": False}))
+    root.add_child(P(named(RoadNetworkEntity(), "Trails"),
+                     {"Seed": 9, "Routing Resolution": "512", "Bridges": False, "Water Crossing Cost": 2.0,
+                      "Max Cut/Fill": 1.2, "Camber %": 0.0, "Max Earthwork Width": 8.0,
+                      "Cut Slope": 1.5, "Fill Slope": 1.0,
+                      "A Enabled": False,
+                      # gravel access tracks into the basin
+                      "B Count": 2, "B Width": 4.5, "B Shoulder": 0.3, "B Max Grade %": 18.0,
+                      "B Straightness": 0.3, "B Profile Smoothing": 10.0, "B Ditch Depth": 0.0,
+                      "B Unpaved": True, "B Decal Material": "m_dirt_variation_04_east_coast_usa",
+                      "B Overlay Material": "dirt_tiretracks", "B Grass Edge Material": "dirt_road_edge_grassy_d",
+                      "B Dirt Edge Material": "", "B Edge Decal Width": 1.2, "B Terrain Material": "Dirt",
+                      "B Lanes": 0, "B Centre Line": "None", "B Edge Lines": False, "B Speed Limit": 30.0,
+                      # crawler trails: steep, direct, following the ground
+                      "C Count": 24, "C Width": 3.2, "C Width Variation %": 15.0, "C Shoulder": 0.0,
+                      "C Max Grade %": 50.0, "C Straightness": 0.0, "C Profile Smoothing": 0.0,
+                      "C Speed Limit": 10.0, "C Wear": 2.0,
+                      # mud holes: a quarter of each trail turns into rutted mud wallows (MUD ground model)
+                      "C Mud %": 25.0, "C Mud Length": 45.0, "C Rut Depth": 0.55, "C Mud Puddles /km": 6.0,
+                      "Puddles /km": 12.0}))
+    # Rock steps and embedded boulders, after the carving so they roughen the trail surfaces too; not in
+    # the mud holes (an inverted mask of the trails' mud sections: soft, so the rock fades into the mud)
+    # and not on the creek beds and banks (noise there buries the rivers or leaves them floating)
+    root.add_child(mask("Outside the Mud", {"Type": "Feature", "Feature Type": "Mud Sections", "Invert": True}, [
+        mask("Away from the Creeks", {"Type": "Feature", "Feature Type": "Water", "Invert": True}, [
+            gen("Rock Steps", {"Type": "Perlin Noise", "Perlin Style": "Ridged", "Scale": 22.0,
+                               "Amplitude": 1.1, "Octaves": 2, "Seed": 77}),
+            gen("Embedded Boulders", {"Type": "Voronoi", "Voronoi Scale": 11.0, "Invert Voronoi": True,
+                                      "Amplitude": 0.8, "Seed": 78})])]))
+    # Rock gardens on the trails only: a rocks-only Foliage node that doesn't avoid roads, under a mask
+    # of the trails' carved surfaces (clustered: rocky stretches, then clean dirt)
+    rocks = P(named(FoliageEntity(), "Trail Rocks"),
+              {"Seed": 21, "Avoid Roads": False, "Canopy Enabled": False, "Small Trees Enabled": False,
+               "Shrubs Enabled": False, "Clutter Enabled": False,
+               "Rocks Habitat": "Anywhere", "Rocks Density /ha": 700.0, "Rocks Spacing": 1.4,
+               "Rocks Boulder %": 0.0, "Rocks Min Slope": 0.0, "Rocks Scatter %": 25.0,
+               "Rocks Cluster Scale": 30.0, "Rocks Clustering": 0.8,
+               "Rocks Sink %": 30.0,
+               "Rocks Scale Min": 0.7, "Rocks Scale Max": 1.5, "Rocks Align to Slope": 0.5,
+               # 0.4-1.2 m stones of four granite families, extra low flat ones (ledges)
+               "Rocks Item Types": TRAIL_STONES})
+    # ... but not in the mud holes (a nested, inverted mask of the trails' mud sections)
+    no_mud = mask("Not in the Mud", {"Type": "Feature", "Feature Type": "Mud Sections", "Invert": True}, [rocks])
+    root.add_child(mask("On the Trails", {"Type": "Feature", "Feature Type": "C Road Surface"}, [no_mud]))
+    root.add_child(P(named(FoliageEntity(), "Pines & Boulders"),
+                     {"Forest Coverage %": 45.0, "Patch Scale": 180.0, "Road Clearance": 0.3,
+                      "Canopy Density /ha": 160.0, "Canopy Max Slope": 45.0,
+                      # species by ground: firs and Scots pines in the forest, radiata pines and junipers
+                      # on dry sun-facing slopes, ancient junipers and weathered pines on the rock
+                      "Canopy Scale Min": 0.7, "Canopy Scale Max": 1.3,
+                      "Canopy Item Types": "tree_douglasfir_large_a, tree_douglasfir_large_b, tree_douglasfir_large_c, "
+                                           "tree_douglasfir_large_d, scots_pine_tree, pine_radiata_large, "
+                                           "pine_radiata_forest, pine_radiata_weathered",
+                      "Canopy Types by Material":
+                          "forest_floor: tree_douglasfir_large_a, tree_douglasfir_large_b, tree_douglasfir_large_c, "
+                          "tree_douglasfir_large_d, tree_douglasfir_group, scots_pine_tree, scots_pine_tree; "
+                          "Grass3: pine_radiata_large, pine_radiata_forest, scots_pine_tree, pine_radiata_weathered; "
+                          "RockyDirt: pine_radiata_weathered, scots_pine_tree, pine_radiata_large; "
+                          "rock: pine_radiata_weathered, pine_radiata_weathered, scots_pine_tree",
+                      "Small Trees Scale Min": 0.6, "Small Trees Scale Max": 1.25,
+                      "Small Trees Item Types": "tree_douglasfir_small_a, tree_douglasfir_small_b, "
+                                                "tree_douglasfir_small_c, tree_douglasfir_small_d, pine_radiata_small, "
+                                                "scots_pine_filler, Juniper_tree_01, Juniper_tree_03, tree_aspen_small_a",
+                      "Small Trees Types by Material":
+                          "forest_floor: tree_douglasfir_small_a, tree_douglasfir_small_b, tree_douglasfir_small_c, "
+                          "tree_douglasfir_small_d, scots_pine_filler, tree_aspen_small_a, tree_aspen_large_a; "
+                          "Grass3: Juniper_tree_01, Juniper_tree_03, pine_radiata_small, Juniper_tree_02; "
+                          "RockyDirt: Juniper_tree_03, Juniper_ancient_01, pine_radiata_small, Juniper_tree_04; "
+                          "rock: Juniper_ancient_01, Juniper_ancient_01, Juniper_tree_01",
+                      "Shrubs Scale Min": 0.5, "Shrubs Scale Max": 1.4,
+                      "Shrubs Item Types": "tree_douglasfir_bush_a, tree_douglasfir_bush_b, Juniper_bush_large_01, "
+                                           "Juniper_bush_medium_01, Juniper_bush_small_01, Juniper_bush_small_02, "
+                                           "Juniper_bush_large_dry_01, Juniper_bush_small_dry_01, scraggly_bush, "
+                                           "shrub_a, shrub_e, tree_beech_bush_a",
+                      "Shrubs Types by Material":
+                          "forest_floor: tree_douglasfir_bush_a, tree_douglasfir_bush_b, tree_beech_bush_a, "
+                          "tree_beech_bush_c, Juniper_bush_medium_01, scraggly_bush; "
+                          "rock: Juniper_bush_small_dry_01, Juniper_bush_small_dry_02, Juniper_bush_large_dry_01, "
+                          "Juniper_bush_small_01",
+                      "Clutter Scale Min": 0.6, "Clutter Scale Max": 1.5,
+                      "Clutter Item Types": "lush_ferns_01_a, lush_ferns_02_a, grassclump_large, fir_dead_branches, "
+                                            "Juniper_dead_branch_01, tree_douglasfir_chopped, Juniper_bush_small_dry_03",
+                      "Rocks Habitat": "Anywhere", "Rocks Density /ha": 220.0, "Rocks Boulder %": 35.0,
+                      "Rocks Boulder Spacing": 8.0, "Rocks Min Slope": 12.0, "Rocks Clustering": 0.75,
+                      "Rocks Cluster Scale": 40.0, "Rocks Scale Min": 0.6, "Rocks Scale Max": 1.6,
+                      "Rocks Align to Slope": 0.6,
+                      "Rocks Boulder Types": GRANITE_BOULDERS,
+                      "Rocks Item Types": GRANITE_STONES}))
+    gc = named(GroundCoverEntity(), "Granite Ground")
+    P(gc, {"L2 Enabled": False,                                                # no lush meadows
+           "L3 Moisture Max": 0.6, "L3 Coverage %": 60.0, "L3 Aspect": "Sun-facing Slopes",
+           "L7 Slope Min": 18.0, "L7 Erosion Map": "Debris", "L7 Erosion Min": 0.05,  # rocky aprons
+           "L8 Slope Min": 32.0})                                              # bare granite slabs
+    root.add_child(gc)
+    return root
+
+
 @example("Desert Mesas",
          "Flat-topped mesas from a plateau noise and the Terrace filter, sparse juniper scrub, desert "
          "boulders piled below the mesa ledges, and a dry ground palette. Shows how to repurpose the "

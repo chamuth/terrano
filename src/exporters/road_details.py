@@ -114,6 +114,9 @@ class _Road:
         flags = bridge_flags(road)
         self.bridge = (np.interp(self.s, s0, flags.astype(np.float64)) > 0) if flags is not None \
             else np.zeros(len(self.s), bool)
+        from src.core.road_mud import mud_envelope
+        env = mud_envelope(road)
+        self.mud = None if env is None else np.interp(self.s, s0, env) > 0
 
     def at(self, s):
         """(point, tangent, left normal, height) at arc length s (scalar or array)."""
@@ -243,6 +246,8 @@ def _puddles(r, i, p, params, wear, rng, rects):
     dip = (z <= ndimage.minimum_filter1d(z, 25, mode="nearest") + 1e-3) & (grade < 0.06)
     flat = (grade < 0.015) & (z <= ndimage.uniform_filter1d(z, 25, mode="nearest") + 0.02)   # not on crests
     ok = (r.s > 6.0) & (r.s < r.length - 6.0) & ~r.bridge
+    if r.mud is not None:
+        ok &= ~r.mud        # mud sections have their own muddy water
     weight = np.where(dip, 1.0, np.where(flat, 0.15, 0.0)) * ok
     sites = int(rng.poisson(params.puddles_per_km * wear * r.length / 1000.0 / 2.0))
     if sites <= 0 or weight.sum() <= 0:

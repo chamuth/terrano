@@ -839,6 +839,15 @@ EROSION_FEATURES = {"Erosion Flow": "flow", "Erosion Wear": "erosion", "Erosion 
                     "Erosion Debris": "debris"}
 # ... and of preceding Settlement / Buildings nodes (0..1 coverage, e.g. lawns in towns, crops on fields)
 SETTLEMENT_FEATURES = {"Settlement Area": "area", "Farmland": "fields", "Lot Pads": "pads"}
+# ... and the carved surfaces of preceding Road Networks (0..1 coverage, e.g. rock gardens on trails)
+ROAD_FEATURES = {"Road Surface": "ABC", "A Road Surface": "A", "B Road Surface": "B", "C Road Surface": "C",
+                 "Mud Sections": "mud"}
+# ... and the water of preceding Water nodes: 1 in the water and up to WATER_FEATURE_CORE m from it,
+# fading to 0 at WATER_FEATURE_REACH m (the carved banks). Inverted, it keeps detail noise added after
+# a Water node off the river beds and banks, which would bury the water or leave it floating.
+WATER_FEATURES = ("Water",)
+WATER_FEATURE_CORE = 4.0
+WATER_FEATURE_REACH = 15.0
 
 
 class MaskEntity(Entity):
@@ -877,7 +886,9 @@ class MaskEntity(Entity):
 
         # Feature Settings
         self.define_property("Feature Type", str, "Height", options=["Height", "Slope", "Curvature"] +
-                             list(EROSION_FEATURES) + list(SETTLEMENT_FEATURES), group="Feature Settings")
+                             list(EROSION_FEATURES) + list(SETTLEMENT_FEATURES) + list(ROAD_FEATURES) +
+                             list(WATER_FEATURES),
+                             group="Feature Settings")
         self.define_property("Min Val", float, 0.0, -10000.0, 10000.0, group="Feature Settings")
         self.define_property("Max Val", float, 1000.0, -10000.0, 10000.0, group="Feature Settings")
         self.define_property("Ramp", float, 0.0, 0.0, 1.0, group="Feature Settings")
@@ -1002,6 +1013,36 @@ class MaskEntity(Entity):
                     out = np.maximum(out, b.lots.footprint_field(n, terrain_size, grow=0.0))
         return to_device(out[:shape[0], :shape[1]].astype(np.float32))
 
+    def road_feature(self, classes, shape):
+        """0..1 surface coverage of the roads of `classes` ("ABC" = all) carved by preceding Road
+        Networks, resampled to `shape`."""
+        out = np.zeros(shape, np.float32)
+        for r in self.preceding(EntityType.ROAD):
+            if classes == "mud":
+                # Mud sections of the roads (surface and shoulder)
+                mm = getattr(r, "mud_mask", None)
+                items = [("mud", None if mm is None else np.asarray(mm, np.float32) * 255.0)]
+            else:
+                items = (getattr(r, "road_masks", None) or {}).items()
+            for cls, m in items:
+                if (cls != classes and cls not in classes) or m is None:
+                    continue
+                m = np.asarray(m, np.float32) / 255.0
+                if m.shape != tuple(shape):
+                    from scipy.ndimage import zoom
+                    m = np.clip(zoom(m, (shape[0] / m.shape[0], shape[1] / m.shape[1]), order=1), 0.0, 1.0)
+                out = np.maximum(out, m)
+        return to_device(out)
+
+    def water_feature(self, shape, terrain_size):
+        """0..1: the water of preceding Water nodes and its banks (see WATER_FEATURE_CORE / _REACH)."""
+        from src.core.water import water_distance
+        dist = water_distance(self.preceding(EntityType.WATER), shape[0], terrain_size)
+        if dist is None:
+            return to_device(np.zeros(shape, np.float32))
+        x = np.clip((dist - WATER_FEATURE_CORE) / (WATER_FEATURE_REACH - WATER_FEATURE_CORE), 0.0, 1.0)
+        return to_device((1.0 - x * x * (3.0 - 2.0 * x)).astype(np.float32))
+
     def generate_mask(self, heightmap, terrain_size):
         # Allow passing shape tuple or full heightmap array
         if isinstance(heightmap, tuple):
@@ -1091,6 +1132,10 @@ class MaskEntity(Entity):
 
             if f_type in SETTLEMENT_FEATURES:
                 mask = self.settlement_feature(SETTLEMENT_FEATURES[f_type], shape, terrain_size)
+            elif f_type in ROAD_FEATURES:
+                mask = self.road_feature(ROAD_FEATURES[f_type], shape)
+            elif f_type in WATER_FEATURES:
+                mask = self.water_feature(shape, terrain_size)
             elif f_type in EROSION_FEATURES:
                 # Soft 0..1 map from the preceding Erosion filters, zero outside Min..Max
                 emap = self.erosion_feature(EROSION_FEATURES[f_type], shape)

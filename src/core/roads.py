@@ -51,6 +51,15 @@ class RoadClassParams:
     grass_edge_material: str = ""  # blend along the edges where the verge is grass
     dirt_edge_material: str = ""   # ... where it is bare ground (dry verges, cut banks)
     edge_width: float = 2.0        # edge blend decal width (m), centred on the surface edge
+    # Mud sections (src/core/road_mud.py): rutted mud wallows on stretches of the class's roads
+    mud_share: float = 0.0         # fraction of each road's length
+    mud_length: float = 40.0       # mean section length (m)
+    rut_depth: float = 0.35        # mean rut depth (m); holes reach 2x
+    mud_terrain_material: str = "Mud"   # export: terrain material (MUD ground model) under the sections
+    mud_material: str = "mud_large"     # export: mud surface decal
+    rut_material: str = "mud_furrows"   # export: rut decal over it
+    mud_puddle_material: str = "mud_water"  # export: muddy water in the holes and scattered puddles
+    mud_puddles_per_km: float = 0.0     # export: scattered mud puddles outside the sections
 
     @property
     def neighborhood(self):
@@ -128,6 +137,10 @@ class Road:
     # Carriageway width (m); None = the class width. Assigned per road from the class width
     # and its Width Variation.
     width: Optional[float] = None
+    # Mud sections as inclusive (first, last) sample ranges (src/core/road_mud.py), and the seed of
+    # their rut noise
+    mud: list = field(default_factory=list)
+    mud_seed: int = 0
 
     def length(self):
         return float(np.sum(np.linalg.norm(np.diff(self.points, axis=0), axis=1)))
@@ -158,6 +171,7 @@ class RoadNetwork:
                 "join_road": r.join_road,
                 "width": None if r.width is None else round(float(r.width), 3),
                 "bridges": [[int(a), int(b)] for a, b in r.bridges],
+                "mud": [[int(a), int(b)] for a, b in r.mud],
             })
         dests = [{"class": d.cls, "pos": [float(d.pos[0]), float(d.pos[1])], "manual": d.manual}
                  for d in self.destinations]
