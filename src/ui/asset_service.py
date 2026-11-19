@@ -251,7 +251,7 @@ def _render_thumbnail(catalog, asset, cache_file):
             pass
     img = None
     from src.assets.textures import load_texture
-    if asset.kind in ("material", "terrain_material", "groundcover"):
+    if asset.kind in ("material", "terrain_material", "groundcover", "decal"):
         if asset.kind == "terrain_material":
             from src.assets.textures import terrain_preview
             tex = terrain_preview(catalog.vfs, asset, 256)

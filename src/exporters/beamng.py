@@ -59,6 +59,8 @@ class BeamNGExportOptions:
     forest_mode: str = "replace"         # "replace" the level's forest, or "merge" (keep and add)
     foliage_sink: float = 0.15           # sink instances into the ground (m) to hide gaps on slopes
     grass: bool = True                   # GroundCover objects for Ground Cover layers' Grass presets
+    ai_roads: bool = True                # invisible drivable DecalRoads for AI/traffic (see ai_roads())
+    road_details: bool = True            # tyre marks, cracks, patches, potholes, dirt (road_details.py)
     warnings: list = field(default_factory=list)
     # Asset catalog (src/assets/catalog.AssetCatalog): when given, shapes and forest items are checked
     # against game, mod and project content instead of only the target level's folder.
@@ -86,15 +88,23 @@ def auto_resolution(n_src, terrain_size):
     return n
 
 
-def recarve_roads(heightmap, terrain_size, road_entities):
-    """Stamp each Road Network's roads (profiles and bridges as generated) into `heightmap`."""
+def recarve_roads(heightmap, terrain_size, road_entities, masks_out=None):
+    """
+    Stamp each Road Network's roads (profiles and bridges as generated) into `heightmap`. With a
+    `masks_out` list, appends each entity's surface masks at this resolution (None for entities
+    without roads), aligned with `road_entities`, for terrain_layer_map(road_masks=...).
+    """
     from src.core.road_carving import carve_roads
     hm = np.asarray(heightmap, dtype=np.float32)
     for ent in road_entities:
         net = getattr(ent, "network", None)
         if net is None or not net.roads:
+            if masks_out is not None:
+                masks_out.append(None)
             continue
-        hm, _masks = carve_roads(hm, terrain_size, net, ent.class_params(), ent.earthwork_params())
+        hm, masks = carve_roads(hm, terrain_size, net, ent.class_params(), ent.earthwork_params())
+        if masks_out is not None:
+            masks_out.append(masks)
     return hm
 
 
@@ -224,11 +234,13 @@ def decal_node_positions(points_xz, width=0.0):
     return np.interp(np.linspace(0.0, dens[-1], count + 1), dens, grid)
 
 
-def _line_nodes(points_xz, heights, size, width, tolerance=None, lift=0.02):
-    """DecalRoad nodes [x, y, z, width] for a polyline (see decal_node_positions)."""
+def _line_nodes(points_xz, heights, size, width, tolerance=None, lift=0.02, at=None):
+    """DecalRoad nodes [x, y, z, width] for a polyline, at arc lengths `at` (default
+    decal_node_positions)."""
     pts = np.asarray(points_xz, dtype=np.float64)
     z = np.asarray(heights, dtype=np.float64)
-    at = decal_node_positions(pts, width)
+    if at is None:
+        at = decal_node_positions(pts, width)
     s = _arclength(pts)
     xz = np.column_stack([np.interp(at, s, pts[:, 0]), np.interp(at, s, pts[:, 1])])
     xyz = to_beam_xyz(xz, np.interp(at, s, z), size)
@@ -488,9 +500,10 @@ def decal_roads(network, size, classes, group, options, markings=None, heights_f
         pieces = _pieces(0, n - 1, over)
         for m, (a, b, on_bridge) in enumerate(pieces):
             nodes = _line_nodes(road.points[a:b + 1], road.heights[a:b + 1], size, p.width, tol)
+            nav = (dict(drivability=-1) if getattr(options, "ai_roads", False) else
+                   dict(drivability=preset["drivability"], lanesLeft=lanes // 2, lanesRight=lanes - lanes // 2))
             obj = _decal(base + (f"_{m}" if len(pieces) > 1 else ""), group, p.decal_material, nodes,
-                         preset["renderPriority"], tl, drivability=preset["drivability"],
-                         lanesLeft=lanes // 2, lanesRight=lanes - lanes // 2)
+                         preset["renderPriority"], tl, **nav)
             if on_bridge:
                 obj["overObjects"] = True  # also project onto the bridge deck (MeshRoad)
             out.append(obj)
@@ -532,6 +545,10 @@ def decal_roads(network, size, classes, group, options, markings=None, heights_f
                         z = (np.asarray(heights_fn(pts[ra:rb + 1]), np.float64) if heights_fn is not None
                              else road.heights[ra:rb + 1])
                         nodes = _line_nodes(pts[ra:rb + 1], z, size, ew, tol, lift=0.03)
+                        if side < 0:
+                            # Edge textures are one-sided (fade towards the road, opaque verge):
+                            # stock levels run every edge decal with the road on its right
+                            nodes = nodes[::-1]
                         out.append(_decal(f"{base}_edge{'L' if side > 0 else 'R'}{k}", group, mat, nodes,
                                           DECAL_PRIORITY["edge"], decal_texture_length(cat, mat, ew, 8),
                                           drivability=-1, startEndFade=[1, 1]))
@@ -585,6 +602,72 @@ def _runs_of(flags):
     f = np.concatenate([[False], np.asarray(flags, bool), [False]])
     d = np.diff(f.astype(np.int8))
     return list(zip(np.flatnonzero(d == 1), np.flatnonzero(d == -1) - 1))
+
+
+AI_MATERIAL = "road_invisible"      # common content (art/shapes/common/decalroads), like stock AI roads
+
+
+def _with_nodes_at(at, forced, spacing):
+    """Node arc lengths `at` with the `forced` ones added; regular nodes closer than half the spacing
+    to a forced one are dropped (the ends always stay)."""
+    if not forced:
+        return at
+    forced = np.asarray(sorted(forced), dtype=np.float64)
+    keep = [a for k, a in enumerate(at) if k in (0, len(at) - 1)
+            or np.min(np.abs(forced - a)) >= spacing / 2.0]
+    return np.unique(np.concatenate([keep, forced]))
+
+
+def ai_roads(network, size, classes, group, options, key=""):
+    """
+    The road network for BeamNG's AI and traffic: one invisible (`road_invisible`) DecalRoad per road
+    with drivability, lanes and speed limit, like the AI road groups of stock levels, while the visible
+    surfaces carry no navigation data (drivability -1).
+
+    Separate from the visible decals so each road stays one piece (the surfaces are split at bridges)
+    and junctions connect exactly: a road that joins another (`join_road`) gets its end extended to
+    the parent's centreline, and the parent gets a node at that point, so the navgraph builder finds
+    the two meeting at a shared node instead of a road ending at the parent's edge.
+    """
+    from src.core.roads import road_params, nearest_on_polyline, value_at_param
+    roads = network.roads
+    tails, junctions = {}, {}
+    for i, road in enumerate(roads):
+        if road.heights is None or len(road.points) < 2 or road.cls not in classes:
+            continue
+        pts = np.asarray(road.points, np.float64)
+        h = np.asarray(road.heights, np.float64)
+        j = getattr(road, "join_road", None)
+        if j is not None and 0 <= j < len(roads) and j != i and roads[j].cls in classes                 and roads[j].heights is not None and len(roads[j].points) >= 2:
+            parent = roads[j]
+            jp, param = nearest_on_polyline(np.asarray(parent.points, np.float64), pts[-1])
+            if np.linalg.norm(jp - pts[-1]) > 0.05:
+                pts = np.vstack([pts, jp])
+                h = np.append(h, value_at_param(np.asarray(parent.heights, np.float64), param))
+            ps = _arclength(parent.points)
+            k = int(np.clip(np.floor(param), 0, len(ps) - 2))
+            junctions.setdefault(j, []).append(ps[k] + (param - k) * (ps[k + 1] - ps[k]))
+        tails[i] = (pts, h)
+
+    out = []
+    for i, (pts, h) in tails.items():
+        road = roads[i]
+        p = road_params(road, classes)
+        preset = CLASS_DECAL[road.cls]
+        at = decal_node_positions(pts, p.width)
+        at = _with_nodes_at(at, junctions.get(i, ()), max(DECAL_MIN_SPACING, p.width))
+        nodes = _line_nodes(pts, h, size, p.width, at=at, lift=0.05)
+        extra = {"drivability": preset["drivability"]}
+        lanes = int(p.lanes)
+        if lanes >= 2:
+            extra.update(lanesLeft=lanes // 2, lanesRight=lanes - lanes // 2)
+        if getattr(p, "speed_limit", 0) > 0:
+            extra["speedLimit"] = round(float(p.speed_limit) / 3.6, 3)     # m/s
+        if road.bridges:
+            extra["overObjects"] = True
+        out.append(_decal(f"{group}_ai{key}_{road.cls}_{i}", group, AI_MATERIAL, nodes, None, 10, **extra))
+        del out[-1]["renderPriority"]
+    return out
 
 
 def marking_gaps(network, classes):
@@ -716,10 +799,13 @@ def bridge_meshroads(network, size, classes, group, bridge, materials, tolerance
     return out
 
 
-def terrain_layer_map(road_entities, n, base_material, ground_entities=()):
+def terrain_layer_map(road_entities, n, base_material, ground_entities=(), road_masks=None):
     """
     (layer map u8, material names). Pixels start as `base_material`; Ground Cover nodes paint
     their layers' materials (in tree order, later nodes on top); road surfaces go on top.
+    `road_masks` (per road entity, from recarve_roads at resolution n) replaces the entities' own
+    editor-resolution masks: resampling those from a coarse grid gives the road material sawtooth
+    edges metres past the surface (5.9 m pixels on a 3 km, 512 map).
     """
     materials = [base_material]
     layers = np.zeros((n, n), dtype=np.uint8)
@@ -738,10 +824,11 @@ def terrain_layer_map(road_entities, n, base_material, ground_entities=()):
             if name not in materials:
                 materials.append(name)
             layers[hit] = materials.index(name)
-    for ent in road_entities:
+    for k, ent in enumerate(road_entities):
         classes = ent.class_params()
+        own = road_masks[k] if road_masks is not None else ent.road_masks
         for cls in ("C", "B", "A"):  # A painted last (wins)
-            mask = ent.road_masks.get(cls)
+            mask = (own or {}).get(cls)
             if mask is None or not classes[cls].enabled:
                 continue
             name = classes[cls].terrain_material or base_material
@@ -1006,15 +1093,16 @@ def terrain_normals(heights_fn, xz, d=1.0):
     return n / np.linalg.norm(n, axis=1, keepdims=True)
 
 
-def forest_lines(foliage_entities, heights_fn, size, sink=0.0, catalog=None):
+def forest_instances(foliage_entities, heights_fn, size, sink=0.0, catalog=None):
     """
-    {item type: [NDJSON line, ...]} for all instances of the given Foliage nodes. Boulders (group 1)
-    take the tier's boulder types. Tiers with `sink` > 0 (rocks) are sunk by that fraction of their
-    model's height (from the catalog; `sink` m per unit scale without it) and tilted to the slope
-    by `align`; others are sunk by `sink` m.
+    {item type: (pos (n, 3) BeamNG xyz, rot (n, 9) row-major, scale (n,))} for all instances of the
+    given Foliage nodes, exactly as the forest files get them (forest_lines formats these; the Real
+    preview draws them). Boulders (group 1) take the tier's boulder types. Tiers with `sink` > 0
+    (rocks) are sunk by that fraction of their model's height (from the catalog; `sink` m per unit
+    scale without it) and tilted to the slope by `align`; others are sunk by `sink` m.
     """
     from src.core.foliage import yaw_rotation_matrix
-    out = {}
+    parts = {}
     heights = {}
     for ent in foliage_entities:
         params = ent.tier_params()
@@ -1042,13 +1130,22 @@ def forest_lines(foliage_entities, heights_fn, size, sink=0.0, catalog=None):
                 rot = _tilted(tier.yaw.astype(np.float64), terrain_normals(heights_fn, tier.xz), tp.align)
             else:
                 rot = yaw_rotation_matrix(tier.yaw.astype(np.float64))
-            for i in range(len(tier)):
-                r = rot[i]
-                t = names[i]
-                line = ('{"ctxid":1,"pos":[%.4f,%.4f,%.4f],"rotationMatrix":[%s],"scale":%.4f,"type":%s}'
-                        % (xyz[i, 0], xyz[i, 1], xyz[i, 2], ",".join("%.6f" % v for v in r), tier.scale[i],
-                           json.dumps(t)))
-                out.setdefault(t, []).append(line)
+            names = np.asarray(names, dtype=object)
+            for t in dict.fromkeys(names):        # first-appearance order, as the lines were written
+                sel = np.nonzero(names == t)[0]
+                parts.setdefault(t, []).append((xyz[sel], np.asarray(rot)[sel], tier.scale[sel]))
+    return {t: (np.concatenate([p[0] for p in ps]), np.concatenate([p[1] for p in ps]),
+                np.concatenate([p[2] for p in ps])) for t, ps in parts.items()}
+
+
+def forest_lines(foliage_entities, heights_fn, size, sink=0.0, catalog=None):
+    """{item type: [NDJSON line, ...]} for forest_instances()."""
+    out = {}
+    for t, (xyz, rot, scale) in forest_instances(foliage_entities, heights_fn, size, sink, catalog).items():
+        tj = json.dumps(t)
+        out[t] = ['{"ctxid":1,"pos":[%.4f,%.4f,%.4f],"rotationMatrix":[%s],"scale":%.4f,"type":%s}'
+                  % (xyz[i, 0], xyz[i, 1], xyz[i, 2], ",".join("%.6f" % v for v in rot[i]), scale[i], tj)
+                  for i in range(len(xyz))]
     return out
 
 
@@ -1124,6 +1221,35 @@ def level_terrain_materials(level_dir):
     return names or None
 
 
+def _write_detail_decals(level_dir, level_name, rows, options):
+    """main.decals.json rows plus the DecalData they need (added to the level's managedDecalData.json)."""
+    from src.exporters.road_details import write_decals, ensure_decal_data
+    files = write_decals(level_dir, rows)
+    if not rows:
+        return files
+    added, missing, materials = ensure_decal_data(level_dir, rows.keys(), options.catalog)
+    if added:
+        files.append(os.path.join(level_dir, "art", "decals", "managedDecalData.json"))
+    if missing:
+        options.warnings.append("Decal types (DecalData) not found in the level or the asset library, so "
+                                "their decals won't show: " + ", ".join(missing))
+    cat = options.catalog
+    if cat is not None:
+        foreign = set()
+        for m in materials.values():
+            a = cat.find("material", m, level_name) if m else None
+            if a is not None and a.level not in (None, level_name.lower()):
+                foreign.add(m)
+        if foreign:
+            foreign = sorted(foreign)
+            options.warnings.append(DECAL_MATERIAL_WARNING + ", ".join(foreign))
+    return files
+
+
+DECAL_MATERIAL_WARNING = ("Road detail decals use materials defined in other levels; define them in this "
+                          "level (File > Create BeamNG Level does it) or pick decals of this level: ")
+
+
 def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=None, foliage_entities=(),
                  ground_entities=(), water_entities=(), roadside_entities=()):
     """
@@ -1154,13 +1280,15 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
     hm = np.asarray(heightmap, dtype=np.float32)
     n_src = hm.shape[0]
     n = options.resolution or auto_resolution(n_src, terrain_size)
+    road_masks = None
     if n != n_src:
         hm = resample_array(hm, n)
         if n > n_src and road_entities:
             # Upsampling smooths the editor grid's road benches into ramps: stamp the roads again at
             # the export resolution so the driven surface follows their profiles exactly
             step(0.02, "Carving roads at the export resolution")
-            hm = recarve_roads(hm, terrain_size, road_entities)
+            road_masks = []
+            hm = recarve_roads(hm, terrain_size, road_entities, road_masks)
     square_size = float(terrain_size) / (n - 1)
 
     written = []
@@ -1168,7 +1296,8 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
     ter_path = os.path.join(level_dir, f"{name}.ter")
     heights_u16, z0, max_height = quantize_heights(hm)
     step(0.05, "Painting terrain material layers")
-    layers, materials = terrain_layer_map(road_entities, n, options.base_material, ground_entities)
+    layers, materials = terrain_layer_map(road_entities, n, options.base_material, ground_entities,
+                                          road_masks=road_masks)
     if len(materials) > 255:
         return False, f"Too many terrain materials ({len(materials)}); BeamNG's layer map holds 255.", []
     known = level_terrain_materials(level_dir)
@@ -1235,17 +1364,36 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
 
     bridge_count = 0
     verge_fn = verge_sampler(ground_entities, heights_fn, terrain_size) if road_entities else None
+    detail_rows, detail_count = {}, 0
     for i, ent in enumerate(road_entities):
         step(0.3 + 0.2 * i / len(road_entities), f"Road decals and bridges: {ent.name}")
         classes = ent.class_params()
         markings = ent.marking_materials() if hasattr(ent, "marking_materials") else None
         objects += decal_roads(ent.network, terrain_size, classes, GROUP_NAME, options, markings, heights_fn,
                                verge_fn)
+        if options.road_details and hasattr(ent, "detail_params"):
+            from src.exporters.road_details import (plan_road_details, detail_decal_roads, decal_rows,
+                                                    decal_data_rects)
+            seed = int(ent.get_property("Seed")) * 31 + i
+            plan = plan_road_details(ent.network, classes, ent.detail_params(), seed,
+                                     decal_data_rects(options.catalog))
+            strips = detail_decal_roads(plan, terrain_size, GROUP_NAME, options.catalog, heights_fn,
+                                        options.node_tolerance, key=str(i) if len(road_entities) > 1 else "")
+            objects += strips
+            for name, rows in decal_rows(plan, terrain_size, heights_fn, seed).items():
+                detail_rows.setdefault(name, []).extend(rows)
+            detail_count += len(strips) + len(plan.decals)
+        if options.ai_roads:
+            objects += ai_roads(ent.network, terrain_size, classes, GROUP_NAME, options,
+                                key=str(i) if len(road_entities) > 1 else "")
         if options.bridges and hasattr(ent, "bridge_params"):
             decks = bridge_meshroads(ent.network, terrain_size, classes, GROUP_NAME, ent.bridge_params(),
                                      ent.bridge_materials(), options.node_tolerance)
             bridge_count += len(decks)
             objects += decks
+
+    # Road detail decal instances -> main.decals.json (+ their DecalData), the level's own decals kept
+    written += _write_detail_decals(level_dir, level_name, detail_rows, options)
 
     # Water
     water_count = 0
@@ -1352,7 +1500,8 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
 
     road_count = sum(len(e.network.roads) for e in road_entities)
     msg = (f"Exported {n}x{n} terrain ({square_size:.3f} m/px, height {z0:.1f}..{z0 + max_height:.1f} m), "
-           f"{road_count} roads ({bridge_count} bridges), {water_count} water objects, "
+           f"{road_count} roads ({bridge_count} bridges, {detail_count:,} road detail decals), "
+           f"{water_count} water objects, "
            f"{roadside_count:,} roadside objects, {foliage_count:,} foliage instances and {grass_count} grass "
            f"(GroundCover) objects to {level_dir}")
     if options.warnings:

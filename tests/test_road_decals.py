@@ -128,6 +128,11 @@ class TestRoadDecals(unittest.TestCase):
             self.assertEqual(nd[0, 3], p.edge_width)
             z = nd[:, 1] - SIZE / 2
             np.testing.assert_allclose(np.abs(z), p.width / 2, atol=0.05)   # centred on the surface edge
+            # Like stock levels, the road is on the right of the edge decal's direction (the
+            # textures fade towards the road)
+            d = nd[-1, :2] - nd[0, :2]
+            rn = np.array([d[1], -d[0]])
+            self.assertGreater(float(np.dot(np.array([nd[0, 0], SIZE / 2]) - nd[0, :2], rn)), 0, o["name"])
         self.assertEqual(len(left), 1)
         self.assertEqual(len(right), 2, "the right edge breaks where the trail comes in")
         xs = sorted((np.array(o["nodes"])[:, 0] - SIZE / 2).tolist() for o in right)
@@ -256,3 +261,75 @@ class TestDecalNodes(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAIRoads(unittest.TestCase):
+    """Invisible drivable DecalRoads for BeamNG's AI and traffic (beamng.ai_roads)."""
+
+    def setUp(self):
+        self.ent = RoadNetworkEntity()
+        self.classes = self.ent.class_params()
+
+    def net(self):
+        # The C road stops at the A road's edge, as trimmed approaches do, 5 m short of its centreline
+        net = junction_network()
+        child = net.roads[1]
+        child.points = straight(30, -100, 30, -5, 100)
+        child.heights = np.zeros(100)
+        net.roads[0].heights = np.full(200, 2.0)
+        return net
+
+    def ai(self, net):
+        return beamng.ai_roads(net, SIZE, self.classes, "g", beamng.BeamNGExportOptions())
+
+    def test_one_invisible_road_per_road(self):
+        out = self.ai(self.net())
+        self.assertEqual([o["name"] for o in out], ["g_ai_A_0", "g_ai_C_1"])
+        a, c = out
+        self.assertTrue(all(o["material"] == beamng.AI_MATERIAL and o["class"] == "DecalRoad" for o in out))
+        self.assertTrue(all("renderPriority" not in o for o in out))
+        self.assertEqual(a["drivability"], beamng.CLASS_DECAL["A"]["drivability"])
+        self.assertEqual(c["drivability"], beamng.CLASS_DECAL["C"]["drivability"])
+        self.assertEqual((a["lanesLeft"], a["lanesRight"]), (1, 1))
+        self.assertNotIn("lanesLeft", c, "single-track trails leave lanes to the game")
+        self.assertAlmostEqual(a["speedLimit"], CLASS_DEFAULTS["A"]["speed"] / 3.6, places=2)
+        self.assertAlmostEqual(c["speedLimit"], CLASS_DEFAULTS["C"]["speed"] / 3.6, places=2)
+        pa = road_params(self.net().roads[0], self.classes)
+        self.assertTrue(all(n[3] == round(pa.width, 3) for n in a["nodes"]))
+        self.ent.set_property("B Speed Limit", 0.0)
+        out = beamng.ai_roads(junction_network("B"), SIZE, self.ent.class_params(), "g",
+                              beamng.BeamNGExportOptions())
+        self.assertNotIn("speedLimit", out[1])
+
+    def test_junction_meets_at_a_shared_node(self):
+        a, c = self.ai(self.net())
+        end = c["nodes"][-1]
+        self.assertAlmostEqual(end[0], 30 + SIZE / 2, places=3)
+        self.assertAlmostEqual(end[1], 0 + SIZE / 2, places=3, msg="extended to the parent's centreline")
+        self.assertAlmostEqual(end[2], a["nodes"][0][2], places=3, msg="at the parent's height")
+        self.assertIn(end[:3], [n[:3] for n in a["nodes"]], "the parent has a node exactly there")
+        gaps = np.diff([n[0] for n in a["nodes"]])
+        self.assertTrue(np.all(gaps > 0) and gaps.min() >= beamng.DECAL_MIN_SPACING / 2 - 1e-6, gaps)
+
+    def test_visible_surfaces_carry_no_navigation(self):
+        net = self.net()
+        flat = lambda xz: np.zeros(len(xz))  # noqa: E731
+        objs = beamng.decal_roads(net, SIZE, self.classes, "g", beamng.BeamNGExportOptions(), None, flat)
+        self.assertTrue(all(o["drivability"] == -1 for o in objs))
+        old = beamng.decal_roads(net, SIZE, self.classes, "g", beamng.BeamNGExportOptions(ai_roads=False),
+                                 None, flat)
+        surf = next(o for o in old if o["name"] == "g_A_0")
+        self.assertEqual(surf["drivability"], 1.0)
+        self.assertEqual((surf["lanesLeft"], surf["lanesRight"]), (1, 1))
+
+    def test_bridged_road_stays_one_piece(self):
+        net = self.net()
+        net.roads[0].bridges = [(80, 120)]
+        flat = lambda xz: np.zeros(len(xz))  # noqa: E731
+        surfaces = [o for o in beamng.decal_roads(net, SIZE, self.classes, "g", beamng.BeamNGExportOptions(),
+                                                  None, flat) if o["name"].startswith("g_A_0")
+                    and o["material"] == CLASS_DEFAULTS["A"]["decal"]]
+        self.assertGreater(len(surfaces), 1, "visible surface is split at the bridge")
+        ai = [o for o in self.ai(net) if o["name"].startswith("g_ai_A")]
+        self.assertEqual(len(ai), 1)
+        self.assertTrue(ai[0]["overObjects"])

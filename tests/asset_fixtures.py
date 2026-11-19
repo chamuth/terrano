@@ -133,6 +133,18 @@ def build_tree(root):
         "levels/lvl_a/art/forest/managedItemData.json": {
             "rock_item": {"name": "rock_item", "internalName": "rock_item", "class": "TSForestItemData",
                           "radius": 0.5, "shapeFile": "/levels/lvl_a/art/shapes/rock/rock.dae"}},
+        # Decal instance type (DecalData) with a 2x2 atlas, and its material
+        "levels/lvl_a/art/decals/managedDecalData.json": {
+            "patch_d": {"name": "patch_d", "class": "DecalData", "material": "patch_mat", "size": 3,
+                        "renderPriority": 40, "textureCoordCount": 3,
+                        "textureCoords": [[0, 0, 0.5, 0.5], [0.5, 0, 0.5, 0.5], [0, 0.5, 0.5, 0.5],
+                                          [0.5, 0.5, 0.5, 0.5]]}},
+        "levels/lvl_a/art/decals/main.materials.json": {
+            "patch_mat": {"name": "patch_mat", "mapTo": "unmapped_mat", "class": "Material", "translucent": True,
+                          "Stages": [{"baseColorMap": "/assets/materials/rock/t_rock_b.png",
+                                      "roughnessMap": "/assets/materials/rock/t_rock_b.png",
+                                      "ambientOcclusionMap": "/assets/materials/grass/t_grass_b.png",
+                                      "metallicFactor": 0.25}]}},
         "levels/lvl_a/art/road/main.materials.cs":
             'singleton Material(road_cs) { mapTo = "road_cs"; diffuseMap[0] = "levels/lvl_a/art/road/r.png"; };',
         # GroundCover presets live in mission files (NDJSON), with a billboard material of the level

@@ -15,6 +15,9 @@ class NewLevelDialog(QDialog):
         self.editor = editor
         self.service = editor.asset_service
         st = editor.settings
+        # Settings saved in the project by the last Create (TerrainEntity.beamng_level) win over the
+        # app-wide defaults in QSettings, which only seed projects that never created a level.
+        saved = dict(getattr(editor.root_terrain, "beamng_level", None) or {})
         self.setWindowTitle("Create BeamNG Level")
         self.resize(640, 640)
         lay = QVBoxLayout(self)
@@ -29,18 +32,20 @@ class NewLevelDialog(QDialog):
         info = QGroupBox("Level")
         form = QFormLayout(info)
         project = editor.project_manager.project_name if editor.project_manager.current_project_path else ""
-        self.title = QLineEdit(project.replace("_", " ") or "My Terrano Level")
-        self.level_id = QLineEdit(slugify(self.title.text()))
-        self._id_edited = False
+        self.title = QLineEdit(saved.get("title") or project.replace("_", " ") or "My Terrano Level")
+        self.level_id = QLineEdit(saved.get("level_id") or slugify(self.title.text()))
+        # A saved id that isn't the title's slug was typed by hand: keep it when the title changes
+        self._id_edited = self.level_id.text() != slugify(self.title.text())
         self.level_id.textEdited.connect(lambda _t: setattr(self, "_id_edited", True))
         self.title.textChanged.connect(self._title_changed)
         self.description = QPlainTextEdit()
         self.description.setPlaceholderText("Shown in the level selector")
         self.description.setFixedHeight(60)
-        self.authors = QLineEdit(st.value("beamng/authors", ""))
+        self.description.setPlainText(saved.get("description", ""))
+        self.authors = QLineEdit(saved.get("authors", st.value("beamng/authors", "")))
         self.sky = QComboBox()
         self.sky.addItems(list(SKY_PRESETS))
-        self.sky.setCurrentText(st.value("beamng/sky", "Afternoon"))
+        self.sky.setCurrentText(saved.get("sky") or st.value("beamng/sky", "Afternoon"))
         form.addRow("Title", self.title)
         form.addRow("Level id (folder)", self.level_id)
         form.addRow("Description", self.description)
@@ -52,15 +57,15 @@ class NewLevelDialog(QDialog):
         oform = QFormLayout(out)
         user = self.service.user_dir
         default_levels = os.path.join(user, "levels") if user else ""
-        self.levels_dir = self._path_row(oform, "Levels folder", st.value("beamng/new_levels_dir", "")
-                                         or default_levels, directory=True)
+        self.levels_dir = self._path_row(oform, "Levels folder", saved.get("levels_dir")
+                                         or st.value("beamng/new_levels_dir", "") or default_levels, directory=True)
         self.target = QLabel()
         self.target.setObjectName("hint")
         oform.addRow("", self.target)
         self.zip = QCheckBox("Also write a mod zip (to share or install in mods/)")
-        self.zip.setChecked(st.value("beamng/new_zip", "false") == "true")
+        self.zip.setChecked(bool(saved.get("zip", st.value("beamng/new_zip", "false") == "true")))
         proj = editor.project_manager.current_project_path
-        self.zip_path = self._path_row(oform, "Zip file", "", directory=False)
+        self.zip_path = self._path_row(oform, "Zip file", saved.get("zip_path", ""), directory=False)
         self.zip_path.setPlaceholderText(os.path.join(proj or os.path.expanduser("~"), "<level id>.zip"))
         oform.addRow(self.zip)
         note = QLabel("Don't put the zip in mods/ while the unpacked level is in levels/: the game would find "
@@ -73,20 +78,25 @@ class NewLevelDialog(QDialog):
         content = QGroupBox("Content")
         cform = QFormLayout(content)
         from src.ui.widgets.resource_field import ResourceField
-        self.base = ResourceField(self.service, "terrain_material", False, st.value("beamng/base_material", "Grass"))
+        self.base = ResourceField(self.service, "terrain_material", False,
+                                  saved.get("base_material") or st.value("beamng/base_material", "Grass"))
         self.res = QComboBox()
         self.res.addItems(["Auto", "512", "1024", "2048", "4096", "8192"])
+        self.res.setCurrentText(str(saved.get("resolution", "Auto")))
         cform.addRow("Base terrain material", self.base)
         cform.addRow("Terrain resolution", self.res)
         self.boxes = {}
         for key, label, available in (
                 ("markings", "Road line markings", bool(editor.road_entities())),
+                ("ai_roads", "AI road network (traffic, AI drivers, navigation)", bool(editor.road_entities())),
                 ("bridges", "Bridge decks (MeshRoad)", bool(editor.road_entities())),
                 ("water", "Water (rivers, lakes, swamps, sea)", bool(editor.water_entities())),
                 ("roadside", "Roadside objects", bool(editor.roadside_entities())),
-                ("foliage", "Foliage (forest items)", bool(editor.foliage_entities()))):
+                ("foliage", "Foliage (forest items)", bool(editor.foliage_entities())),
+                ("color_map", "Terrain colour map (natural variation, like stock levels)", True)):
             box = QCheckBox(label)
-            box.setChecked(st.value(f"beamng/{key}", "true") == "true" and available)
+            default = st.value(f"beamng/{key}", "true") == "true"
+            box.setChecked(bool(saved.get("content", {}).get(key, default)) and available)
             box.setEnabled(available)
             cform.addRow(box)
             self.boxes[key] = box
@@ -106,6 +116,30 @@ class NewLevelDialog(QDialog):
         self.service.catalog_changed.connect(self._update_status)
         self._update_target()
         self._update_status()
+
+    def _save_to_project(self, levels_dir):
+        """Keep this dialog's values in the project (saved with it), so the next Create starts from them."""
+        root = self.editor.root_terrain
+        old = dict(getattr(root, "beamng_level", None) or {})
+        # Content boxes that are disabled (no such nodes now) keep their earlier choice
+        content = dict(old.get("content", {}))
+        content.update({k: b.isChecked() for k, b in self.boxes.items() if b.isEnabled()})
+        new = {
+            "title": self.title.text().strip(),
+            "level_id": slugify(self.level_id.text()),
+            "description": self.description.toPlainText().strip(),
+            "authors": self.authors.text(),
+            "sky": self.sky.currentText(),
+            "levels_dir": levels_dir,
+            "zip": self.zip.isChecked(),
+            "zip_path": self.zip_path.text().strip(),
+            "base_material": self.base.text().strip(),
+            "resolution": self.res.currentText(),
+            "content": content,
+        }
+        if new != old:
+            root.beamng_level = new
+            self.editor.mark_dirty()
 
     def _path_row(self, form, label, value, directory):
         w = QWidget()
@@ -184,17 +218,19 @@ class NewLevelDialog(QDialog):
         for key, box in self.boxes.items():
             if box.isEnabled():
                 st.setValue(f"beamng/{key}", "true" if box.isChecked() else "false")
+        self._save_to_project(levels_dir)
 
         b = self.boxes
         eo = BeamNGExportOptions(
             resolution=0 if self.res.currentText() == "Auto" else int(self.res.currentText()),
             base_material=self.base.text().strip() or "Grass", markings=b["markings"].isChecked(),
-            bridges=b["bridges"].isChecked(), water=b["water"].isChecked(), roadside=b["roadside"].isChecked(),
+            ai_roads=b["ai_roads"].isChecked(), bridges=b["bridges"].isChecked(), water=b["water"].isChecked(), roadside=b["roadside"].isChecked(),
             foliage=b["foliage"].isChecked())
         opts = NewLevelOptions(level_id=lid, title=self.title.text().strip(),
                                description=self.description.toPlainText().strip(), authors=self.authors.text(),
                                levels_dir=levels_dir, zip_path=zip_path, sky=self.sky.currentText(),
-                               overwrite=overwrite, project_dir=ed.project_manager.current_project_path)
+                               overwrite=overwrite, project_dir=ed.project_manager.current_project_path,
+                               color_map=b["color_map"].isChecked())
         catalog, size = self.service.catalog, ed.root_terrain.get_property("Size")
 
         def job(progress):
