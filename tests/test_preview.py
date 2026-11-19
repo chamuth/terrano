@@ -92,6 +92,61 @@ class TestLod(unittest.TestCase):
         self.assertEqual(list(b[0]), [0])
         self.assertEqual(list(b[lod.BILLBOARD]), [1])
 
+    def test_objects_behind_the_camera_still_cast_shadows(self):
+        # A tree behind a fly camera is culled from the view but inside the sun's shadow box
+        c = cam_mod.Camera(mode="fly", position=(0, 0, 2), yaw=0, pitch=0)
+        vp = c.projection(1.0) @ c.view()
+        light = cam_mod.ortho(-100, 100, -100, 100, 10.0, 6000.0) @ cam_mod.look_at(
+            np.array([0.0, 40.0, 0.0]) + np.array([0.3, -0.2, 0.93]) * 3000.0, (0.0, 40.0, 0.0), (0, 0, 1))
+        pts = np.array([[0, 30, 0], [0, -15, 0], [3, 40, 0], [0, 900, 0]], float)
+        args = (pts, np.ones(4), 5.0, [400, 100], 25, c.eye())
+        seen = lod.bucket(*args, vp, 720, c.fov)
+        casters = lod.bucket(*args, light, 720, c.fov)
+        out = lod.with_casters(seen, casters)
+        drawn = {lv: list(idx[:n]) for lv, (idx, n) in out.items()}
+        shadow = sorted(i for idx, _n in out.values() for i in idx)
+        self.assertEqual(sorted(i for v in drawn.values() for i in v), [0, 2, 3], "the view draws what it sees")
+        self.assertEqual(shadow, [0, 1, 2, 3], "the tree behind still casts its shadow")
+        for lv, (idx, n) in out.items():
+            self.assertEqual(len(set(idx.tolist())), len(idx), "no instance twice")
+
+
+class TestPreviewShots(unittest.TestCase):
+    def test_bend_away_from_the_spawn_and_inside_the_map(self):
+        from src.preview.snapshot import _bend
+        t = np.linspace(0, 1, 200)[:, None]
+        straight = np.hstack([100 + 800 * t, 500 + 0 * t])                       # spawn road
+        ang = np.linspace(0, np.pi, 60)[:, None]
+        hairpin_near = np.hstack([520 + 15 * np.cos(ang), 560 + 15 * np.sin(ang)])
+        hairpin_far = np.hstack([700 + 20 * np.cos(ang), 800 + 20 * np.sin(ang)])
+        hairpin_edge = np.hstack([500 + 10 * np.cos(ang), 30 + 10 * np.sin(ang)])
+        b = _bend([straight, hairpin_near, hairpin_far, hairpin_edge], (500, 500), 200, 1000.0, 100)
+        self.assertGreater(np.hypot(b[0] - 500, b[1] - 500), 200)
+        self.assertTrue(np.all((b >= 100) & (b <= 900)))
+        self.assertLess(np.hypot(b[0] - 700, b[1] - 810), 25, "the far hairpin")
+        self.assertIsNone(_bend([], (0, 0), 10, 1000.0, 100))
+
+    def test_shots(self):
+        from src.preview.scene import build_preview_scene
+        from src.preview.snapshot import level_shots
+        hm, roads, fol, gc = scene_entities()
+        sc = build_preview_scene(hm, SIZE, [roads], [], [], [], [], catalog=None)
+        road = roads.network.roads[0]
+        lines = [road.points + SIZE / 2]
+        spawn = (road.points[len(road.points) // 2] + SIZE / 2).tolist() + [0.0]
+        shots = level_shots(sc, spawn, (1.0, 0.0), lines)
+        self.assertEqual(set(shots), {"spawn_aerial", "bend_aerial", "spawn"})
+        eye = shots["spawn"].eye()
+        self.assertAlmostEqual(eye[2], sc.drive_height(eye[0], eye[1]) + cam_mod.EYE_HEIGHT, delta=0.01)
+        self.assertAlmostEqual(shots["spawn"].yaw, 90.0, delta=0.01, msg="looking along the road (east)")
+        sun = np.asarray(sc.sky.sun_dir)
+        for k in ("spawn_aerial", "bend_aerial"):
+            f = shots[k].forward()
+            self.assertLess(f[0] * sun[0] + f[1] * sun[1], 0.0, "the aerial views are not backlit")
+            e = shots[k].eye()
+            self.assertTrue(0 <= e[0] <= SIZE and 0 <= e[1] <= SIZE, "the camera is over the map")
+        self.assertEqual(set(level_shots(sc)), {"spawn_aerial"})
+
 
 class TestRibbons(unittest.TestCase):
     def test_decal_ribbon(self):
