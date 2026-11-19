@@ -455,6 +455,45 @@ class TestBridgesWaterMarkings(unittest.TestCase):
         _, flat = self.road_on(np.full_like(hm, 20.0), [[-400, 10], [400, -10]])
         self.assertEqual(flat.network.roads[0].bridges, [])
 
+    def test_causeway_where_water_cannot_be_bridged(self):
+        from src.core.water_entity import WaterEntity
+        from src.core.foliage import sample_grid
+        from src.core.road_carving import bridge_flags
+        X, Z = grid(self.N)
+        r = np.hypot(X, Z)
+        hm = (60.0 - 12.0 * np.clip((260.0 - r) / 60.0, 0.0, 1.0) + 0.002 * r).astype(np.float32)  # a basin
+        water = WaterEntity()
+        water.set_property("Lake Min Area (ha)", 1.0)
+        water.set_property("Lake Min Depth", 1.0)
+        water.set_property("Rivers", False)
+        roads_kw = {"Bridge Max Span": 40.0}
+        from tests.test_water import FixedTerrain
+        root = TerrainEntity()
+        root.add_child(FixedTerrain(hm))
+        root.add_child(water)
+        roads = RoadNetworkEntity()
+        roads.set_property("Mode", "Manual Only")
+        for k, v in roads_kw.items():
+            roads.set_property(k, v)
+        roads.set_manual_data({"roads": [{"cls": "A", "points": [[-450, 5], [0, 0], [450, -5]]}], "destinations": []})
+        root.add_child(roads)
+        out, _ = root.process(xp.zeros((self.N, self.N), xp.float32), terrain_size=SIZE, input_version="R")
+        out = np.array(to_cpu(out))
+        self.assertTrue(any(b.kind == "lake" for b in water.water.bodies))
+        road = roads.network.roads[0]
+        level = np.nan_to_num(water.water.level_map, nan=-1e9).astype(np.float32)
+        w = sample_grid(level, road.points, SIZE, order=0)
+        wet = w > -1e8
+        self.assertGreater(wet.sum(), 100, "the road crosses the lake")
+        flags = bridge_flags(road)
+        causeway = wet & (~flags if flags is not None else True)
+        self.assertGreater(causeway.sum(), 100, "too long to bridge")
+        self.assertTrue(np.all(road.heights[wet] >= w[wet] + 0.9), "never under water")
+        ground = sample_grid(out, road.points, SIZE)
+        self.assertTrue(np.all(ground[causeway] > w[causeway] + 0.5), "an embankment is carved under it")
+        g = np.abs(np.diff(road.heights)) / np.linalg.norm(np.diff(road.points, axis=0), axis=1)
+        self.assertLessEqual(g.max(), roads.class_params()["A"].max_grade + 1e-6)
+
     def test_river_bridge_clears_water(self):
         from src.core.water_entity import WaterEntity
         X, Z = grid(self.N)

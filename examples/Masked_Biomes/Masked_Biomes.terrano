@@ -1,5 +1,5 @@
 {
-    "id": "5700e3d8-a55e-4293-9457-2969bb72299e",
+    "id": "3d8f0692-c8f4-4c08-bca9-585a4a36107f",
     "type": "ROOT",
     "name": "Terrain",
     "custom_name": false,
@@ -15,7 +15,7 @@
     },
     "children": [
         {
-            "id": "6be419cb-df83-465e-95f2-a771a1a21783",
+            "id": "8b2214c8-2e2b-4c9d-9f2b-afba148b4015",
             "type": "GENERATOR",
             "name": "Base Hills",
             "custom_name": true,
@@ -51,7 +51,7 @@
             "children": []
         },
         {
-            "id": "d93d9bdf-e1d5-4938-8d40-dd23add20aed",
+            "id": "6089456e-1ee7-4a7e-b078-119a70112545",
             "type": "MASK",
             "name": "Central Peak",
             "custom_name": true,
@@ -61,6 +61,7 @@
                 "Opacity": 1.0,
                 "Blur": 100.0,
                 "Invert": false,
+                "Keep Out": false,
                 "Brush Size": 50.0,
                 "Brush Strength": 0.5,
                 "Brush Opacity": 1.0,
@@ -82,7 +83,7 @@
             },
             "children": [
                 {
-                    "id": "76eccd9d-024b-4390-a643-62d0dc2a2a93",
+                    "id": "12f20365-7875-49e2-83a5-fb9dfd732121",
                     "type": "GENERATOR",
                     "name": "Peak Height",
                     "custom_name": true,
@@ -118,7 +119,7 @@
                     "children": []
                 },
                 {
-                    "id": "23126e2f-d447-4174-bfec-5febc1e51f4a",
+                    "id": "46e64f38-5177-4d90-be43-a0a55042ced9",
                     "type": "GENERATOR",
                     "name": "Peak Cone",
                     "custom_name": true,
@@ -156,7 +157,7 @@
             ]
         },
         {
-            "id": "6250e6c9-bd30-41d0-bce9-a67017825026",
+            "id": "39d441b3-be1d-4219-8463-c35375644002",
             "type": "FILTER",
             "name": "Erosion",
             "custom_name": false,
@@ -210,7 +211,7 @@
             "children": []
         },
         {
-            "id": "d9511fa9-eb90-429a-ad66-92b5f88d6898",
+            "id": "4bdac0bc-eafd-4af0-a1d2-41cc12c76356",
             "type": "WATER",
             "name": "Water",
             "custom_name": false,
@@ -245,7 +246,7 @@
             "children": []
         },
         {
-            "id": "4f90dfce-cc64-4619-b304-ce7bea69b86b",
+            "id": "941617cd-0365-4d12-880d-453fa095a0a2",
             "type": "MASK",
             "name": "Lowlands",
             "custom_name": true,
@@ -255,6 +256,7 @@
                 "Opacity": 1.0,
                 "Blur": 0.0,
                 "Invert": false,
+                "Keep Out": false,
                 "Brush Size": 50.0,
                 "Brush Strength": 0.5,
                 "Brush Opacity": 1.0,
@@ -276,7 +278,7 @@
             },
             "children": [
                 {
-                    "id": "9629d632-30d6-4f61-9328-45a84f594b11",
+                    "id": "f30fdb9b-9752-4e4e-aedb-78d6c6b084d6",
                     "type": "FOLIAGE",
                     "name": "Broadleaf",
                     "custom_name": true,
@@ -292,6 +294,7 @@
                         "Moisture Influence": 0.5,
                         "Water Clearance": 2.0,
                         "Sun Azimuth": 200.0,
+                        "Lock Placement": false,
                         "Canopy Enabled": true,
                         "Canopy Density /ha": 250.0,
                         "Canopy Spacing": 4.0,
@@ -305,6 +308,8 @@
                         "Canopy Moisture Preference": 0.3,
                         "Canopy Treeline Effect": 1.0,
                         "Canopy Aspect Preference": -0.3,
+                        "Canopy Ground Materials": "",
+                        "Canopy Types by Material": "",
                         "Canopy Item Types": "tree_beech_large_b, tree_beech_large_c, tree_oak_large_b, tree_oak_large_c",
                         "Small Trees Enabled": true,
                         "Small Trees Density /ha": 150.0,
@@ -319,6 +324,8 @@
                         "Small Trees Moisture Preference": 0.2,
                         "Small Trees Treeline Effect": 1.0,
                         "Small Trees Aspect Preference": 0.0,
+                        "Small Trees Ground Materials": "",
+                        "Small Trees Types by Material": "",
                         "Small Trees Seeding": 0.5,
                         "Small Trees Seed Radius": 12.0,
                         "Small Trees Item Types": "tree_beech_small_b, tree_beech_small_c, tree_oak_sml_b",
@@ -335,6 +342,8 @@
                         "Shrubs Moisture Preference": 0.0,
                         "Shrubs Treeline Effect": 0.5,
                         "Shrubs Aspect Preference": 0.0,
+                        "Shrubs Ground Materials": "",
+                        "Shrubs Types by Material": "",
                         "Shrubs Seeding": 0.6,
                         "Shrubs Seed Radius": 8.0,
                         "Shrubs Item Types": "tree_beech_bush_a, tree_beech_bush_b, tree_beech_bush_c, tree_douglasfir_bush_a",
@@ -351,6 +360,8 @@
                         "Rocks Moisture Preference": 0.0,
                         "Rocks Treeline Effect": 0.0,
                         "Rocks Aspect Preference": 0.0,
+                        "Rocks Ground Materials": "",
+                        "Rocks Types by Material": "",
                         "Rocks Item Types": "italy_rockface_small_1, italy_rockface_small_2, italy_rockface_small_3, italy_rockface_small_4, italy_rockface_tiny_1, italy_rockface_tiny_2, italy_rockface_tiny_3",
                         "Rocks Boulder %": 20.0,
                         "Rocks Boulder Spacing": 6.0,
@@ -375,6 +386,8 @@
                         "Clutter Moisture Preference": 0.3,
                         "Clutter Treeline Effect": 0.5,
                         "Clutter Aspect Preference": 0.0,
+                        "Clutter Ground Materials": "",
+                        "Clutter Types by Material": "",
                         "Clutter Seeding": 0.4,
                         "Clutter Seed Radius": 6.0,
                         "Clutter Item Types": "lush_ferns_01_a, lush_ferns_01_b, lush_ferns_02_a, lush_ferns_02_b"
@@ -384,7 +397,7 @@
             ]
         },
         {
-            "id": "d7596f2e-f1de-4622-8ba4-7f170450ccf2",
+            "id": "f6b48cab-59a9-4c65-9872-c1547416b56c",
             "type": "MASK",
             "name": "Highlands",
             "custom_name": true,
@@ -394,6 +407,7 @@
                 "Opacity": 1.0,
                 "Blur": 0.0,
                 "Invert": false,
+                "Keep Out": false,
                 "Brush Size": 50.0,
                 "Brush Strength": 0.5,
                 "Brush Opacity": 1.0,
@@ -415,7 +429,7 @@
             },
             "children": [
                 {
-                    "id": "dd8d0f4e-9874-4271-9438-bed06169d8ec",
+                    "id": "c4b95613-543c-47e4-8c0e-b64010f93b0f",
                     "type": "FOLIAGE",
                     "name": "Conifers",
                     "custom_name": true,
@@ -431,6 +445,7 @@
                         "Moisture Influence": 0.5,
                         "Water Clearance": 2.0,
                         "Sun Azimuth": 200.0,
+                        "Lock Placement": false,
                         "Canopy Enabled": true,
                         "Canopy Density /ha": 250.0,
                         "Canopy Spacing": 4.0,
@@ -444,6 +459,8 @@
                         "Canopy Moisture Preference": 0.3,
                         "Canopy Treeline Effect": 1.0,
                         "Canopy Aspect Preference": -0.3,
+                        "Canopy Ground Materials": "",
+                        "Canopy Types by Material": "",
                         "Canopy Item Types": "tree_douglasfir_large_a, tree_douglasfir_large_b, tree_douglasfir_large_c, tree_douglasfir_large_d",
                         "Small Trees Enabled": true,
                         "Small Trees Density /ha": 150.0,
@@ -458,6 +475,8 @@
                         "Small Trees Moisture Preference": 0.2,
                         "Small Trees Treeline Effect": 1.0,
                         "Small Trees Aspect Preference": 0.0,
+                        "Small Trees Ground Materials": "",
+                        "Small Trees Types by Material": "",
                         "Small Trees Seeding": 0.5,
                         "Small Trees Seed Radius": 12.0,
                         "Small Trees Item Types": "tree_douglasfir_small_a, tree_douglasfir_small_b, tree_douglasfir_small_c, tree_douglasfir_small_d",
@@ -474,6 +493,8 @@
                         "Shrubs Moisture Preference": 0.0,
                         "Shrubs Treeline Effect": 0.5,
                         "Shrubs Aspect Preference": 0.0,
+                        "Shrubs Ground Materials": "",
+                        "Shrubs Types by Material": "",
                         "Shrubs Seeding": 0.6,
                         "Shrubs Seed Radius": 8.0,
                         "Shrubs Item Types": "tree_beech_bush_a, tree_beech_bush_b, tree_beech_bush_c, tree_douglasfir_bush_a",
@@ -490,6 +511,8 @@
                         "Rocks Moisture Preference": 0.0,
                         "Rocks Treeline Effect": 0.0,
                         "Rocks Aspect Preference": 0.0,
+                        "Rocks Ground Materials": "",
+                        "Rocks Types by Material": "",
                         "Rocks Item Types": "italy_rockface_small_1, italy_rockface_small_2, italy_rockface_small_3, italy_rockface_small_4, italy_rockface_tiny_1, italy_rockface_tiny_2, italy_rockface_tiny_3",
                         "Rocks Boulder %": 20.0,
                         "Rocks Boulder Spacing": 6.0,
@@ -514,6 +537,8 @@
                         "Clutter Moisture Preference": 0.3,
                         "Clutter Treeline Effect": 0.5,
                         "Clutter Aspect Preference": 0.0,
+                        "Clutter Ground Materials": "",
+                        "Clutter Types by Material": "",
                         "Clutter Seeding": 0.4,
                         "Clutter Seed Radius": 6.0,
                         "Clutter Item Types": "lush_ferns_01_a, lush_ferns_01_b, lush_ferns_02_a, lush_ferns_02_b"
@@ -523,7 +548,7 @@
             ]
         },
         {
-            "id": "9b3bf67d-4329-449b-8fc3-da03f22d9ac4",
+            "id": "b1ec5334-729b-42e4-aebf-d62a0041dc2c",
             "type": "GROUND_COVER",
             "name": "Ground",
             "custom_name": true,

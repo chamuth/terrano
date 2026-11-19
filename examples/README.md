@@ -114,7 +114,7 @@ Everything together, ready for File > Create BeamNG Level: lakes, rivers and swa
 
 `Lake_District/Lake_District.terrano`: 4 km map at 1024x1024, heights -218 to 131 m.
 
-Generates: 15 river segments, 7 lakes, 174 swamp pools; 21 roads (A 18.2 km, B 7.0 km, C 4.5 km), 16 bridges; road widths A 7.25-8.75 m, B 5-6 m, C 2.5-3.5 m; 228,091 trees, shrubs and plants; 10,116 rocks (1,415 boulders); roadside: 1417 guardrails, 667 poles, 42 curve signs, 33 junction lamps.
+Generates: 15 river segments, 7 lakes, 174 swamp pools; 21 roads (A 18.2 km, B 7.0 km, C 4.5 km), 17 bridges; road widths A 7.25-8.75 m, B 5-6 m, C 2.5-3.5 m; 228,007 trees, shrubs and plants; 10,089 rocks (1,410 boulders); roadside: 1470 guardrails, 665 poles, 42 curve signs, 33 junction lamps.
 
 Things to try:
 
