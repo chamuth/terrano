@@ -700,6 +700,54 @@ def install_project_assets(project_dir, level_dir):
 # Entry point
 # ---------------------------------------------------------------------------
 
+def _preview_images(level_dir, level_id, opts, catalog, hm, size, root, spawn_xyz, spawn_rot, eo, entities,
+                    progress):
+    """
+    Write the level's preview images like stock levels (800x600 JPEGs): `<id>_preview0.jpg` (the
+    road around the spawn from above), `<id>_preview1.jpg` (a bend elsewhere, when there are roads)
+    and `spawn_default_preview.jpg` (eye height at the spawn), rendered by the Real preview renderer.
+    Without OpenGL a top-down map is the only preview. Returns (previews, spawn preview name).
+    """
+    roads, foliage, ground, water, roadside = entities
+    try:
+        from src.preview.scene import build_preview_scene
+        from src.preview.snapshot import level_shots, render_shots
+        progress(0.0, "Building the preview scene")
+        scene = build_preview_scene(hm, size, roads, foliage, ground, water, roadside, catalog=catalog,
+                                    sky=opts.sky, base_material=eo.base_material)
+        all_roads = [r for e in roads if getattr(e, "network", None) is not None for r in e.network.roads]
+        # the highest class present: back roads are often unpaved (invisible on dirt), trails under canopy
+        top = min((r.cls for r in all_roads), key="ABC".index, default=None)
+        lines = [r.points + size / 2 for r in all_roads if r.cls == top]
+        shots = level_shots(scene, spawn_xyz, spawn_rot[3:5], lines)
+        images, complete = render_shots(scene, shots, catalog,
+                                        progress=lambda f, name: progress(0.1 + 0.9 * f, f"Rendering the {name} "
+                                                                          "preview"))
+        if not complete:
+            opts.warnings.append("Preview images were taken before every model and texture had loaded.")
+        names = {"spawn_aerial": f"{level_id}_preview0.jpg", "bend_aerial": f"{level_id}_preview1.jpg",
+                 "spawn": "spawn_default_preview.jpg"}
+        for key, img in images.items():
+            img.save(os.path.join(level_dir, names[key]), quality=92)
+        previews = [names[k] for k in ("spawn_aerial", "bend_aerial") if k in images]
+        return previews, names["spawn"] if "spawn" in images else (previews[0] if previews else "")
+    except Exception as e:          # a preview is nice to have, never a reason to fail
+        rendered = f"Rendered preview images failed ({e}); "
+    if root is None:
+        opts.warnings.append(rendered + "no preview image written.")
+        return [], ""
+    try:
+        from src.core.preview import render_preview
+        img = render_preview(root, hm, size, px=1024)
+        name = f"{level_id}_preview0.jpg"
+        img.convert("RGB").resize((800, 800)).save(os.path.join(level_dir, name), quality=90)
+        opts.warnings.append(rendered + "wrote a top-down map instead.")
+        return [name], name
+    except Exception as e:
+        opts.warnings.append(f"{rendered}top-down preview failed too: {e}")
+        return [], ""
+
+
 def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entities=(), export_options=None,
                  foliage_entities=(), ground_entities=(), water_entities=(), roadside_entities=(), progress=None):
     """Build a new level. Returns (success, message, level_dir).
@@ -824,16 +872,11 @@ def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entitie
     _rewrite_project_paths(level_dir, level_id)
 
     # -- info.json + preview -----------------------------------------------------------------------
-    previews = []
-    if root is not None:
-        step(0.91, "Rendering the preview image")
-        try:
-            from src.core.preview import render_preview
-            img = render_preview(root, hm, size, px=1024)
-            img.convert("RGB").save(os.path.join(level_dir, "preview.jpg"), quality=90)
-            previews = ["preview.jpg"]
-        except Exception as e:      # a preview is nice to have, never a reason to fail
-            opts.warnings.append(f"Preview image failed: {e}")
+    step(0.91, "Rendering the preview images")
+    previews, spawn_preview = _preview_images(
+        level_dir, level_id, opts, catalog, hm, size, root, spawn_xyz, spawn_rot, eo,
+        (road_entities, foliage_entities, ground_entities, water_entities, roadside_entities),
+        lambda f, label: step(0.91 + 0.04 * f, label))
     deps = {k: sorted(v) for k, v in opts.dependencies.items()}
     desc = opts.description or "Generated with Terrano."
     if deps:
@@ -846,7 +889,7 @@ def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entitie
         "size": [int(round(size)), int(round(size))],
         "defaultSpawnPointName": "spawn_default",
         "spawnPoints": [{"translationId": "Default", "objectname": "spawn_default",
-                         "preview": previews[0] if previews else ""}],
+                         "preview": spawn_preview}],
         "isAuxiliary": False,
         "supportsTraffic": bool(road_entities),
         "supportsTimeOfDay": True,

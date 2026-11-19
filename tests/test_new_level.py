@@ -18,6 +18,15 @@ from src.core.ground_cover_entity import GroundCoverEntity
 from src.core.roadside_entity import RoadsideEntity
 from src.exporters.beamng_level import create_level, NewLevelOptions, slugify
 
+
+def has_gl():
+    try:
+        import moderngl
+        moderngl.create_standalone_context(require=330).release()
+        return True
+    except Exception:
+        return False
+
 SIZE = 1000.0
 N = 256
 
@@ -146,8 +155,19 @@ class TestNewLevel(unittest.TestCase):
         self.assertAlmostEqual(spawn["position"][0], mid[0] + SIZE / 2, delta=1.0)
         info = load(d, "info.json")
         self.assertEqual(info["defaultSpawnPointName"], "spawn_default")
-        self.assertEqual(info["previews"], ["preview.jpg"])
-        self.assertTrue(os.path.exists(os.path.join(d, "preview.jpg")))
+        # Preview images as stock levels have them (rendered by the Real preview renderer when GL works)
+        if has_gl():
+            self.assertEqual(info["previews"], ["my_level_preview0.jpg", "my_level_preview1.jpg"])
+            self.assertEqual(info["spawnPoints"][0]["preview"], "spawn_default_preview.jpg")
+            shots = [Image.open(os.path.join(d, n)) for n in info["previews"] + ["spawn_default_preview.jpg"]]
+            self.assertEqual({im.size for im in shots}, {(800, 600)})
+            for im in shots:
+                self.assertGreater(np.asarray(im.convert("L"), float).std(), 8.0, "a picture, not a blank frame")
+            self.assertFalse([w for w in opts.warnings if "review" in w], opts.warnings)
+        else:
+            self.assertEqual(info["previews"], ["my_level_preview0.jpg"])
+        for n in info["previews"]:
+            self.assertTrue(os.path.exists(os.path.join(d, n)))
         self.assertEqual(info["size"], [1000, 1000])
         self.assertIn("signmod", info["terrano_dependencies"])
         self.assertNotIn("my_level_old", info["terrano_dependencies"])     # never its own old copy
@@ -265,6 +285,19 @@ class TestNewLevel(unittest.TestCase):
         ok2, msg2, _ = create_level(self.cat, NewLevelOptions(level_id="my_level", levels_dir=levels), hm, SIZE)
         self.assertFalse(ok2)
         self.assertIn("already exists", msg2)
+
+    def test_top_down_preview_without_gl(self):
+        from unittest import mock
+        root, hm, roads, fol, gc, rs = self.scene()
+        levels = os.path.join(self.tmp, "levels_nogl")
+        opts = NewLevelOptions(level_id="nogl", levels_dir=levels)
+        with mock.patch("src.preview.snapshot.render_shots", side_effect=RuntimeError("no OpenGL 3.3")):
+            ok, msg, d = create_level(self.cat, opts, hm, SIZE, root, [roads], None, [fol], [gc], [], [rs])
+        self.assertTrue(ok, msg)
+        info = load(d, "info.json")
+        self.assertEqual(info["previews"], ["nogl_preview0.jpg"])
+        self.assertEqual(info["spawnPoints"][0]["preview"], "nogl_preview0.jpg")
+        self.assertTrue(any("top-down" in w for w in opts.warnings), opts.warnings)
 
     def test_project_assets_into_existing_level(self):
         from src.exporters.beamng_level import install_project_assets
