@@ -69,3 +69,29 @@ class TestDynamicNaming(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestNamesSurviveSaving(unittest.TestCase):
+    def test_round_trip_keeps_custom_and_automatic_names(self):
+        from src.core.scene import TerrainEntity
+        from src.core.serializer import SceneSerializer
+        root = TerrainEntity()
+        hills = GeneratorEntity("Generator")
+        hills.set_property("Type", "Voronoi")
+        hills.name = "Hills"
+        auto = GeneratorEntity("Generator")
+        auto.set_property("Type", "Simplex Noise")
+        root.add_child(hills)
+        root.add_child(auto)
+        data = SceneSerializer.serialize_tree(root)
+        loaded = SceneSerializer.deserialize_tree(data)
+        a, b = loaded.get_children()
+        self.assertEqual((a.name, a._has_custom_name), ("Hills", True))
+        self.assertEqual((b.name, b._has_custom_name), ("Simplex Noise", False))
+        b.set_property("Type", "Voronoi")
+        self.assertEqual(b.name, "Voronoi", "automatic names keep following the type")
+        # Older files without the flag: a name other than the automatic one is the user's
+        for d in data["children"]:
+            d.pop("custom_name")
+        a, b = SceneSerializer.deserialize_tree(data).get_children()
+        self.assertEqual((a.name, a._has_custom_name, b._has_custom_name), ("Hills", True, False))
