@@ -122,22 +122,112 @@ class TestCarving(unittest.TestCase):
         c = self.N // 2
         return out[c:, c], np.arange(0, self.N - c) * (SIZE / (self.N - 1))
 
+    # At 5 m pixels the flat strip reaches 1.5 pixels past the surface (hw 4 + 7.5 = 11.5 m), wider
+    # than the 2 m shoulder: every post a car's wheels interpolate between holds road height.
     def test_fill_embankment(self):
         out, masks = self.carve(4.0)
         h, d = self.column(out)
         self.assertAlmostEqual(float(h[0]), 4.0, places=4)          # surface
-        self.assertAlmostEqual(float(h[1]), 4.0, places=4)          # d=5 m: shoulder (edge 6 m)
-        # d=10 m: e=4 -> 4 - 0.5*4 = 2; d=15 m: e=9 -> max(0, -0.5) = 0 (meets ground)
-        self.assertAlmostEqual(float(h[2]), 2.0, places=4)
-        self.assertAlmostEqual(float(h[3]), 0.0, places=4)
+        self.assertAlmostEqual(float(h[1]), 4.0, places=4)          # d=5 m: flat strip
+        self.assertAlmostEqual(float(h[2]), 4.0, places=4)          # d=10 m: flat strip (edge 11.5 m)
+        # d=15 m: e=3.5 -> 4 - 0.5*3.5 = 2.25; d=20 m: e=8.5 -> max(0, -0.25) = 0 (meets ground)
+        self.assertAlmostEqual(float(h[3]), 2.25, places=4)
+        self.assertAlmostEqual(float(h[4]), 0.0, places=4)
         self.assertGreater(int(masks["A"][self.N // 2, self.N // 2]), 250)
 
     def test_cut_slope(self):
         out, _ = self.carve(-4.0)
         h, d = self.column(out)
         self.assertAlmostEqual(float(h[0]), -4.0, places=4)
-        self.assertAlmostEqual(float(h[2]), 0.0, places=4)          # e=4 -> -4 + 1*4 = 0
-        self.assertAlmostEqual(float(h[2 + 3]), 0.0, places=4)      # untouched beyond
+        self.assertAlmostEqual(float(h[2]), -4.0, places=4)         # d=10 m: flat strip
+        self.assertAlmostEqual(float(h[3]), -0.5, places=4)         # e=3.5 -> -4 + 1*3.5
+        self.assertAlmostEqual(float(h[3 + 3]), 0.0, places=4)      # untouched beyond
+
+    def test_fine_grid_keeps_the_shoulder(self):
+        """At 1 m pixels the flat strip is just the shoulder (1.5 px < 2 m)."""
+        n = 1001                                    # 1 m pixels on the 1000 m map
+        hm = np.zeros((n, n), dtype=np.float32)
+        xs = np.linspace(-400, 400, 401)
+        road = Road("A", np.column_stack([xs, np.zeros_like(xs)]), np.full(len(xs), 4.0))
+        classes = {c: RoadClassParams(c, width=8.0, shoulder=2.0, ditch_depth=0.0) for c in "ABC"}
+        ew = EarthworkParams(fill_slope=0.5, cut_slope=1.0, max_width=60.0, camber=0.0)
+        out, _ = carve_roads(hm, SIZE, RoadNetwork([road]), classes, ew)
+        c = n // 2
+        self.assertAlmostEqual(float(out[c + 6, c]), 4.0, places=4)    # d=6 m: shoulder edge
+        self.assertAlmostEqual(float(out[c + 10, c]), 2.0, places=4)   # d=10 m: e=4 -> 4 - 2
+
+
+class TestDrivableSurfaces(unittest.TestCase):
+    """Roads must not cut into each other: folded switchback legs, junction tails, export grids."""
+
+    def classes(self):
+        return {c: RoadClassParams(c, width=6.0, shoulder=1.0, max_grade=0.12, profile_smoothing=20.0)
+                for c in "ABC"}
+
+    def test_folded_legs_are_pushed_apart(self):
+        from src.core.road_generation import _separate_legs, BENCH_SLOPE
+        # 150 m east, a tight turn, 150 m back west only 6 m away and 10 m higher
+        out = np.column_stack([np.linspace(0, 150, 76), np.zeros(76)])
+        back = np.column_stack([np.linspace(150, 0, 76), np.full(76, 6.0)])
+        pts = np.vstack([out, back[1:]])
+        s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
+        road = Road("B", pts, s * 10.0 / s[-1])            # climbs 10 m over the whole road
+        p = self.classes()["B"]
+        self.assertTrue(_separate_legs(road, p))
+        # Every pair across the two legs has room for both benches and the slope between them
+        # (the need shrinks towards the turn, where the legs are at similar heights)
+        i, j = np.meshgrid(np.arange(10, 60), np.arange(90, 140), indexing="ij")
+        gap = np.linalg.norm(road.points[i] - road.points[j], axis=2)
+        need = p.width + 2 * p.shoulder + 1.0 + np.abs(road.heights[i] - road.heights[j]) / BENCH_SLOPE
+        self.assertGreater(float((gap / need).min()), 0.9)
+        self.assertGreater(float(np.abs(road.points[35, 1] - road.points[115, 1])), 12.0)  # was 6 m
+        np.testing.assert_allclose(road.points[0], pts[0])        # ends stay put
+        np.testing.assert_allclose(road.points[-1], pts[-1])
+
+    def test_junction_tail_beside_parent_is_trimmed_and_merged(self):
+        n = 201                                               # 5 m pixels
+        X, Z = grid(n)
+        hm = (0.08 * Z).astype(np.float32)                    # rises to the north
+        parent = Road("A", np.column_stack([np.linspace(-400, 400, 161), np.zeros(161)]))
+        # The child comes down from the north, then runs 80 m alongside the parent before joining
+        down = np.column_stack([np.full(40, -100.0), np.linspace(200, 8, 40)])
+        along = np.column_stack([np.linspace(-100, -20, 17)[1:], np.full(16, 8.0)])
+        child = Road("B", np.vstack([down, along, [[-20.0, 0.0]]]), join_road=0)
+        classes = self.classes()
+        net = RoadNetwork([parent, child])
+        compute_profiles(net, hm, SIZE, classes, max_deviation=8.0)
+        c = net.roads[1]
+        from scipy.spatial import cKDTree
+        d = cKDTree(net.roads[0].points).query(c.points)[0]
+        inside = c.points[d < 6.0 + 3.0 + 1.5 * SIZE / (n - 1)]
+        tail = np.linalg.norm(np.diff(inside, axis=0), axis=1).sum() if len(inside) > 1 else 0.0
+        self.assertLess(tail, 30.0)                           # no long run inside the parent's strip
+        carved, _ = carve_roads(hm, SIZE, net, classes, EarthworkParams())
+        from src.core.foliage import bilinear_heights
+        for r in net.roads:
+            z = bilinear_heights(carved, r.points, SIZE)
+            self.assertLess(float(np.abs(z - r.heights).max()), 0.6, r.cls)
+
+    def test_auto_export_resolution(self):
+        self.assertEqual(beamng.auto_resolution(512, 3000.0), 2048)    # 1.47 m
+        self.assertEqual(beamng.auto_resolution(1024, 4000.0), 2048)   # 1.95 m
+        self.assertEqual(beamng.auto_resolution(512, 500.0), 512)
+        self.assertEqual(beamng.auto_resolution(2048, 20000.0), 4096)  # capped
+
+    def test_recarve_follows_profile_at_export_resolution(self):
+        from src.core.exporter import resample_array
+        from src.core.foliage import bilinear_heights
+        X, Z = grid(129)                                      # ~7.8 m pixels
+        hm = (20 * np.sin(X / 70.0) * np.cos(Z / 90.0)).astype(np.float32)
+        ent = RoadNetworkEntity()
+        ent.network = RoadNetwork([Road("B", np.column_stack([np.linspace(-450, 450, 451),
+                                                              60 * np.sin(np.linspace(0, 6, 451))]))])
+        compute_profiles(ent.network, hm, SIZE, ent.class_params(), max_deviation=8.0)
+        coarse, _ = carve_roads(hm, SIZE, ent.network, ent.class_params(), ent.earthwork_params())
+        fine = beamng.recarve_roads(resample_array(coarse, 1025), SIZE, [ent])
+        r = ent.network.roads[0]
+        err = np.abs(bilinear_heights(fine, r.points, SIZE) - r.heights)
+        self.assertLess(float(err.max()), 0.15)
 
 
 class TestRoadEntity(unittest.TestCase):

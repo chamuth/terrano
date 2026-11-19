@@ -6,6 +6,7 @@ from PyQt6.QtWidgets import QWidget, QVBoxLayout, QMenu, QApplication
 from src.assets.catalog import spec_kinds
 from src.core.commands import PropertyChangeCommand
 from src.ui.asset_browser import AssetBrowser
+from src.ui import icons
 
 
 class AssetBrowserPanel(QWidget):
@@ -55,7 +56,7 @@ class AssetBrowserPanel(QWidget):
             fields = [(n, s, m) for n, s, m in self.resource_fields(entity)
                       if all(a.kind in spec_kinds(s) for a in assets) and entity.properties[n].get("visible", True)]
             if fields:
-                sub = menu.addMenu(f"Assign to '{entity.name}'")
+                sub = menu.addMenu(icons.node_icon_for_type(entity.entity_type), f"Assign to '{entity.name}'")
                 for name, spec, multi in fields:
                     if multi:
                         act = QAction(f"{name} (add)", self)
@@ -72,10 +73,10 @@ class AssetBrowserPanel(QWidget):
                 act = menu.addAction(f"No matching fields on '{entity.name}'")
                 act.setEnabled(False)
         menu.addSeparator()
-        copy_ref = QAction("Copy Reference", self)
+        copy_ref = QAction(icons.icon("copy"), "Copy Reference", self)
         copy_ref.triggered.connect(lambda: QApplication.clipboard().setText(", ".join(a.ref for a in assets)))
         menu.addAction(copy_ref)
-        copy_path = QAction("Copy Definition Path", self)
+        copy_path = QAction(icons.icon("copy"), "Copy Definition Path", self)
         copy_path.triggered.connect(lambda: QApplication.clipboard().setText(
             "\n".join("/" + a.vpath for a in assets)))
         menu.addAction(copy_path)
@@ -88,4 +89,4 @@ class AssetBrowserPanel(QWidget):
             refs = cur + [r for r in refs if r not in cur]
         value = ", ".join(dict.fromkeys(refs))
         if value != entity.get_property(name) and self.editor_window is not None:
-            self.editor_window.undo_stack.push(PropertyChangeCommand(entity, name, value))
+            self.editor_window.undo_stack.push(PropertyChangeCommand(entity, name, value, merge=False))

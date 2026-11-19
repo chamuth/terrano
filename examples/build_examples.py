@@ -130,8 +130,8 @@ def Alpine_Lakes():
                                   "Seed": 313}))
     root.add_child(gen("Ridges", {"Type": "Perlin Noise", "Perlin Style": "Ridged", "Scale": 600.0,
                                   "Amplitude": 170.0, "Octaves": 6, "Persistence": 0.5, "Seed": 314}))
-    root.add_child(flt("Hydraulic Erosion", {"Type": "Erosion", "H-Iterations": 60}))
-    root.add_child(flt("Thermal", {"Type": "Thermal", "T-Iterations": 15, "T-Talus Angle": 40.0}))
+    root.add_child(flt("Erosion", {"Type": "Erosion", "Valley Strength": 1.2, "Talus Angle": 38.0,
+                                   "Debris Depth": 6.0}))
     root.add_child(P(named(WaterEntity(), "Rivers & Lakes"),
                      {"Min Catchment (km2)": 0.6, "Max Width": 30.0, "Lake Min Area (ha)": 8.0,
                       "Lake Min Depth": 6.0}))
@@ -220,7 +220,7 @@ def Desert_Mesas():
     root.add_child(gen("Plateaus", {"Type": "Perlin Noise", "Perlin Style": "Plateau", "Scale": 700.0,
                                     "Amplitude": 120.0, "Seed": 4242}))
     root.add_child(flt("Terraces", {"Type": "Terrace", "Terrace Step Count": 6, "Terrace Smoothness": 0.15}))
-    root.add_child(flt("Wind Wear", {"Type": "Thermal", "T-Iterations": 8, "T-Talus Angle": 50.0}))
+    root.add_child(flt("Wind Wear", {"Type": "Thermal", "Thermal Iterations": 30, "Talus Angle": 50.0}))
     root.add_child(gen("Dunes", {"Type": "Simplex Noise", "Scale": 60.0, "Amplitude": 1.5, "Seed": 3}))
     root.add_child(P(named(RoadNetworkEntity(), "Desert Roads"),
                      {"A Count": 3, "A Through Roads": 2, "B Count": 3, "C Count": 8, "Seed": 2,
@@ -277,7 +277,7 @@ def Masked_Biomes():
                         [gen("Peak Height", {"Type": "Constant", "Height Offset": 140.0}),
                          gen("Peak Cone", {"Type": "Pattern", "Pattern Type": "Radial", "Amplitude": 600.0,
                                            "Operation": "Subtract"})]))
-    root.add_child(flt("Erosion", {"Type": "Erosion", "H-Iterations": 40}))
+    root.add_child(flt("Erosion", {"Type": "Erosion", "Valley Strength": 0.8}))
     root.add_child(P(named(WaterEntity(), "Water"), {"Min Catchment (km2)": 1.0, "Lake Min Area (ha)": 6.0,
                                                      "Lake Min Depth": 4.0}))
     lowland = P(named(FoliageEntity(), "Broadleaf"),
@@ -311,10 +311,10 @@ def Lake_District():
     root.add_child(gen("Basins", {"Type": "Voronoi", "Voronoi Scale": 450.0, "Amplitude": 35.0, "Seed": 8,
                                   "Operation": "Subtract"}))
     root.add_child(gen("Detail", {"Type": "Simplex Noise", "Scale": 150.0, "Amplitude": 6.0, "Seed": 99}))
-    root.add_child(flt("Erosion", {"Type": "Erosion", "H-Iterations": 50}))
+    root.add_child(flt("Erosion", {"Type": "Erosion"}))
     root.add_child(P(named(WaterEntity(), "Lakes & Rivers"),
                      {"Min Catchment (km2)": 0.8, "Lake Min Area (ha)": 2.0, "Lake Deepen": 3.0,
-                      "Swamps": True, "Swamp Wetness": 0.55, "Swamp Max Slope": 6.0}))
+                      "Swamps": True, "Swamp Wetness": 0.7, "Swamp Max Slope": 3.0, "Swamp Coverage %": 30.0}))
     root.add_child(P(named(RoadNetworkEntity(), "Roads"),
                      {"A Count": 4, "A Through Roads": 2, "B Count": 8, "C Count": 8, "Seed": 3,
                       "Water Crossing Cost": 15.0, "Bridge Max Span": 300.0}))

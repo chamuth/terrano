@@ -98,3 +98,43 @@ class SceneSerializer:
                 entity.add_child(child_ent)
                 
         return entity
+
+    @staticmethod
+    def clone_entity(entity):
+        """
+        A deep copy of an entity and its children with new ids (for duplicate and paste).
+        Names keep their custom/automatic state; painted mask bitmaps (kept in memory, saved
+        through save_data) are copied too.
+        """
+        data = SceneSerializer.serialize_entity(entity)
+        return SceneSerializer.entity_from_data(data, source=entity)
+
+    @staticmethod
+    def entity_from_data(data, source=None):
+        """Build an entity tree from serialize_entity() data with new ids (clipboard paste)."""
+        import copy
+
+        def strip(d):
+            d = dict(d)
+            d.pop("id", None)
+            d["children"] = [strip(c) for c in d.get("children", [])]
+            return d
+
+        clone = SceneSerializer.deserialize_tree(strip(data))
+        if clone is None:
+            return None
+
+        def fix(new, old_data, old):
+            new._name = old_data.get("name", new._name)
+            new._has_custom_name = bool(old_data.get("custom_name", getattr(old, "_has_custom_name", True)))
+            if old is not None and getattr(old, "mask_data", None) is not None:
+                new.mask_data = old.mask_data.copy()
+                if hasattr(new, "invalidate"):
+                    new.invalidate()
+            old_children = old.get_children() if old is not None else []
+            for i, (nc, cd) in enumerate(zip(new.get_children(), old_data.get("children", []))):
+                fix(nc, cd, old_children[i] if i < len(old_children) else None)
+
+        fix(clone, data, source)
+        return clone
+

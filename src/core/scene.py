@@ -1,5 +1,6 @@
 import numpy as np
 from src.core.backend import xp, ndimage, to_cpu, to_device, synchronize
+from src.filters.erosion import ErosionParams
 from PIL import Image
 import hashlib
 import math
@@ -577,6 +578,16 @@ class GeneratorEntity(Entity):
 
 
 
+EROSION_PROPS = {
+    "common": ["Erosion Strength", "Erosion Seed"],
+    "fluvial": ["Valleys", "Valley Strength", "Drainage Exponent", "Valley Max Depth", "Sediment Fill",
+                "Hillslope Softening", "Valley Iterations", "Valley Resolution"],
+    "thermal": ["Talus Angle", "Debris Depth", "Thermal Strength", "Thermal Iterations"],
+    "hydraulic": ["Gullies", "Rain", "Droplet Lifetime", "Inertia", "Sediment Capacity", "Erosion Rate",
+                  "Deposition Rate", "Evaporation", "Brush Radius", "Gully Resolution"],
+}
+
+
 class FilterEntity(Entity):
     def __init__(self, name="Filter"):
         super().__init__(name, entity_type=EntityType.FILTER)
@@ -589,19 +600,41 @@ class FilterEntity(Entity):
         if name in ["Filter", "New Filter"]:
              self.set_name_automatic("Erosion")
         
-        # Hydraulic Erosion
-        self.define_property("H-Iterations", int, 50, 1, 200, group="Hydraulic Erosion")
-        self.define_property("H-Rain Amount", float, 0.01, 0.0, 1.0, group="Hydraulic Erosion")
-        self.define_property("H-Sediment Capacity", float, 0.05, 0.0, 1.0, group="Hydraulic Erosion")
-        self.define_property("H-Erosion Rate", float, 0.01, 0.0, 1.0, group="Hydraulic Erosion")
-        self.define_property("H-Deposition Rate", float, 0.01, 0.0, 1.0, group="Hydraulic Erosion")
-        self.define_property("H-Evaporation Rate", float, 0.02, 0.0, 1.0, group="Hydraulic Erosion")
-        
-        # Thermal Erosion
-        self.define_property("T-Iterations", int, 10, 1, 100, group="Thermal Erosion")
-        self.define_property("T-Strength", float, 0.5, 0.0, 1.0, group="Thermal Erosion")
-        self.define_property("T-Talus Angle", float, 45.0, 0.0, 90.0, group="Thermal Erosion")
-        
+        # Erosion (src/filters/erosion.py): valleys (stream power), talus, then droplet gullies
+        d = ErosionParams()
+        self.erosion_maps = None     # flow / erosion / deposition / debris maps of the last run
+        g = "Erosion"
+        self.define_property("Erosion Strength", float, d.strength, 0.0, 1.0, group=g)
+        self.define_property("Erosion Seed", int, d.seed, 0, 99999, group=g)
+        g = "Valleys (Fluvial)"
+        self.define_property("Valleys", bool, d.fluvial, group=g)
+        self.define_property("Valley Strength", float, d.channel_strength, 0.0, 5.0, group=g)
+        self.define_property("Drainage Exponent", float, d.drainage_exponent, 0.3, 0.8, group=g)
+        self.define_property("Valley Max Depth", float, d.max_depth, 1.0, 1000.0, group=g)
+        self.define_property("Sediment Fill", float, d.sediment_fill, 0.0, 300.0, group=g)
+        self.define_property("Hillslope Softening", float, d.softening, 0.0, 1.0, group=g)
+        self.define_property("Valley Iterations", int, d.fluvial_iterations, 2, 60, group=g)
+        self.define_property("Valley Resolution", str, str(d.fluvial_resolution),
+                             options=["128", "256", "512"], group=g)
+        g = "Talus (Thermal)"
+        self.define_property("Talus", bool, d.thermal, group=g)
+        self.define_property("Talus Angle", float, d.talus_angle, 10.0, 80.0, group=g)
+        self.define_property("Debris Depth", float, d.debris_depth, 0.0, 100.0, group=g)
+        self.define_property("Thermal Strength", float, d.thermal_strength, 0.0, 1.0, group=g)
+        self.define_property("Thermal Iterations", int, d.thermal_iterations, 1, 300, group=g)
+        g = "Gullies (Hydraulic)"
+        self.define_property("Gullies", bool, d.hydraulic, group=g)
+        self.define_property("Rain", float, d.rain, 0.0, 4.0, group=g)
+        self.define_property("Droplet Lifetime", int, d.lifetime, 8, 256, group=g)
+        self.define_property("Inertia", float, d.inertia, 0.0, 0.95, group=g)
+        self.define_property("Sediment Capacity", float, d.capacity, 0.01, 4.0, group=g)
+        self.define_property("Erosion Rate", float, d.erosion_rate, 0.0, 1.0, group=g)
+        self.define_property("Deposition Rate", float, d.deposition_rate, 0.0, 1.0, group=g)
+        self.define_property("Evaporation", float, d.evaporation, 0.0, 0.5, group=g)
+        self.define_property("Brush Radius", float, d.brush_radius, 0.0, 8.0, group=g)
+        self.define_property("Gully Resolution", str, str(d.hydraulic_resolution),
+                             options=["512", "1024", "2048"], group=g)
+
         # Smooth / Sharpen
         self.define_property("Smooth Sigma", float, 2.0, 0.1, 10.0, group="Smooth Settings")
         self.define_property("Sharpen Sigma", float, 2.0, 0.1, 10.0, group="Sharpen Settings")
@@ -641,21 +674,14 @@ class FilterEntity(Entity):
     def update_visibility(self):
         f_type = self.get_property("Type")
         
-        # Hydraulic / Simple Erosion
+        # Erosion: all stages; Thermal: the talus stage only
         is_erosion = (f_type == "Erosion")
-        self.set_property_visible("H-Iterations", is_erosion)
-        self.set_property_visible("H-Rain Amount", is_erosion)
-        self.set_property_visible("H-Sediment Capacity", is_erosion)
-        self.set_property_visible("H-Erosion Rate", is_erosion)
-        self.set_property_visible("H-Deposition Rate", is_erosion)
-        self.set_property_visible("H-Evaporation Rate", is_erosion)
-        
-        # Thermal
         is_thermal = (f_type == "Thermal")
-        self.set_property_visible("T-Iterations", is_thermal)
-        self.set_property_visible("T-Strength", is_thermal)
-        self.set_property_visible("T-Talus Angle", is_thermal)
-        
+        for name in EROSION_PROPS["common"] + EROSION_PROPS["thermal"]:
+            self.set_property_visible(name, is_erosion or is_thermal)
+        for name in EROSION_PROPS["fluvial"] + EROSION_PROPS["hydraulic"] + ["Talus"]:
+            self.set_property_visible(name, is_erosion)
+
         # Distortion
         is_distort = (f_type == "Distort by Noise")
         self.set_property_visible("Distort Noise Type", is_distort)
@@ -692,9 +718,26 @@ class FilterEntity(Entity):
         self.set_property_visible("River Strength", is_river)
         self.set_property_visible("River Width", is_river)
         
+    def erosion_params(self):
+        """ErosionParams from the properties (the Thermal type runs the talus stage only)."""
+        g = self.get_property
+        thermal_only = g("Type") == "Thermal"
+        return ErosionParams(
+            strength=g("Erosion Strength"), seed=g("Erosion Seed"),
+            fluvial=g("Valleys") and not thermal_only, channel_strength=g("Valley Strength"),
+            drainage_exponent=g("Drainage Exponent"), max_depth=g("Valley Max Depth"),
+            sediment_fill=g("Sediment Fill"), softening=g("Hillslope Softening"),
+            fluvial_iterations=g("Valley Iterations"), fluvial_resolution=int(g("Valley Resolution")),
+            thermal=g("Talus") or thermal_only, talus_angle=g("Talus Angle"), debris_depth=g("Debris Depth"),
+            thermal_strength=g("Thermal Strength"), thermal_iterations=g("Thermal Iterations"),
+            hydraulic=g("Gullies") and not thermal_only, rain=g("Rain"), lifetime=g("Droplet Lifetime"),
+            inertia=g("Inertia"), capacity=g("Sediment Capacity"), erosion_rate=g("Erosion Rate"),
+            deposition_rate=g("Deposition Rate"), evaporation=g("Evaporation"),
+            brush_radius=g("Brush Radius"), hydraulic_resolution=int(g("Gully Resolution")))
+
     def on_process(self, heightmap, mask, terrain_size):
         f_type = self.get_property("Type")
-        
+
         if f_type == "River":
             from src.core.hydrology import fill_sinks, compute_flow_accumulation, carve_rivers
             
@@ -710,256 +753,11 @@ class FilterEntity(Entity):
             _blend(heightmap, result, mask)
             return
 
-        if f_type == "Erosion":
-            # Hydraulic Erosion (Pipe Model / Shallow Water)
-            rain_amount = self.get_property("H-Rain Amount")
-            passes = self.get_property("H-Iterations")
-            k_cap = self.get_property("H-Sediment Capacity")
-            k_erode = self.get_property("H-Erosion Rate")
-            k_dep = self.get_property("H-Deposition Rate")
-            k_evap = self.get_property("H-Evaporation Rate")
-            
-            # Initialization
-            water = xp.zeros_like(heightmap)
-            sediment = xp.zeros_like(heightmap)
-            h, w = heightmap.shape
-            
-            # Precompute neighbor offsets for vectorization
-            # N, S, W, E
-            
-            for _ in range(passes):
-                self.check_cancelled()
-                # 1. Add Water (Rain)
-                # Normalize water to prevent explosion
-                xp.clip(water, 0, 1000.0, out=water)
-                
-                # Only rain on unmasked areas if mask is present, or globally
-                if mask is not None:
-                     water += rain_amount * mask
-                else:
-                     water += rain_amount
-                
-                # 2. Flux Calculation (Outflow)
-                # Height + Water = Total Height
-                total_height = heightmap + water
-                
-                # Calculate diffs
-                # Pad for boundary - Use constant (abyss) to allow drainage!
-                padded = xp.pad(total_height, 1, mode='constant', constant_values=-10000.0)
-                
-                d_n = total_height - padded[:-2, 1:-1]
-                d_s = total_height - padded[2:, 1:-1]
-                d_w = total_height - padded[1:-1, :-2]
-                d_e = total_height - padded[1:-1, 2:]
-                
-                # Flux (only flow to lower)
-                flux_n = xp.maximum(0, d_n)
-                flux_s = xp.maximum(0, d_s)
-                flux_w = xp.maximum(0, d_w)
-                flux_e = xp.maximum(0, d_e)
-                
-                # Normalize flux to prevent negative water
-                flux_sum = flux_n + flux_s + flux_w + flux_e
-                
-                # Avoid div by zero
-                flux_sum_safe = xp.maximum(flux_sum, 1e-6)
-                
-                # If sum > water, scale down magnitude
-                scale_factor = xp.minimum(1.0, water / flux_sum_safe)
-                
-                # Sanity check scale factor (fluxes are finite once this is)
-                scale_factor = xp.nan_to_num(scale_factor)
-
-                flux_n *= scale_factor
-                flux_s *= scale_factor
-                flux_w *= scale_factor
-                flux_e *= scale_factor
-
-                # 3. Water Transport
-                # Outflow
-                outflow = flux_n + flux_s + flux_w + flux_e
-                
-                # Inflow logic:
-                pad_Fn = xp.pad(flux_n, ((1,1),(0,0)), mode='constant')
-                pad_Fs = xp.pad(flux_s, ((1,1),(0,0)), mode='constant')
-                pad_Fw = xp.pad(flux_w, ((0,0),(1,1)), mode='constant')
-                pad_Fe = xp.pad(flux_e, ((0,0),(1,1)), mode='constant')
-                
-                in_n = pad_Fs[:-2, :] # Flux S from N neighbor
-                in_s = pad_Fn[2:, :]  # Flux N from S neighbor
-                in_w = pad_Fe[:, :-2] # Flux E from W neighbor
-                in_e = pad_Fw[:, 2:]  # Flux W from E neighbor
-                
-                inflow = in_n + in_s + in_w + in_e
-                
-                water += (inflow - outflow)
-                
-                # 4. Erosion / Deposition
-                # Velocity estimation based on total flux
-                flux_avg = (inflow + outflow) * 0.5
-                
-                velocity = flux_avg / (water + 1.0)
-                
-                # Sediment Capacity
-                capacity = k_cap * velocity
-                
-                # Erosion/Deposition
-                diff = capacity - sediment
-                
-                # Erode (add to sediment, remove from terrain)
-                erode_amt = xp.maximum(0, diff * k_erode)
-                
-                # Deposit (remove from sediment, add to terrain)
-                deposit_amt = xp.maximum(0, -diff * k_dep)
-                
-                # Masking application:
-                change = deposit_amt - erode_amt
-                
-                if mask is not None:
-                     change *= mask
-                
-                heightmap += change
-                sediment -= change
-                
-                # 5. Sediment Transport
-                total_water_safe = xp.maximum(water, 1e-6)
-                
-                # Ratio of water leaving in each direction
-                r_n = flux_n / total_water_safe
-                r_s = flux_s / total_water_safe
-                r_w = flux_w / total_water_safe
-                r_e = flux_e / total_water_safe
-                
-                # Sanity check ratios
-                r_n = xp.clip(xp.nan_to_num(r_n), 0, 1)
-                r_s = xp.clip(xp.nan_to_num(r_s), 0, 1)
-                r_w = xp.clip(xp.nan_to_num(r_w), 0, 1)
-                r_e = xp.clip(xp.nan_to_num(r_e), 0, 1)
-                
-                # Clamp sediment before multiplication to avoid overflow
-                xp.clip(sediment, 0, 1000.0, out=sediment)
-                
-                sem_out = sediment * (r_n + r_s + r_w + r_e)
-                
-                # Inflow calculation similar to water
-                pad_sem = xp.pad(sediment, 1, mode='constant')
-                
-                # Precalc Outflow Sediment per direction
-                s_out_n = sediment * r_n
-                s_out_s = sediment * r_s
-                s_out_w = sediment * r_w
-                s_out_e = sediment * r_e
-                
-                pad_Son = xp.pad(s_out_n, ((1,1),(0,0)), mode='constant')
-                pad_Sos = xp.pad(s_out_s, ((1,1),(0,0)), mode='constant')
-                pad_Sow = xp.pad(s_out_w, ((0,0),(1,1)), mode='constant')
-                pad_Soe = xp.pad(s_out_e, ((0,0),(1,1)), mode='constant')
-                
-                s_in_n = pad_Sos[:-2, :] # S coming from N neighbor (its South flow)
-                s_in_s = pad_Son[2:, :]  # S coming from S neighbor (its North flow)
-                s_in_w = pad_Soe[:, :-2]
-                s_in_e = pad_Sow[:, 2:]
-                
-                sem_in = s_in_n + s_in_s + s_in_w + s_in_e
-                
-                sediment += (sem_in - sem_out)
-                
-                # Stability: unconditional nan_to_num is a no-op on finite data and, unlike
-                # `if xp.any(...)`, doesn't force a GPU->CPU sync every iteration.
-                sediment = xp.nan_to_num(sediment)
-                
-                # Clamp again - Tight bounds to prevent spikes
-                xp.clip(sediment, 0, 5.0, out=sediment)
-                
-                # 6. Evaporation
-                water *= (1.0 - k_evap)
-                
-                # Stability (no host sync, see sediment above)
-                water = xp.nan_to_num(water)
-            
-            # Final Step: Pass (discard sediment)
-            pass
-            
-        elif f_type == "Thermal":
-            # Thermal Weathering with Talus Angle
-            iterations = self.get_property("T-Iterations")
-            strength = self.get_property("T-Strength")
-            talus_deg = self.get_property("T-Talus Angle")
-            
-            # Convert degrees to slope threshold (dy/dx)
-            # Assuming dx=1 for simplicity, or we can use terrain_size if needed.
-            # Using pixel-space gradient for now
-            talus_threshold = math.tan(math.radians(talus_deg))
-            
-            for _ in range(iterations):
-                self.check_cancelled()
-                # Calculate gradients to neighbors (N, S, E, W)
-                padded = xp.pad(heightmap, 1, mode='edge')
-                
-                # Diff: neighbor - current (negative means neighbor is lower)
-                # actually we want current - neighbor (force towards neighbor)
-                
-                d_n = heightmap - padded[:-2, 1:-1]
-                d_s = heightmap - padded[2:, 1:-1]
-                d_w = heightmap - padded[1:-1, :-2]
-                d_e = heightmap - padded[1:-1, 2:]
-                
-                # Identify where slope > threshold
-                # Only move if d > talus_threshold
-                
-                move_n = xp.maximum(0, d_n - talus_threshold)
-                move_s = xp.maximum(0, d_s - talus_threshold)
-                move_w = xp.maximum(0, d_w - talus_threshold)
-                move_e = xp.maximum(0, d_e - talus_threshold)
-                
-                # Total material to move
-                total_move = move_n + move_s + move_w + move_e
-                
-                # Scale by strength and limit (don't move more than diff?)
-                # We distribute the movement.
-                # Factor 0.5 to avoid oscillation (mass conservation stability)
-                # Actually, simpler: amount = diff * strength / 4 (if neighbors > threshold)
-                
-                # Normalize factor to prevent moving more than available excess
-                # We can just use a rate parameter
-                
-                rate = strength * 0.1 # Small steps for stability
-                
-                out_n = move_n * rate
-                out_s = move_s * rate
-                out_w = move_w * rate
-                out_e = move_e * rate
-                
-                total_out = out_n + out_s + out_w + out_e
-                
-                # Update current cell (lose material)
-                change = -total_out
-                
-                # Update neighbors (gain material)
-                # Vectorized inflow accumulation
-                
-                pad_On = xp.pad(out_n, ((1,1),(0,0)), mode='constant')
-                pad_Os = xp.pad(out_s, ((1,1),(0,0)), mode='constant')
-                pad_Ow = xp.pad(out_w, ((0,0),(1,1)), mode='constant')
-                pad_Oe = xp.pad(out_e, ((0,0),(1,1)), mode='constant')
-                
-                # Inflow logic:
-                # inflow from N neighbor comes from his South flow (move_s of N)
-                
-                in_n = pad_Os[:-2, :] # Material coming FROM North neighbor (its South flow)
-                in_s = pad_On[2:, :]  # FROM South (its North flow)
-                in_w = pad_Oe[:, :-2] # FROM West (its East flow)
-                in_e = pad_Ow[:, 2:]  # FROM East (its West flow)
-                
-                change += (in_n + in_s + in_w + in_e)
-                
-                # Stability (no host sync) + clamp
-                change = xp.nan_to_num(change)
-                xp.clip(change, -100.0, 100.0, out=change)
-
-                if mask is not None:
-                    change *= mask
-                heightmap += change
+        if f_type in ("Erosion", "Thermal"):
+            from src.filters.erosion import erode
+            result, self.erosion_maps = erode(heightmap, mask, terrain_size, self.erosion_params(),
+                                              cancel=self.check_cancelled)
+            heightmap[:] = result
 
         elif f_type == "Smooth":
             sigma = self.get_property("Smooth Sigma")
@@ -1019,6 +817,11 @@ class FilterEntity(Entity):
             _blend(heightmap, result, mask)
 
 
+# Mask "Feature Type" options that read the maps of preceding Erosion filters
+EROSION_FEATURES = {"Erosion Flow": "flow", "Erosion Wear": "erosion", "Erosion Deposition": "deposition",
+                    "Erosion Debris": "debris"}
+
+
 class MaskEntity(Entity):
     def __init__(self, name="Mask"):
         super().__init__(name, entity_type=EntityType.MASK)
@@ -1050,7 +853,8 @@ class MaskEntity(Entity):
         self.define_property("Image Path", str, "", group="Image Settings")
 
         # Feature Settings
-        self.define_property("Feature Type", str, "Height", options=["Height", "Slope", "Curvature"], group="Feature Settings")
+        self.define_property("Feature Type", str, "Height", options=["Height", "Slope", "Curvature"] + list(EROSION_FEATURES),
+                             group="Feature Settings")
         self.define_property("Min Val", float, 0.0, -10000.0, 10000.0, group="Feature Settings")
         self.define_property("Max Val", float, 1000.0, -10000.0, 10000.0, group="Feature Settings")
         self.define_property("Ramp", float, 0.0, 0.0, 1.0, group="Feature Settings")
@@ -1142,6 +946,22 @@ class MaskEntity(Entity):
         self._set_clean(epoch)
         return current_heightmap, current_version
             
+    def erosion_feature(self, key, shape):
+        """Max over the preceding Erosion / Thermal filters of their `key` map, resampled to `shape`."""
+        out = xp.zeros(shape, xp.float32)
+        for f in self.preceding(EntityType.FILTER):
+            maps = getattr(f, "erosion_maps", None)
+            if not maps or key not in maps:
+                continue
+            m = to_device(maps[key])
+            if m.shape != tuple(shape):
+                m = ndimage.zoom(m, (shape[0] / m.shape[0], shape[1] / m.shape[1]), order=1)
+                m = m[:shape[0], :shape[1]]
+                if m.shape != tuple(shape):
+                    m = xp.pad(m, ((0, shape[0] - m.shape[0]), (0, shape[1] - m.shape[1])), mode="edge")
+            out = xp.maximum(out, m.astype(xp.float32))
+        return out
+
     def generate_mask(self, heightmap, terrain_size):
         # Allow passing shape tuple or full heightmap array
         if isinstance(heightmap, tuple):
@@ -1228,9 +1048,14 @@ class MaskEntity(Entity):
             elif f_type == "Curvature":
                 # Laplacian
                 feature_map = ndimage.laplace(hm_data) / (dx**2)
-            
-            # Thresholding
-            mask = ((feature_map >= min_v) & (feature_map <= max_v)).astype(xp.float32)
+
+            if f_type in EROSION_FEATURES:
+                # Soft 0..1 map from the preceding Erosion filters, zero outside Min..Max
+                emap = self.erosion_feature(EROSION_FEATURES[f_type], shape)
+                mask = xp.where((emap >= min_v) & (emap <= max_v), emap, 0.0).astype(xp.float32)
+            else:
+                # Thresholding
+                mask = ((feature_map >= min_v) & (feature_map <= max_v)).astype(xp.float32)
             
         elif m_type == "Draw":
             res = self.get_property("Mask Resolution")

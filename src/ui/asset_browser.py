@@ -93,13 +93,15 @@ class AssetBrowser(QWidget):
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search name or path...")
         self.search.setClearButtonEnabled(True)
+        from src.ui import icons
+        self.search.addAction(icons.icon("search"), QLineEdit.ActionPosition.LeadingPosition)
         self.decal_only = QCheckBox("Road/decal")
         self.decal_only.setToolTip("Only materials from road/decal folders or with line/road names")
         self.decal_only.setChecked(self.decal_spec)
         self.used_only = QCheckBox("Used in scene")
         self.used_only.setVisible(False)
         self.rescan_btn = QToolButton()
-        self.rescan_btn.setText("Rescan")
+        self.rescan_btn.setIcon(icons.icon("refresh"))
         self.rescan_btn.setToolTip("Re-index the game, mods and project assets")
         self.rescan_btn.clicked.connect(service.rescan)
         top.addWidget(self.kind)
@@ -146,7 +148,8 @@ class AssetBrowser(QWidget):
         layout.addWidget(self.splitter, 1)
 
         self.status = QLabel("")
-        self.status.setStyleSheet("color: #a0a0a0; font-size: 11px; padding: 0 4px 2px 4px;")
+        self.status.setObjectName("hint")
+        self.status.setContentsMargins(4, 0, 4, 2)
         layout.addWidget(self.status)
 
         self._search_timer = QTimer(self)

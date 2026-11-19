@@ -7,6 +7,7 @@ from PyQt6.QtWidgets import (QDialog, QVBoxLayout, QTabWidget, QWidget, QFormLay
 
 from src.assets import project_assets as pa
 from src.ui.widgets.resource_field import ResourceField
+from src.ui import icons
 
 GROUND_MODELS = ["GRASS", "DIRT", "ROCK", "ASPHALT", "SAND", "GRAVEL", "MUD", "SNOW", "CONCRETE", "FOREST"]
 IMAGES = "Images (*.png *.jpg *.jpeg *.dds *.tga)"
@@ -25,7 +26,7 @@ class ImportAssetDialog(QDialog):
                        "copies them into the level." if self.project else
                        "Save the project first: imported assets live in the project folder.")
         where.setWordWrap(True)
-        where.setStyleSheet("color: #a0a0a0;")
+        where.setObjectName("hint")
         lay.addWidget(where)
         self.tabs = QTabWidget()
         lay.addWidget(self.tabs, 1)
@@ -88,7 +89,8 @@ class ImportAssetDialog(QDialog):
         h.setContentsMargins(0, 0, 0, 0)
         edit = QLineEdit()
         btn = QToolButton()
-        btn.setText("...")
+        btn.setIcon(icons.icon("folder"))
+        btn.setToolTip("Browse")
         btn.clicked.connect(lambda: self._browse(edit, filt))
         h.addWidget(edit, 1)
         h.addWidget(btn)

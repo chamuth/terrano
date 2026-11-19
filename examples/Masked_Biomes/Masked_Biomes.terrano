@@ -1,5 +1,5 @@
 {
-    "id": "38695402-c790-4c34-a23b-a45440dc5e76",
+    "id": "3821abb3-bb75-439f-b536-9ee5a3452a85",
     "type": "ROOT",
     "name": "Terrain",
     "properties": {
@@ -14,7 +14,7 @@
     },
     "children": [
         {
-            "id": "1e676d3d-d589-403d-9eb4-a6724f1a1d8b",
+            "id": "420b7f2f-7926-40ea-98a2-c90feadcc9fe",
             "type": "GENERATOR",
             "name": "Base Hills",
             "properties": {
@@ -49,7 +49,7 @@
             "children": []
         },
         {
-            "id": "5e50555f-e83d-4be0-8f62-15293a06b02d",
+            "id": "c82f3531-61d3-443b-84a4-7861626d45b7",
             "type": "MASK",
             "name": "Central Peak",
             "properties": {
@@ -79,7 +79,7 @@
             },
             "children": [
                 {
-                    "id": "a2d653a0-3c55-4369-b7b9-d156af64bc72",
+                    "id": "6e445dbc-d919-45d5-8c7f-571292c1ebb1",
                     "type": "GENERATOR",
                     "name": "Peak Height",
                     "properties": {
@@ -114,7 +114,7 @@
                     "children": []
                 },
                 {
-                    "id": "d7164b98-f580-43cd-9d18-a78089893e8f",
+                    "id": "ed186c1b-8d94-4071-9876-ff1f1045d2f1",
                     "type": "GENERATOR",
                     "name": "Peak Cone",
                     "properties": {
@@ -151,21 +151,37 @@
             ]
         },
         {
-            "id": "494d4d23-3066-41cb-ac44-e5b10a7418a6",
+            "id": "59717251-e0c9-444a-9407-51cd19437e27",
             "type": "FILTER",
             "name": "Erosion",
             "properties": {
                 "Enabled": true,
                 "Type": "Erosion",
-                "H-Iterations": 40,
-                "H-Rain Amount": 0.01,
-                "H-Sediment Capacity": 0.05,
-                "H-Erosion Rate": 0.01,
-                "H-Deposition Rate": 0.01,
-                "H-Evaporation Rate": 0.02,
-                "T-Iterations": 10,
-                "T-Strength": 0.5,
-                "T-Talus Angle": 45.0,
+                "Erosion Strength": 1.0,
+                "Erosion Seed": 1,
+                "Valleys": true,
+                "Valley Strength": 0.8,
+                "Drainage Exponent": 0.5,
+                "Valley Max Depth": 150.0,
+                "Sediment Fill": 20.0,
+                "Hillslope Softening": 0.1,
+                "Valley Iterations": 12,
+                "Valley Resolution": "256",
+                "Talus": true,
+                "Talus Angle": 35.0,
+                "Debris Depth": 4.0,
+                "Thermal Strength": 0.5,
+                "Thermal Iterations": 40,
+                "Gullies": true,
+                "Rain": 1.0,
+                "Droplet Lifetime": 64,
+                "Inertia": 0.3,
+                "Sediment Capacity": 0.3,
+                "Erosion Rate": 0.3,
+                "Deposition Rate": 0.1,
+                "Evaporation": 0.02,
+                "Brush Radius": 2.0,
+                "Gully Resolution": "1024",
                 "Smooth Sigma": 2.0,
                 "Sharpen Sigma": 2.0,
                 "Sharpen Strength": 1.0,
@@ -188,7 +204,7 @@
             "children": []
         },
         {
-            "id": "dcc8c31c-0b29-4d30-b9e6-99645db798e9",
+            "id": "f0e77ca9-01e1-44f6-8bac-ed02fbd3cf82",
             "type": "WATER",
             "name": "Water",
             "properties": {
@@ -222,7 +238,7 @@
             "children": []
         },
         {
-            "id": "c48338a2-4a34-47e9-b272-334372757906",
+            "id": "beb0cf67-b532-4031-b51e-5a19ac4cbf5a",
             "type": "MASK",
             "name": "Lowlands",
             "properties": {
@@ -252,7 +268,7 @@
             },
             "children": [
                 {
-                    "id": "48c237de-32c5-4c36-8b15-dad07421ffc8",
+                    "id": "69b4774a-93c3-4350-a180-1987ed185c4a",
                     "type": "FOLIAGE",
                     "name": "Broadleaf",
                     "properties": {
@@ -347,7 +363,7 @@
             ]
         },
         {
-            "id": "9d9acddb-357e-4945-82d1-f842d9c1b6c9",
+            "id": "1172b92f-0015-42a5-92fd-33bf2bcabd44",
             "type": "MASK",
             "name": "Highlands",
             "properties": {
@@ -377,7 +393,7 @@
             },
             "children": [
                 {
-                    "id": "38bdd015-a46c-4a08-868b-6c2208746731",
+                    "id": "8e507bb6-4306-45ac-8044-c9f5efdc342c",
                     "type": "FOLIAGE",
                     "name": "Conifers",
                     "properties": {
@@ -472,7 +488,7 @@
             ]
         },
         {
-            "id": "8c4da44c-cbda-45c0-a3bd-a3605d5d3e04",
+            "id": "de070c15-80b6-4552-ba62-c26bfe1ac864",
             "type": "GROUND_COVER",
             "name": "Ground",
             "properties": {

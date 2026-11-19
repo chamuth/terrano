@@ -7,6 +7,7 @@ dropped onto it from the Resources panel. Emits valueEdited(str) when the user c
 """
 from PyQt6.QtCore import Qt, pyqtSignal, QSize
 from PyQt6.QtWidgets import QWidget, QHBoxLayout, QLineEdit, QToolButton, QLabel
+from src.ui import icons
 
 from src.ui.asset_browser import ASSET_MIME
 
@@ -37,6 +38,7 @@ class ResourceField(QWidget):
         self.thumb.setFixedSize(22, 22)
         self.thumb.setStyleSheet("background-color: #333; border-radius: 3px;")
         self.edit = QLineEdit(str(value))
+        self.edit.setCursorPosition(0)   # show the start of long lists
         self.edit.setPlaceholderText("(none)")
         self.edit.editingFinished.connect(self._commit)
         self.edit.textChanged.connect(lambda _t: self.validate())
@@ -44,7 +46,7 @@ class ResourceField(QWidget):
         self.badge.setFixedWidth(14)
         self.badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.browse = QToolButton()
-        self.browse.setText("…")
+        self.browse.setIcon(icons.icon("library"))
         self.browse.setToolTip("Browse BeamNG assets")
         self.browse.clicked.connect(self.open_picker)
         lay.addWidget(self.thumb)
@@ -65,6 +67,7 @@ class ResourceField(QWidget):
     def setText(self, value):
         self.edit.blockSignals(True)
         self.edit.setText(str(value))
+        self.edit.setCursorPosition(0)
         self.edit.blockSignals(False)
         self._last = str(value)
         self.validate()
@@ -87,8 +90,13 @@ class ResourceField(QWidget):
         results = self.service.check_list(self.spec, self.edit.text(), self.multi)
         worst = max((r[1] for r in results), key=lambda s: SEVERITY[s], default="empty")
         sym, color = STATUS[worst]
-        self.badge.setText(sym)
-        self.badge.setStyleSheet(f"color: {color}; font-weight: bold;")
+        glyph = {"ok": "check", "mod": "warning", "missing": "error"}.get(worst)
+        if glyph:
+            self.badge.setPixmap(icons.pixmap(glyph, 14, color, self.devicePixelRatioF()))
+        else:
+            self.badge.clear()
+            self.badge.setText(sym)
+            self.badge.setStyleSheet(f"color: {color}; font-weight: bold;")
         tips = []
         for value, status, asset in results:
             if status == "ok":

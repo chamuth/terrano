@@ -1,5 +1,5 @@
 {
-    "id": "a75f2e1c-b230-4a6f-a57c-4803125767be",
+    "id": "a797bc45-032a-4d99-bfce-adf6a143c13b",
     "type": "ROOT",
     "name": "Terrain",
     "properties": {
@@ -14,7 +14,7 @@
     },
     "children": [
         {
-            "id": "aca0d415-3541-4eec-8881-294cf92a4807",
+            "id": "f6e50825-6ca0-4312-a6bc-80f33ab92a9c",
             "type": "GENERATOR",
             "name": "Plateaus",
             "properties": {
@@ -49,21 +49,37 @@
             "children": []
         },
         {
-            "id": "493422a2-fb36-4759-b2a5-11cad1ce4a59",
+            "id": "c3feb8ec-9355-4c75-9b42-e2b38cf2fd7d",
             "type": "FILTER",
             "name": "Terraces",
             "properties": {
                 "Enabled": true,
                 "Type": "Terrace",
-                "H-Iterations": 50,
-                "H-Rain Amount": 0.01,
-                "H-Sediment Capacity": 0.05,
-                "H-Erosion Rate": 0.01,
-                "H-Deposition Rate": 0.01,
-                "H-Evaporation Rate": 0.02,
-                "T-Iterations": 10,
-                "T-Strength": 0.5,
-                "T-Talus Angle": 45.0,
+                "Erosion Strength": 1.0,
+                "Erosion Seed": 1,
+                "Valleys": true,
+                "Valley Strength": 1.0,
+                "Drainage Exponent": 0.5,
+                "Valley Max Depth": 150.0,
+                "Sediment Fill": 20.0,
+                "Hillslope Softening": 0.1,
+                "Valley Iterations": 12,
+                "Valley Resolution": "256",
+                "Talus": true,
+                "Talus Angle": 35.0,
+                "Debris Depth": 4.0,
+                "Thermal Strength": 0.5,
+                "Thermal Iterations": 40,
+                "Gullies": true,
+                "Rain": 1.0,
+                "Droplet Lifetime": 64,
+                "Inertia": 0.3,
+                "Sediment Capacity": 0.3,
+                "Erosion Rate": 0.3,
+                "Deposition Rate": 0.1,
+                "Evaporation": 0.02,
+                "Brush Radius": 2.0,
+                "Gully Resolution": "1024",
                 "Smooth Sigma": 2.0,
                 "Sharpen Sigma": 2.0,
                 "Sharpen Strength": 1.0,
@@ -86,21 +102,37 @@
             "children": []
         },
         {
-            "id": "16eab24e-c37d-498d-8e84-8ff5635b25c6",
+            "id": "84b04d93-757e-43fa-812b-f4aedaaaa31f",
             "type": "FILTER",
             "name": "Wind Wear",
             "properties": {
                 "Enabled": true,
                 "Type": "Thermal",
-                "H-Iterations": 50,
-                "H-Rain Amount": 0.01,
-                "H-Sediment Capacity": 0.05,
-                "H-Erosion Rate": 0.01,
-                "H-Deposition Rate": 0.01,
-                "H-Evaporation Rate": 0.02,
-                "T-Iterations": 8,
-                "T-Strength": 0.5,
-                "T-Talus Angle": 50.0,
+                "Erosion Strength": 1.0,
+                "Erosion Seed": 1,
+                "Valleys": true,
+                "Valley Strength": 1.0,
+                "Drainage Exponent": 0.5,
+                "Valley Max Depth": 150.0,
+                "Sediment Fill": 20.0,
+                "Hillslope Softening": 0.1,
+                "Valley Iterations": 12,
+                "Valley Resolution": "256",
+                "Talus": true,
+                "Talus Angle": 50.0,
+                "Debris Depth": 4.0,
+                "Thermal Strength": 0.5,
+                "Thermal Iterations": 30,
+                "Gullies": true,
+                "Rain": 1.0,
+                "Droplet Lifetime": 64,
+                "Inertia": 0.3,
+                "Sediment Capacity": 0.3,
+                "Erosion Rate": 0.3,
+                "Deposition Rate": 0.1,
+                "Evaporation": 0.02,
+                "Brush Radius": 2.0,
+                "Gully Resolution": "1024",
                 "Smooth Sigma": 2.0,
                 "Sharpen Sigma": 2.0,
                 "Sharpen Strength": 1.0,
@@ -123,7 +155,7 @@
             "children": []
         },
         {
-            "id": "050f9009-33f4-4bdb-9d8c-e132d71457d2",
+            "id": "4e0b4528-08ba-4f3a-a4b3-71a0f411e170",
             "type": "GENERATOR",
             "name": "Dunes",
             "properties": {
@@ -158,7 +190,7 @@
             "children": []
         },
         {
-            "id": "ed095759-c50c-4ab1-8f92-912eed3a008e",
+            "id": "1df09ea4-4bb2-4c8a-b2a0-fe5cfadd20ee",
             "type": "ROAD",
             "name": "Desert Roads",
             "properties": {
@@ -176,7 +208,7 @@
                 "A Shoulder": 1.5,
                 "A Max Grade %": 6.0,
                 "A Straightness": 0.9,
-                "A Profile Smoothing": 40.0,
+                "A Profile Smoothing": 80.0,
                 "A Ditch Depth": 0.6,
                 "A Decal Material": "road_asphalt_2lane_west_coast_usa",
                 "A Overlay Material": "AsphaltRoad_variation_two_way",
@@ -195,7 +227,7 @@
                 "B Shoulder": 0.75,
                 "B Max Grade %": 10.0,
                 "B Straightness": 0.5,
-                "B Profile Smoothing": 20.0,
+                "B Profile Smoothing": 50.0,
                 "B Ditch Depth": 0.4,
                 "B Decal Material": "road_asphalt_light",
                 "B Overlay Material": "AsphaltRoad_variation_01",
@@ -254,7 +286,7 @@
             }
         },
         {
-            "id": "472af1d4-dd77-49f6-b5a1-084f3336ef08",
+            "id": "a7cc15a0-16aa-4c65-a8b3-e46b7894d9e5",
             "type": "FOLIAGE",
             "name": "Desert Scrub",
             "properties": {
@@ -347,7 +379,7 @@
             "children": []
         },
         {
-            "id": "0604eabe-f22d-4678-9070-f489c21c3a8c",
+            "id": "7d1f8de9-b43b-496a-a822-700f19e43f1f",
             "type": "GROUND_COVER",
             "name": "Desert Ground",
             "properties": {
@@ -516,7 +548,7 @@
             "children": []
         },
         {
-            "id": "75385882-7ef6-418e-befb-fea2e8309f76",
+            "id": "5e24535e-256c-40df-8bfa-6a3652e16976",
             "type": "ROADSIDE",
             "name": "Roadside",
             "properties": {

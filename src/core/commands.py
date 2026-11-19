@@ -53,18 +53,40 @@ class RenameEntityCommand(QUndoCommand):
         self.entity.name = self.old_name
 
 class PropertyChangeCommand(QUndoCommand):
-    def __init__(self, entity, prop_name, new_value):
+    """
+    One property edit. Consecutive edits of the same property of the same entity within
+    MERGE_SECONDS merge into one undo step (a slider drag or typing a number is one step);
+    undo then restores the value from before the first of them.
+    """
+    MERGE_ID = 1001
+    MERGE_SECONDS = 1.5
+
+    def __init__(self, entity, prop_name, new_value, merge=True):
         super().__init__(f"Change {prop_name}")
+        import time
         self.entity = entity
         self.prop_name = prop_name
         self.new_value = new_value
         self.old_value = entity.get_property(prop_name)
-        
+        self.merge = merge
+        self.time = time.monotonic()
+
     def redo(self):
         self.entity.set_property(self.prop_name, self.new_value)
-        
+
     def undo(self):
         self.entity.set_property(self.prop_name, self.old_value)
+
+    def id(self):
+        return self.MERGE_ID if self.merge else -1
+
+    def mergeWith(self, other):
+        if not (isinstance(other, PropertyChangeCommand) and other.merge and other.entity is self.entity
+                and other.prop_name == self.prop_name and other.time - self.time <= self.MERGE_SECONDS):
+            return False
+        self.new_value = other.new_value
+        self.time = other.time
+        return True
 
 class MoveEntityCommand(QUndoCommand):
     def __init__(self, entity, new_parent, new_index):

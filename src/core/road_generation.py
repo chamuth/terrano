@@ -860,6 +860,145 @@ def _merge_collinear(pts):
     return pts[keep]
 
 
+BENCH_SLOPE = 1.0      # side slope between two road benches (a 1:1 cut), for leg separation
+
+
+def _separate_legs(road, params, others=(), iterations=80):
+    """
+    Push apart stretches of one road that fold back alongside each other (switchback legs) closer
+    than two benches need: road widths and shoulders plus room for the slope between their
+    heights (|dh| / BENCH_SLOPE). Narrow hairpins otherwise leave legs a few metres apart at very
+    different heights; the second stamp then cuts a cliff into the first. Moves are smoothed along
+    the road and fade to zero at both ends (destination, junction). Returns True if it moved.
+    others: [(points, heights, params, is_parent)] of roads already profiled; this road also keeps
+    bench room from them (they stay put), except its own junction approach to the parent.
+    """
+    from scipy.spatial import cKDTree
+    pts = np.asarray(road.points, dtype=np.float64).copy()
+    h = np.asarray(road.heights, dtype=np.float64)
+    if len(pts) < 8 or len(h) != len(pts):
+        return False
+    s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
+    spacing = max(float(s[-1]) / (len(pts) - 1), 1e-6)
+    base = params.width + 2.0 * params.shoulder + 1.0
+    radius = min(base + float(h.max() - h.min()) / BENCH_SLOPE, base + 40.0)
+    ends = np.clip(np.minimum(s, s[-1] - s) / (3.0 * base), 0.0, 1.0)[:, None]
+    moved = False
+    for _ in range(iterations):
+        disp = np.zeros_like(pts)
+        count = np.zeros(len(pts))
+        pairs = cKDTree(pts).query_pairs(r=radius, output_type="ndarray")
+        if len(pairs):
+            i, j = pairs[:, 0], pairs[:, 1]
+            diff = pts[i] - pts[j]
+            d = np.linalg.norm(diff, axis=1)
+            need = base + np.abs(h[i] - h[j]) / BENCH_SLOPE
+            # Folded pairs only: far apart along the road but close in plan (not one straight stretch)
+            bad = (d < need) & (d < 0.7 * np.abs(s[i] - s[j])) & (d > 1e-6)
+            if bad.any():
+                i, j, diff, d, need = i[bad], j[bad], diff[bad], d[bad], need[bad]
+                # 0.75 of the shortfall each: the smoothing below damps it, this converges in ~20 steps
+                push = diff / d[:, None] * (0.75 * (need - d))[:, None]
+                np.add.at(disp, i, push)
+                np.add.at(disp, j, -push)
+                np.add.at(count, i, 1.0)
+                np.add.at(count, j, 1.0)
+        for opts, oh, op, is_parent in others:
+            ob = params.width / 2.0 + params.shoulder + op.width / 2.0 + op.shoulder + 1.0
+            r_o = min(ob + float(np.abs(h).max() + np.abs(oh).max()), ob + 40.0)
+            hits = cKDTree(opts).query_ball_point(pts, r=r_o)
+            for a, lst in enumerate(hits):
+                if not lst or (is_parent and s[-1] - s[a] < 3.0 * ob):
+                    continue
+                lst = np.asarray(lst)
+                diff = pts[a] - opts[lst]
+                d = np.linalg.norm(diff, axis=1)
+                need = ob + np.abs(h[a] - oh[lst]) / BENCH_SLOPE
+                bad = (d < need) & (d > 1e-6)
+                if bad.any():
+                    k = np.argmax(need[bad] - d[bad])
+                    dd, dv, nd = d[bad][k], diff[bad][k], need[bad][k]
+                    disp[a] += dv / dd * (nd - dd)       # only this road moves
+                    count[a] += 1.0
+        if not count.any():
+            break
+        disp /= np.maximum(count, 1.0)[:, None]
+        disp = sp_ndimage.gaussian_filter1d(disp, max(base / spacing, 1.0), axis=0, mode="nearest")
+        pts += disp * ends
+        moved = True
+    if moved:
+        road.points = pts
+    return moved
+
+
+def _merge_junction(pts, h, parent, params, pparams, max_dh, px=0.0, sigma=0.0, spans=()):
+    """
+    The last samples of a joining road that lie on its parent's surface (within its half width and
+    shoulder) take the parent's height there, and the profile before them is grade-limited towards
+    the first of them. Pinning only the very end left the junction mouth up to the grade limit
+    times its length off the parent, which the parent's stamp then cut into a step.
+    """
+    from scipy.spatial import cKDTree
+    if parent.heights is None or len(parent.points) < 2 or len(pts) < 3:
+        return h
+    dense = resample_polyline(parent.points, 1.0)
+    dist = cKDTree(dense).query(pts)[0]
+    from src.core.road_carving import FLAT_PIXELS
+    flat = max(pparams.shoulder, FLAT_PIXELS * px)      # the parent's flat strip (carve_roads)
+    on = dist <= pparams.width / 2.0 + flat + params.width / 2.0
+    if not on[-1]:
+        return h
+    t = len(pts) - 1
+    while t > 0 and on[t - 1]:
+        t -= 1
+    if t >= len(pts) - 1:
+        return h
+    h = np.array(h, dtype=np.float64, copy=True)
+    # Exact heights on the parent's centreline for the merged samples (few of them)
+    merged = np.array([value_at_param(parent.heights, nearest_on_polyline(parent.points, q)[1])
+                       for q in pts[t:]])
+    # Ease the approach onto the parent's surface over ~3 smoothing lengths (a smoothstep, no
+    # corner); the clamp only acts if that would be steeper than the max grade
+    span = max(int(round(3.0 * sigma)), 3)
+    idx = np.arange(t + 1)
+    x = np.clip((idx - (t - span)) / span, 0.0, 1.0)
+    h[:t + 1] += (merged[0] - h[t]) * x * x * (3.0 - 2.0 * x)
+    h[t:] = merged
+    h[:t + 1] = _clamp_grade(h[:t + 1], max_dh[:t], pin_end=h[t])
+    return h
+
+
+def _trim_parallel_approach(road, parent, classes, px=0.0):
+    """
+    A joining road whose last stretch runs inside its parent's corridor (beside it, closer than
+    their half widths plus shoulders) would share the parent's surface at another height: the
+    parent's stamp then cuts a step into it. Cut such a tail where the road enters the corridor;
+    compute_profiles snaps the new end onto the parent's centreline, a short straight link.
+    A normal (steep-angle) approach is only ~one corridor width long and is left alone.
+    """
+    from scipy.spatial import cKDTree
+    pts = np.asarray(road.points, dtype=np.float64)
+    if len(pts) < 4 or parent is None or len(parent.points) < 2:
+        return pts
+    from src.core.road_carving import FLAT_PIXELS
+    pp, cp = road_params(parent, classes), road_params(road, classes)
+    # The parent's flat strip (carve_roads) plus this road's half width and shoulder
+    clearance = (pp.width / 2.0 + max(pp.shoulder, FLAT_PIXELS * px) + cp.width / 2.0 + cp.shoulder + 1.0)
+    dense = resample_polyline(parent.points, 1.0)
+    dist = cKDTree(dense).query(pts)[0]
+    outside = np.flatnonzero(dist > clearance)
+    if outside.size == 0:
+        return pts
+    last_out = int(outside[-1])
+    if last_out >= len(pts) - 2:
+        return pts
+    tail = np.linalg.norm(np.diff(pts[last_out:], axis=0), axis=1).sum()
+    if tail <= 1.5 * clearance:
+        return pts
+    # Keep the first sample inside the corridor; its end is snapped onto the parent later
+    return pts[:last_out + 2].copy()
+
+
 def _clamp_grade(h, max_dh, pin_end=None):
     """Limit |h[i+1]-h[i]| <= max_dh[i] (per segment); forward then backward pass.
     The backward pass starts at the (optionally pinned) end, so the result satisfies
@@ -887,16 +1026,27 @@ def _clamp_grade(h, max_dh, pin_end=None):
 def _vertical_curves(h, sigma, max_dh, pin=None, spans=(), env=None):
     """Round the profile's crests and dips (the grade clamp leaves kinks there, which throw cars
     at speed): a Gaussian pass of `sigma` samples, which never steepens the profile past its
-    max grade. The junction end stays pinned, bridge decks stay straight and above water."""
+    max grade. The junction end stays pinned and bridge decks stay above water. Decks are rounded
+    too: kept straight, their ends made a sharp crest or dip at every abutment."""
     if sigma < 0.5 or len(h) < 3:
         return h
-    hs = sp_ndimage.gaussian_filter1d(np.asarray(h, dtype=np.float64), sigma, mode="nearest")
+    w = None
     if pin is not None:
-        w = np.clip(1.0 - (len(hs) - 1 - np.arange(len(hs))) / max(3.0 * sigma, 1.0), 0.0, 1.0)
-        hs = hs + (pin - hs[-1]) * w
-    for a, b in spans:
-        hs[a:b + 1] = np.linspace(hs[a], hs[b], b - a + 1)
+        w = np.clip(1.0 - (len(h) - 1 - np.arange(len(h))) / max(3.0 * sigma, 1.0), 0.0, 1.0)
+
+    def smooth(x):
+        x = sp_ndimage.gaussian_filter1d(np.asarray(x, dtype=np.float64), sigma, mode="nearest")
+        return x if w is None else x + (pin - x[-1]) * w
+
+    hs = smooth(h)
     if env is not None:
+        # Lifting the deck to clear water with the bare envelope (max-grade ramps) leaves a sharp
+        # hump; a smooth cover of it (max filter, then Gaussian: still >= env) alternated with the
+        # smoothing lifts it in one long crest
+        cover = sp_ndimage.gaussian_filter1d(
+            sp_ndimage.maximum_filter1d(env, size=int(6.0 * sigma) + 1, mode="nearest"), sigma, mode="nearest")
+        for _ in range(3):
+            hs = smooth(np.maximum(hs, cover))
         hs = np.maximum(hs, env)
     # Deck ends, the junction blend and uneven sample spacing: back within max grade
     hs = _clamp_grade(hs, max_dh, pin)
@@ -967,6 +1117,74 @@ def find_bridge_spans(pts, terrain, h_free, water, ds, bridge, join_end):
     return spans
 
 
+def _profile_one(road, network, hm, n, size, ds, classes, max_deviation, bridge, wl):
+    """Resample one road and compute its heights and bridge spans (in place)."""
+    params = road_params(road, classes)
+    if road.join_road is not None:
+        road.points = _trim_parallel_approach(road, network.roads[road.join_road], classes, size / (n - 1))
+    pts = resample_polyline(road.points, ds)
+    road.points = pts
+    road.bridges = []
+    cr = world_to_pixel(pts, size, n)
+    terrain = sp_ndimage.map_coordinates(hm, [cr[:, 1], cr[:, 0]], order=1, mode="nearest")
+    h = sp_ndimage.gaussian_filter1d(terrain, max(params.profile_smoothing / ds, 0.1),
+                                     mode="nearest")
+    pin = None
+    if road.join_road is not None:
+        parent = network.roads[road.join_road]
+        # Parent was resampled for carving: re-snap onto its final centreline
+        jp, param = nearest_on_polyline(parent.points, pts[-1])
+        pts[-1] = jp
+        road.join_param = param
+        pin = value_at_param(parent.heights, param)
+        s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
+        blend = max(2.0 * params.profile_smoothing, 10.0)
+        w = np.clip(1.0 - (s[-1] - s) / blend, 0.0, 1.0)
+        h = h + (pin - h[-1]) * w
+    max_dh = params.max_grade * np.linalg.norm(np.diff(pts, axis=0), axis=1)
+    h = _clamp_grade(h, max_dh, pin)
+
+    water = None
+    if wl is not None:
+        wcr = world_to_pixel(pts, size, wl.shape[0])
+        water = sp_ndimage.map_coordinates(wl, [wcr[:, 1], wcr[:, 0]], order=0, mode="nearest")
+    spans = find_bridge_spans(pts, terrain, h, water, ds, bridge, road.join_road is not None)
+
+    if spans:
+        # Straight deck between the span ends, clear of water
+        h = h.copy()
+        lift = np.full(len(h), -np.inf)
+        dev = np.full(len(h), np.inf if max_deviation is None else float(max_deviation))
+        for a, b in spans:
+            # Deck ends sit on the ground at the abutments (the smoothed profile dips
+            # towards the gap), straight in between
+            ha, hb = max(h[a], terrain[a]), max(h[b], terrain[b])
+            h[a:b + 1] = np.linspace(ha, hb, b - a + 1)
+            dev[a:b + 1] = np.inf
+            if water is not None:
+                wet = water[a:b + 1] > terrain[a:b + 1]
+                lift[a:b + 1] = np.where(wet, water[a:b + 1] + bridge.water_clearance, -np.inf)
+        env = _lipschitz_envelope(lift, max_dh) if np.isfinite(lift).any() else None
+        if env is not None:
+            h = np.maximum(h, env)
+        if max_deviation is not None:
+            for _ in range(3):
+                h = _clamp_grade(np.clip(h, terrain - dev, terrain + dev), max_dh, pin)
+                if env is not None:
+                    h = np.maximum(h, env)
+        road.bridges = spans
+    elif max_deviation is not None:
+        for _ in range(3):
+            h = _clamp_grade(np.clip(h, terrain - max_deviation, terrain + max_deviation),
+                             max_dh, pin)
+    h = _vertical_curves(h, params.profile_smoothing / ds, max_dh, pin, road.bridges, env if spans else None)
+    if road.join_road is not None:
+        h = _merge_junction(pts, h, network.roads[road.join_road], params, road_params(
+            network.roads[road.join_road], classes), max_dh, size / (n - 1),
+            params.profile_smoothing / ds, road.bridges)
+    road.heights = h
+
+
 def compute_profiles(network, heightmap, size, classes, max_deviation=None, cancel=None, bridge=None,
                      water_level=None):
     """
@@ -989,64 +1207,17 @@ def compute_profiles(network, heightmap, size, classes, max_deviation=None, canc
     wl = None
     if water_level is not None:
         wl = np.nan_to_num(np.asarray(water_level, dtype=np.float64), nan=-1e9)
-    for road in network.roads:
+    for index, road in enumerate(network.roads):
         cancel()
-        params = road_params(road, classes)
-        pts = resample_polyline(road.points, ds)
-        road.points = pts
-        road.bridges = []
-        cr = world_to_pixel(pts, size, n)
-        terrain = sp_ndimage.map_coordinates(hm, [cr[:, 1], cr[:, 0]], order=1, mode="nearest")
-        h = sp_ndimage.gaussian_filter1d(terrain, max(params.profile_smoothing / ds, 0.1),
-                                         mode="nearest")
-        pin = None
-        if road.join_road is not None:
-            parent = network.roads[road.join_road]
-            # Parent was resampled for carving: re-snap onto its final centreline
-            jp, param = nearest_on_polyline(parent.points, pts[-1])
-            pts[-1] = jp
-            road.join_param = param
-            pin = value_at_param(parent.heights, param)
-            s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
-            blend = max(2.0 * params.profile_smoothing, 10.0)
-            w = np.clip(1.0 - (s[-1] - s) / blend, 0.0, 1.0)
-            h = h + (pin - h[-1]) * w
-        max_dh = params.max_grade * np.linalg.norm(np.diff(pts, axis=0), axis=1)
-        h = _clamp_grade(h, max_dh, pin)
-
-        water = None
-        if wl is not None:
-            wcr = world_to_pixel(pts, size, wl.shape[0])
-            water = sp_ndimage.map_coordinates(wl, [wcr[:, 1], wcr[:, 0]], order=0, mode="nearest")
-        spans = find_bridge_spans(pts, terrain, h, water, ds, bridge, road.join_road is not None)
-
-        if spans:
-            # Straight deck between the span ends, clear of water
-            h = h.copy()
-            lift = np.full(len(h), -np.inf)
-            dev = np.full(len(h), np.inf if max_deviation is None else float(max_deviation))
-            for a, b in spans:
-                # Deck ends sit on the ground at the abutments (the smoothed profile dips
-                # towards the gap), straight in between
-                ha, hb = max(h[a], terrain[a]), max(h[b], terrain[b])
-                h[a:b + 1] = np.linspace(ha, hb, b - a + 1)
-                dev[a:b + 1] = np.inf
-                if water is not None:
-                    wet = water[a:b + 1] > terrain[a:b + 1]
-                    lift[a:b + 1] = np.where(wet, water[a:b + 1] + bridge.water_clearance, -np.inf)
-            env = _lipschitz_envelope(lift, max_dh) if np.isfinite(lift).any() else None
-            if env is not None:
-                h = np.maximum(h, env)
-            if max_deviation is not None:
-                for _ in range(3):
-                    h = _clamp_grade(np.clip(h, terrain - dev, terrain + dev), max_dh, pin)
-                    if env is not None:
-                        h = np.maximum(h, env)
-            road.bridges = spans
-        elif max_deviation is not None:
-            for _ in range(3):
-                h = _clamp_grade(np.clip(h, terrain - max_deviation, terrain + max_deviation),
-                                 max_dh, pin)
-        h = _vertical_curves(h, params.profile_smoothing / ds, max_dh, pin, road.bridges, env if spans else None)
-        road.heights = h
+        _profile_one(road, network, hm, n, size, ds, classes, max_deviation, bridge, wl)
+        # Switchback legs that ended up side by side at different heights can't both be built:
+        # push them apart until each pair has room for the slope between the two benches
+        done = [(r.points, r.heights, road_params(r, classes), r is parent)
+                for r in network.roads[:index] if r.heights is not None and len(r.points) > 1
+                for parent in [network.roads[road.join_road] if road.join_road is not None else None]]
+        for _round in range(3):
+            moved = _separate_legs(road, road_params(road, classes), done)
+            if not moved:
+                break
+            _profile_one(road, network, hm, n, size, ds, classes, max_deviation, bridge, wl)
     return network
