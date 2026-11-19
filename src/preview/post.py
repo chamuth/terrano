@@ -417,8 +417,7 @@ out vec4 f_color;
 uniform sampler2D u_cur;
 uniform sampler2D u_hist;
 uniform sampler2D u_depth;
-uniform mat4 u_inv_vp;           // this frame, unjittered
-uniform mat4 u_prev_vp;          // last frame, unjittered
+uniform mat4 u_reproj;           // last frame's vp x inverse(this frame's vp), both unjittered
 uniform vec2 u_texel;
 uniform float u_reset;
 vec3 to_ycocg(vec3 c) { return vec3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b,
@@ -461,9 +460,7 @@ void main() {
         }
     m1 /= 9.0;
     vec3 sigma = sqrt(max(m2 / 9.0 - m1 * m1, 0.0));
-    vec4 w = u_inv_vp * vec4(v_uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
-    w /= w.w;
-    vec4 pp = u_prev_vp * w;
+    vec4 pp = u_reproj * vec4(v_uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
     vec2 puv = pp.xy / pp.w * 0.5 + 0.5;
     if (u_reset > 0.5 || any(lessThan(puv, vec2(0.0))) || any(greaterThan(puv, vec2(1.0)))) {
         f_color = vec4(c, 1.0);
@@ -762,8 +759,12 @@ class PostChain:
             _u(p, "u_cur", 0)
             _u(p, "u_hist", 1)
             _u(p, "u_depth", 2)
-            _u(p, "u_inv_vp", _m(np.linalg.inv(vp)))
-            _u(p, "u_prev_vp", _m(self.prev_vp if self.prev_vp is not None else vp))
+            # Combined in float64: with a still camera this is the identity, so the history is read
+            # exactly at pixel centres. Two float32 matrices in the shader drifted by a fraction of a
+            # pixel, and resampling the history there every frame blurred the image cumulatively.
+            vp64 = np.asarray(vp, np.float64)
+            prev = self.prev_vp if self.prev_vp is not None else vp64
+            _u(p, "u_reproj", _m(prev @ np.linalg.inv(vp64)))
             _u(p, "u_texel", (1.0 / w, 1.0 / h))
             _u(p, "u_reset", 1.0 if (reset or not self.history_valid or self.prev_vp is None) else 0.0)
             self._vaos[p].render(mgl.TRIANGLES, vertices=3)

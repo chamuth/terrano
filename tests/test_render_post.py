@@ -5,6 +5,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -145,6 +146,38 @@ class TestPostGL(unittest.TestCase):
                 self.assertLess(np.abs(got - want).max(), 3.0, mode)
                 target.release()
         finally:
+            pc.release()
+            ctx.release()
+
+    def test_taa_keeps_a_still_image_sharp(self):
+        # A camera 2 km from the origin, as in a real level: reprojecting through two float32
+        # matrices drifted by a fraction of a pixel and blurred the history a little every frame
+        ctx = gl_context(self)
+        from src.preview import camera as cam_mod
+        from src.preview.post import PostChain
+        W, H = 1280, 16                 # the drift in pixels grows with the width
+        cam = cam_mod.Camera(mode="fly", position=(1960.3, 727.3, 310.0), yaw=124.9, pitch=-4.0, fov=60)
+        proj = cam.projection(W / H, 300.0, 4096.0)
+        vp = proj @ cam.view()
+        yy, xx = np.mgrid[0:H, 0:W]
+        img = np.where((xx + yy) % 2 == 0, 4.0, 0.25)[..., None] * np.ones(3)
+        pc = PostChain(ctx, lambda prog, content: ctx.vertex_array(prog, content, skip_errors=True))
+        target = ctx.framebuffer(ctx.renderbuffer((W, H), 4))
+        try:
+            out = {}
+            for taa in (False, True):
+                for _ in range(40):  # (the sharpen after TAA is off: compare the resolve alone)
+                    pc.begin(W, H)
+                    pc.main_fbo.clear(0, 0, 0, 1, depth=0.9995)
+                    pc.direct.write(np.dstack([img, np.ones((H, W))]).astype("f2").tobytes())
+                    with mock.patch.object(post, "TAA_SHARPEN", 0.0):
+                        pc.finish(target, proj, vp, {"ao": False, "taa": taa, "auto_exposure": False, "ev": 0.0,
+                                                     "tonemap": "Neutral"}, ev_pre=14.0, dt=0.016)
+                out[taa] = np.frombuffer(target.read(components=1), np.uint8).reshape(H, W).astype(float)
+            contrast = {k: v[(xx + yy) % 2 == 0].mean() - v[(xx + yy) % 2 == 1].mean() for k, v in out.items()}
+            self.assertGreater(contrast[True], 0.95 * contrast[False], contrast)
+        finally:
+            target.release()
             pc.release()
             ctx.release()
 
