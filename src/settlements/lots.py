@@ -187,7 +187,8 @@ def footprint(template, catalog=None):
 def _wrap(kind, ref, catalog, yaw_offset):
     """One shape or prefab as a template centred on its footprint, front turned by yaw_offset."""
     obj = LotObject(kind, ref, np.zeros(3), np.radians(yaw_offset))
-    t = LotTemplate(name=prefab_stem(ref) if kind == "prefab" else os.path.basename(ref).rsplit(".", 1)[0],
+    t = LotTemplate(name=prefab_stem(ref) if kind == "prefab" else
+                    ref if kind == "forest_item" else os.path.basename(ref).rsplit(".", 1)[0],
                     objects=[obj], roles=())
     x0, y0, x1, y1 = footprint(t, catalog)
     obj.pos = np.array([-(x0 + x1) / 2, -(y0 + y1) / 2, 0.0])
@@ -195,9 +196,10 @@ def _wrap(kind, ref, catalog, yaw_offset):
     return t
 
 
-def resolve_lot(ref, catalog=None, yaw_offset=0.0):
+def resolve_lot(ref, catalog=None, yaw_offset=0.0, forest_items=False):
     """LotTemplate for a field value: a lot template name (built in or in the asset library), a prefab
-    path or a shape path; None if unknown."""
+    path or a shape path; None if unknown. With forest_items, a name that is no lot template but a
+    forest item of the asset library is wrapped too (Props)."""
     ref = str(ref or "").strip()
     if not ref:
         return None
@@ -213,6 +215,8 @@ def resolve_lot(ref, catalog=None, yaw_offset=0.0):
                 t = template_from_dict(json.loads(_read(catalog, a.vpath)), a.vpath)
             except Exception:
                 t = None
+    if t is None and forest_items and catalog is not None and catalog.find("forest_item", ref) is not None:
+        t = _wrap("forest_item", ref, catalog, yaw_offset)
     return t
 
 

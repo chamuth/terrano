@@ -426,6 +426,8 @@ class InspectorPanel(QWidget):
             self.scroll_layout.addWidget(self._build_road_edit_controls())
         if ent.entity_type == EntityType.SETTLEMENT and self.editor_window:
             self.scroll_layout.addWidget(self._build_site_edit_controls())
+        if ent.entity_type == EntityType.PROPS and self.editor_window:
+            self.scroll_layout.addWidget(self._build_prop_edit_controls())
 
         collapsed = self._collapsed_groups()
         defaults = default_values(ent)
@@ -706,6 +708,56 @@ class InspectorPanel(QWidget):
             hint.setObjectName("hint")
             layout.addWidget(hint)
             clear = QPushButton(icons.icon("delete"), "Clear Hand-placed")
+            clear.clicked.connect(editor.clear_all)
+            layout.addWidget(clear)
+        return box
+
+    def _build_prop_edit_controls(self):
+        """Place / move / turn a Props node's hand-placed objects; edit the selected one."""
+        from src.ui.prop_editor import TOOLS
+        ew = self.editor_window
+        editing = getattr(ew, "is_road_edit_mode", False) and getattr(ew, "active_editor", None) is ew.prop_editor
+        box = QWidget()
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(0, 2, 0, 6)
+        layout.addWidget(self._mode_button(editing, "Place Objects", "Stop Placing Objects", "props",
+                                           ew.start_road_edit, ew.stop_road_edit))
+        ent = self.current_entity
+        summary = QLabel(f"Hand-placed: {len(ent.manual['props'])} objects")
+        summary.setObjectName("hint")
+        layout.addWidget(summary)
+        for w in getattr(ent, "warnings", []):
+            warn = QLabel(w)
+            warn.setObjectName("hint")
+            warn.setWordWrap(True)
+            layout.addWidget(warn)
+        if editing:
+            editor = ew.prop_editor
+            row = QHBoxLayout()
+            row.setSpacing(2)
+            group = QButtonGroup(box)
+            group.setExclusive(True)
+            for t in TOOLS:
+                b = QToolButton()
+                b.setIcon(icons.icon("props" if t == TOOLS[0] else "select"))
+                b.setText(t)
+                b.setToolTip(t)
+                b.setCheckable(True)
+                b.setChecked(t == editor.tool)
+                b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+                b.clicked.connect(lambda _c=False, tool=t: editor.set_tool(tool))
+                group.addButton(b)
+                row.addWidget(b)
+            row.addStretch()
+            layout.addLayout(row)
+            hint = QLabel("Click the terrain to place the node's Asset (below). Drag a handle to move it, Q / E "
+                          "turn the selected object by 15 deg, Del deletes it. The white arrow is its front.")
+            hint.setWordWrap(True)
+            hint.setObjectName("hint")
+            layout.addWidget(hint)
+            from src.ui.widgets.prop_panel import PropPanel
+            layout.addWidget(PropPanel(editor, self._asset_service(), box))
+            clear = QPushButton(icons.icon("delete"), "Clear All Objects")
             clear.clicked.connect(editor.clear_all)
             layout.addWidget(clear)
         return box

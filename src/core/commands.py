@@ -164,3 +164,10 @@ class EditSettlementDataCommand(EditRoadDataCommand):
 
     def __init__(self, entity, old_data, new_data, text="Edit Sites"):
         super().__init__(entity, old_data, new_data, text)
+
+
+class EditPropsDataCommand(EditRoadDataCommand):
+    """Snapshot-based undo for a Props node's hand-placed objects (PropsEntity.manual)."""
+
+    def __init__(self, entity, old_data, new_data, text="Edit Props"):
+        super().__init__(entity, old_data, new_data, text)
