@@ -85,7 +85,7 @@ def decal_ribbon(decal, height_fn=None, across=None):
         zz = np.asarray(height_fn(flat), np.float64)
     pos = np.column_stack([flat, zz + DECAL_LIFT]).astype(np.float32)
     tl = float(decal.get("textureLength") or 5.0)
-    u = np.tile(f + 0.5, len(xy))
+    u = np.tile(0.5 - f, len(xy))                         # BeamNG: u = 0 on the left of travel
     v = np.repeat(s / max(tl, 1e-3), cols)
     fade = decal.get("startEndFade") or [0, 0]
     alpha = np.ones(len(xy))

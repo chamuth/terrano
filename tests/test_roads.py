@@ -257,10 +257,14 @@ class TestDrivableSurfaces(unittest.TestCase):
             d = np.full((n, n), np.inf)
             d[proj[0], proj[1]] = proj[2] * px
             return float(d[rows, cols].max())
-        fine = beamng.terrain_layer_map([ent], n, "Grass", road_masks=masks)
-        coarse = beamng.terrain_layer_map([ent], n, "Grass")
-        self.assertLess(farthest(fine), hw + px)
-        self.assertGreater(farthest(coarse), hw + 1.0)
+        fine = beamng.terrain_layer_map([ent], n, "Grass", road_masks=masks, size=SIZE)
+        coarse = beamng.terrain_layer_map([ent], n, "Grass", size=SIZE)
+        # The road material covers the shoulder plus one terrain square (wheels at the edge line
+        # stay on the road's ground model), and no further
+        shoulder = ent.class_params()["B"].shoulder
+        self.assertLess(farthest(fine), hw + shoulder + 2 * px)
+        self.assertGreater(farthest(fine), hw + shoulder)
+        self.assertGreater(farthest(coarse), farthest(fine) + 1.0)
 
 
 class TestRoadEntity(unittest.TestCase):

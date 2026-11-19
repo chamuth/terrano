@@ -127,9 +127,10 @@ class TestRoadDecals(unittest.TestCase):
             nd = np.array(o["nodes"])
             self.assertEqual(nd[0, 3], p.edge_width)
             z = nd[:, 1] - SIZE / 2
-            np.testing.assert_allclose(np.abs(z), p.width / 2, atol=0.05)   # centred on the surface edge
-            # Like stock levels, the road is on the right of the edge decal's direction (the
-            # textures fade towards the road)
+            # On the verge like stock levels: the hard edge at the asphalt, the fade outside
+            np.testing.assert_allclose(np.abs(z), p.width / 2 + beamng.EDGE_DECAL_OUTSET * p.edge_width, atol=0.05)
+            # Like stock levels, the road is on the right of the edge decal's direction (BeamNG lays
+            # u = 0, the textures' faded side, on the left)
             d = nd[-1, :2] - nd[0, :2]
             rn = np.array([d[1], -d[0]])
             self.assertGreater(float(np.dot(np.array([nd[0, 0], SIZE / 2]) - nd[0, :2], rn)), 0, o["name"])

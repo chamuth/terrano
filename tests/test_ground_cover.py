@@ -276,8 +276,8 @@ class TestGroundCoverExport(unittest.TestCase):
         layers = ter["layers"]
         # Ground cover materials appear where painted; road surfaces win
         on_road = np.zeros((N, N), bool)
-        for m in roads.road_masks.values():
-            on_road |= m >= 128
+        for c, m in roads.road_masks.items():      # the road material covers the shoulders too
+            on_road |= beamng._road_paint(m >= 128, roads.class_params()[c].shoulder, SIZE, N)
         for i, layer in enumerate(gc.layer_params()):
             painted = (gc.index_map == i) & ~on_road
             if painted.sum() > 50 and layer.material in mats:

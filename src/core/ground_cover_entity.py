@@ -13,21 +13,22 @@ from src.core.foliage import moisture_field, preceding_erosion_maps, with_erosio
 # `grass`: GroundCover presets of official levels ("<level>/<name>"); the export copies them and grows
 # them on the layer's material.
 LAYER_DEFAULTS = [
-    dict(material="Grass", color="#6a9a4a",                                      # base
+    dict(material="Grass", color="#5f6b3a",                                      # base
          grass="italy/small_grass_green_close, italy/small_grass_green_distant"),
-    dict(material="Grass2", color="#8db35a", coverage=40.0, noise=150.0,         # meadow variant
+    dict(material="Grass2", color="#6d7841", coverage=40.0, noise=150.0,         # meadow variant
          grass="italy/long_grass_green_distant, italy/flowers"),
-    dict(material="Grass3", color="#bfae62", moisture_max=0.2, height_min=45.0,   # dry upland grass
-         coverage=60.0, noise=250.0, grass="italy/small_grass_dry_close, italy/long_dry_grass_distant"),
-    dict(material="forest_floor", color="#5c4a32", forest="Under Forest",
+    dict(material="Grass3", color="#9a8a58", moisture_max=0.3, coverage=45.0,     # dry grass: patches on
+         noise=300.0, blend=0.7,                                                  # dry ground, any height
+         grass="italy/small_grass_dry_close, italy/long_dry_grass_distant"),
+    dict(material="forest_floor", color="#4c4030", forest="Under Forest",
          grass="east_coast_usa/fern1, east_coast_usa/Forest_weed",
          decals="nat_decals_fallen_leaves_01_decal", decal_rate=25.0, decal_size=4.0),
-    dict(material="dirt_grass", color="#9a8656", road_max=4.0, grass="italy/weed_02"),   # road verges
-    dict(material="Mud", color="#4a3a28", moisture_min=0.85, slope_max=8.0, curvature=CURVATURE_OPTIONS[1],
+    dict(material="dirt_grass", color="#7c6e50", road_max=4.0, grass="italy/weed_02"),   # road verges
+    dict(material="Mud", color="#463b2c", moisture_min=0.85, slope_max=8.0, curvature=CURVATURE_OPTIONS[1],
          decals="dirty_ground", decal_rate=20.0, decal_size=8.0),
-    dict(material="RockyDirt", color="#8c8274", slope_min=30.0, grass="italy/weed_03",
+    dict(material="RockyDirt", color="#7a7264", slope_min=30.0, grass="italy/weed_03",
          decals="nat_decals_rocks_01_decal", decal_rate=10.0, decal_size=6.0),
-    dict(material="rock", color="#6c6c6c", slope_min=45.0),
+    dict(material="rock", color="#6d6a65", slope_min=45.0),
 ]
 
 
@@ -89,7 +90,7 @@ class GroundCoverEntity(Entity):
             self.define_property(f"{p} Erosion Map", str, "Any", options=list(EROSION_OPTIONS), group=g)
             self.define_property(f"{p} Erosion Min", float, 0.2, 0.0, 1.0, group=g)
             self.define_property(f"{p} Erosion Max", float, 1.0, 0.0, 1.0, group=g)
-            self.define_property(f"{p} Blend", float, 0.5, 0.0, 1.0, group=g)
+            self.define_property(f"{p} Blend", float, d.get("blend", 0.5), 0.0, 1.0, group=g)
             # Export-only: DecalData scattered over the layer (src/exporters/ground_decals.py)
             self.define_property(f"{p} Decals", str, d.get("decals", ""), group=g, affects_output=False,
                                  resource="decal", multi=True)

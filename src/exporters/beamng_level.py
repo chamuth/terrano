@@ -164,9 +164,21 @@ def choose_spawn(road_entities, heightmap, size, spawn=None):
     else:
         roads = [r for e in road_entities for r in e.network.roads if len(r.points) > 4]
         roads.sort(key=lambda r: ("ABC".index(r.cls), -r.length()))
+        # On the main street of the largest town, when the roads were built around settlements
+        sites = [s for e in road_entities if hasattr(e, "preceding_settlements")
+                 for s in e.preceding_settlements() if s.kind in ("Town", "Village", "Hamlet")]
+        town = max(sites, key=lambda s: ({"Town": 2, "Village": 1}.get(s.kind, 0), s.radius), default=None)
+        at = None
+        if town is not None:
+            c = np.asarray(town.center, np.float64)
+            near = [(float(np.min(np.hypot(*(r.points - c).T))), r) for r in roads if r.cls == town.cls]
+            if near and min(near, key=lambda x: x[0])[0] < town.radius:
+                r = min(near, key=lambda x: x[0])[1]
+                at = int(np.argmin(np.hypot(*(r.points - c).T)))
+                roads = [r] + [q for q in roads if q is not r]
         if roads:
             r = roads[0]
-            i = len(r.points) // 2
+            i = len(r.points) // 2 if at is None else at
             bridged = any(a <= i <= b for a, b in r.bridges)
             if bridged:     # avoid spawning on a bridge deck
                 free = [k for k in range(len(r.points)) if not any(a <= k <= b for a, b in r.bridges)]
@@ -486,6 +498,11 @@ def ground_layer_colors(ground_entities, rename=None):
     return {k: v for k, v in out.items() if v}
 
 
+# Brightest base colour channel for organic soils (by groundmodel): their own textures average out
+# bright orange-brown, which reads as yellow under the sun next to grass.
+ORGANIC_MAX_VALUE = {"FOREST_FLOOR": 0.33, "MUD": 0.30, "LEAVES": 0.33}
+
+
 def material_base_colors(catalog, terrain_defs, layer_colors=None, source_levels=None, skip_prefix=None):
     """
     {material name lower: (rgb 0..255, roughness 0..1)}: the colour and roughness each terrain
@@ -528,6 +545,10 @@ def material_base_colors(catalog, terrain_defs, layer_colors=None, source_levels
         else:
             col = own or avg(obj.get("baseColorDetailTex"))
         rgb = tuple(int(round(c * 255)) for c in (col or (0.42, 0.40, 0.33, 1.0))[:3])
+        cap = ORGANIC_MAX_VALUE.get(str(obj.get("groundmodelName") or "").upper())
+        if cap is not None and max(rgb) > cap * 255:   # leaf litter and mud are dark, not orange
+            k = cap * 255 / max(rgb)
+            rgb = tuple(int(round(c * k)) for c in rgb)
         rough = None
         tex = obj.get("roughnessBaseTex") if avg(obj.get("roughnessBaseTex")) is not None else obj.get("roughnessDetailTex")
         rc = avg(tex)
@@ -700,6 +721,25 @@ def install_project_assets(project_dir, level_dir):
 # Entry point
 # ---------------------------------------------------------------------------
 
+def _prefab_shapes(level_dir, level_id, filename, catalog):
+    """Shapes used by a prefab (nested prefabs followed): the level's own prefab files are read from the
+    new level folder, others from the asset library."""
+    from src.assets.prefab import parse_prefab, flatten
+    own = f"levels/{level_id}/".lower()
+
+    def read(path):
+        p = str(path).replace(chr(92), "/").lstrip("/")
+        if p.lower().startswith(own):
+            with open(os.path.join(level_dir, *p[len(own):].split("/")), encoding="utf-8-sig") as f:
+                return f.read()
+        return catalog.vfs.read(p).decode("utf-8-sig", errors="replace")
+    try:
+        objs = flatten(parse_prefab(read(filename)), read)
+    except Exception:
+        return []
+    return sorted({o["shapeName"] for o in objs if o.get("shapeName")})
+
+
 def _preview_images(level_dir, level_id, opts, catalog, hm, size, root, spawn_xyz, spawn_rot, eo, entities,
                     progress):
     """
@@ -708,13 +748,13 @@ def _preview_images(level_dir, level_id, opts, catalog, hm, size, root, spawn_xy
     and `spawn_default_preview.jpg` (eye height at the spawn), rendered by the Real preview renderer.
     Without OpenGL a top-down map is the only preview. Returns (previews, spawn preview name).
     """
-    roads, foliage, ground, water, roadside = entities
+    roads, foliage, ground, water, roadside, buildings = entities
     try:
         from src.preview.scene import build_preview_scene
         from src.preview.snapshot import level_shots, render_shots
         progress(0.0, "Building the preview scene")
         scene = build_preview_scene(hm, size, roads, foliage, ground, water, roadside, catalog=catalog,
-                                    sky=opts.sky, base_material=eo.base_material)
+                                    sky=opts.sky, base_material=eo.base_material, building_entities=buildings)
         all_roads = [r for e in roads if getattr(e, "network", None) is not None for r in e.network.roads]
         # the highest class present: back roads are often unpaved (invisible on dirt), trails under canopy
         top = min((r.cls for r in all_roads), key="ABC".index, default=None)
@@ -749,7 +789,8 @@ def _preview_images(level_dir, level_id, opts, catalog, hm, size, root, spawn_xy
 
 
 def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entities=(), export_options=None,
-                 foliage_entities=(), ground_entities=(), water_entities=(), roadside_entities=(), progress=None):
+                 foliage_entities=(), ground_entities=(), water_entities=(), roadside_entities=(), progress=None,
+                 building_entities=()):
     """Build a new level. Returns (success, message, level_dir).
 
     progress(fraction 0..1, label) is called between stages (the content export reports 5-70%)."""
@@ -789,7 +830,7 @@ def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entitie
     if progress is not None:
         eo.progress = lambda f, label: progress(0.05 + 0.65 * f, label)
     ok, msg, _files = export_level(level_dir, hm, size, road_entities, eo, foliage_entities, ground_entities,
-                                   water_entities, roadside_entities)
+                                   water_entities, roadside_entities, building_entities)
     if not ok:
         return False, msg, level_dir
     from src.exporters.beamng import DECAL_MATERIAL_WARNING
@@ -815,6 +856,9 @@ def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entitie
                     res.material(o[k], own=True)
         elif cls == "TSStatic" and o.get("shapeName"):
             res.shape(o["shapeName"])
+        elif cls == "Prefab" and o.get("filename"):
+            for shape in _prefab_shapes(level_dir, level_id, o["filename"], catalog):
+                res.shape(shape)
         elif cls == "GroundCover":
             if o.get("material"):
                 res.material(o["material"], eo.grass_materials.get(o["material"]), own=True)
@@ -875,7 +919,7 @@ def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entitie
     step(0.91, "Rendering the preview images")
     previews, spawn_preview = _preview_images(
         level_dir, level_id, opts, catalog, hm, size, root, spawn_xyz, spawn_rot, eo,
-        (road_entities, foliage_entities, ground_entities, water_entities, roadside_entities),
+        (road_entities, foliage_entities, ground_entities, water_entities, roadside_entities, building_entities),
         lambda f, label: step(0.91 + 0.04 * f, label))
     deps = {k: sorted(v) for k, v in opts.dependencies.items()}
     desc = opts.description or "Generated with Terrano."

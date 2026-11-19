@@ -132,6 +132,8 @@ class AssetService(QObject):
         old = self.catalog
         self.catalog = catalog
         self.scanned = True
+        from src.assets import active
+        active.set_catalog(catalog)       # model sizes for lot placement (Buildings nodes)
         with self._thumb_lock:
             self._thumbs.clear()
         try:
@@ -261,8 +263,8 @@ def _render_thumbnail(catalog, asset, cache_file):
             img = tex.convert("RGBA").resize((THUMB, THUMB), Image.Resampling.BILINEAR)
             bg = Image.new("RGBA", img.size, (58, 58, 58, 255))
             img = Image.alpha_composite(bg, img)
-    elif asset.kind in ("shape", "forest_item"):
-        shape = catalog.shape(asset.meta.get("shape", "")) if asset.kind == "forest_item" else asset
+    elif asset.kind in ("shape", "forest_item", "prefab", "lot"):
+        shape = display_shape(catalog, asset)
         if shape is not None:
             img = render_shape_image(catalog, shape, THUMB)
     if img is not None and cache_file:
@@ -271,6 +273,35 @@ def _render_thumbnail(catalog, asset, cache_file):
         except OSError:
             pass
     return img
+
+
+def display_shape(catalog, asset):
+    """The shape asset that stands for an asset in thumbnails and the preview: the shape itself, a forest
+    item's shape, or the biggest model of a prefab or lot template."""
+    if asset.kind == "shape":
+        return asset
+    if asset.kind == "forest_item":
+        return catalog.shape(asset.meta.get("shape", ""))
+    paths = []
+    if asset.kind == "prefab":
+        paths = list(asset.meta.get("shapes") or [])
+    elif asset.kind == "lot":
+        from src.settlements.lots import resolve_lot, prefab_objects
+        t = resolve_lot(asset.name, catalog)
+        for o in (t.objects if t is not None else []):
+            if o.kind == "shape":
+                paths.append(o.ref)
+            elif o.kind == "prefab":
+                paths += [q["shapeName"] for q in prefab_objects(catalog, o.ref) if q.get("shapeName")]
+    shapes = [s for s in (catalog.shape(p) for p in paths) if s is not None]
+    if not shapes:
+        return None
+    from src.exporters.beamng import shape_bounds
+
+    def volume(s):
+        b = shape_bounds(catalog, s.vpath)
+        return 0.0 if b is None else float(np.prod(np.subtract(b[1], b[0])[:2]))
+    return max(shapes, key=volume)
 
 
 def model_for_shape(catalog, shape, lod="highest"):

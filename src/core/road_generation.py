@@ -273,6 +273,18 @@ class _Network:
         self.owner[rc[:, 0], rc[:, 1]] = index
         return index
 
+    def replace_road(self, index, road):
+        self.roads[index] = road
+        dense = resample_polyline(road.points, self.grid.cell * 0.5)
+        rc = self.grid.world_to_cell(dense)
+        self.owner[rc[:, 0], rc[:, 1]] = index
+
+    def distance_field(self):
+        net = self.owner != -1
+        if not net.any():
+            return None
+        return sp_ndimage.distance_transform_edt(~net)
+
     def add_seed(self, xz):
         r, c = self.grid.world_to_cell(np.asarray(xz))
         if self.owner[r, c] == -1:
@@ -338,18 +350,34 @@ def _group_switchbacks(rc, graph, R, leg_moves):
     return np.vstack([rc[:1], rc[0] + np.cumsum(out, axis=0)])
 
 
-def _route(graph, net, dest, cls, params, cancel):
-    """Route destination `dest` to the network; returns a Road or None."""
-    grid = net.grid
-    R = grid.res
-    target_rc = grid.world_to_cell(np.asarray(dest.pos))
-    target = int(target_rc[0] * R + target_rc[1])
+def _search(graph, net, cancel):
+    """Multi-source Dijkstra from the network: (dist, pred) over all cells, or None without a network."""
     sources = net.cells()
-    if sources.size == 0 or net.owner.ravel()[target] != -1:
+    if sources.size == 0:
         return None
     cancel()
     dist, pred, _src = dijkstra(graph, directed=True, indices=sources, min_only=True,
                                 return_predecessors=True)
+    return dist, pred
+
+
+def _target_cell(grid, pos):
+    rc = grid.world_to_cell(np.asarray(pos))
+    return int(rc[0] * grid.res + rc[1])
+
+
+def _route(graph, net, dest, cls, params, cancel, search=None, finish=True):
+    """Route destination `dest` to the network; returns a Road or None. search: a _search() result
+    to reuse. finish=False returns the raw routed polyline (for _finish_geometry after merging)."""
+    grid = net.grid
+    R = grid.res
+    target = _target_cell(grid, dest.pos)
+    if net.owner.ravel()[target] != -1:
+        return None
+    search = search if search is not None else _search(graph, net, cancel)
+    if search is None:
+        return None
+    dist, pred = search
     if not np.isfinite(dist[target]):
         return None
     path = [target]
@@ -372,7 +400,12 @@ def _route(graph, net, dest, cls, params, cancel):
         join = owner
     if len(pts) < 2:
         return None
-    # Straights joined by arcs: corner radius grows with straightness; hairpins get at least r_min
+    return Road(cls, _finish_geometry(pts, params, grid) if finish else pts, source="auto", join_road=join)
+
+
+def _finish_geometry(pts, params, grid):
+    """Routed polyline -> road geometry: straights joined by arcs (corner radius grows with
+    straightness; hairpins get at least r_min), densified, without loops or cusps."""
     r_min = hairpin_radius(params)
     half = grid.size / 2.0
     pts, fixed = _round_corners(_merge_collinear(pts), r_min * (1.5 + 6.0 * params.straightness), r_min,
@@ -383,13 +416,160 @@ def _route(graph, net, dest, cls, params, cancel):
     pts = _densify(np.clip(pts, -half, half), fixed, ds)[0]
     # Safety net: no self-crossing loops, nothing tighter than half the minimum radius
     pts = _remove_cusps(_remove_loops(pts, 30.0 * r_min), 0.5 * r_min)
-    pts = resample_polyline(pts, ds)
-    return Road(cls, pts, source="auto", join_road=join)
+    return resample_polyline(pts, ds)
+
+
+# ---------------------------------------------------------------------------
+# Settlements: streets adopted into the network, connected through their gates
+# ---------------------------------------------------------------------------
+
+_RANK = {"A": 0, "B": 1, "C": 2}
+
+
+def _enabled_class(cls, enabled):
+    """`cls` if enabled, else the nearest enabled class (by rank), else None."""
+    if cls in enabled:
+        return cls
+    ranked = sorted(enabled, key=lambda c: (abs(_RANK.get(c, 2) - _RANK.get(cls, 2)), _RANK.get(c, 2)))
+    return ranked[0] if ranked else None
+
+
+def _higher(a, b):
+    return a if _RANK.get(a, 2) <= _RANK.get(b, 2) else b
+
+
+class _Continuations:
+    """Settlement main streets whose ends are open gates: a road arriving there continues the street
+    (one through road) instead of a T-junction at its dead end. start: road indices whose first point
+    is a gate; end: indices without a junction whose last point is a gate (the first settlement)."""
+
+    def __init__(self):
+        self.start, self.end = set(), set()
+
+
+def _prefix(points, length):
+    """Number of leading points covering `length` m of a polyline (at least 2)."""
+    s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(points, axis=0), axis=1))])
+    return int(np.clip(np.searchsorted(s, length) + 1, 2, len(points)))
+
+
+def _attach(net, road, cont, classes, free_start=False, source="auto"):
+    """
+    Add a raw routed `road` (geometry finished here); if it ends at an open gate of a settlement street,
+    it continues that street (one road) instead of a T at its dead end: only the new part and the
+    street's first ~3 corner radii are re-shaped. free_start: the road's first point is itself an
+    open gate. Returns its index.
+    """
+    j = road.join_road
+    reach = 2.5 * net.grid.cell
+    if j is not None and j >= 0:
+        owner = net.roads[j]
+        cls = _higher(road.cls, owner.cls)
+        params = road_params(Road(cls, road.points), classes)
+        seam = 3.0 * hairpin_radius(params) * (1.5 + 6.0 * params.straightness)
+        if j in cont.start and np.hypot(*(road.points[-1] - owner.points[0])) <= reach:
+            k = _prefix(owner.points, seam)
+            head = _finish_geometry(np.vstack([road.points[:-1], owner.points[:k]]), params, net.grid)
+            pts = np.vstack([head, owner.points[k:]])
+            net.replace_road(j, Road(cls, pts, source="settlement", join_road=owner.join_road))
+            if not free_start:
+                cont.start.discard(j)
+            return j
+        if j in cont.end and owner.join_road is None and \
+                np.hypot(*(road.points[-1] - owner.points[-1])) <= reach:
+            k = _prefix(owner.points[::-1], seam)
+            tail = _finish_geometry(np.vstack([owner.points[len(owner.points) - k:], road.points[::-1][1:]]),
+                                    params, net.grid)
+            pts = np.vstack([owner.points[:len(owner.points) - k], tail])
+            net.replace_road(j, Road(cls, pts, source="settlement", join_road=None))
+            cont.end.discard(j)
+            if free_start:
+                cont.end.add(j)
+            return j
+    params = road_params(road, classes)
+    index = net.add_road(Road(road.cls, _finish_geometry(road.points, params, net.grid), source=source,
+                              join_road=j))
+    if free_start:
+        cont.start.add(index)
+    return index
+
+
+def _add_streets(net, settlement, main_index, enabled):
+    """Side streets of a settlement whose main street is network road `main_index`."""
+    index_of = {}
+    for k, st in enumerate(settlement.streets):
+        if st.main:
+            index_of[k] = main_index
+    for k, st in enumerate(settlement.streets):
+        if st.main or len(st.points) < 2:
+            continue
+        cls = _enabled_class(st.cls, enabled)
+        if cls is None:
+            continue
+        parent = index_of.get(st.join)
+        index_of[k] = net.add_road(Road(cls, np.asarray(st.points, np.float64).copy(), source="settlement",
+                                        join_road=parent))
+
+
+def _seed_settlement(net, settlement, cls, cont, enabled):
+    main = settlement.main_street()
+    if main is None or len(main.points) < 2:
+        return
+    index = net.add_road(Road(cls, np.asarray(main.points, np.float64).copy(), source="settlement"))
+    if len(settlement.gates) > 1:
+        cont.start.add(index)
+    cont.end.add(index)
+    _add_streets(net, settlement, index, enabled)
+
+
+def _connect_settlement(graph, net, settlement, cls, params, cont, enabled, classes, cancel):
+    """Route the settlement's best gate to the network and lay its main street + that road as one road.
+    False if it can't be reached."""
+    main = settlement.main_street()
+    if main is None or len(main.points) < 2:
+        return False
+    search = _search(graph, net, cancel)
+    if search is None:
+        return False
+    dist = search[0]
+    gates = [np.asarray(g, np.float64) for g in settlement.gates
+             if net.owner.ravel()[_target_cell(net.grid, g)] == -1]
+    if not gates:
+        return False
+    pred = search[1]
+    centre = np.asarray(settlement.center, np.float64)
+
+    def cost(g):
+        # Route cost, more when the road would arrive from behind the gate (a hook into the street)
+        t = _target_cell(net.grid, g)
+        if not np.isfinite(dist[t]):
+            return np.inf
+        k, cell = 0, t
+        while k < 6 and pred[cell] >= 0:
+            cell, k = int(pred[cell]), k + 1
+        away = net.grid.cell_to_world(np.array(divmod(cell, net.grid.res), np.float64)) - g
+        out = g - centre
+        cos = float(away @ out) / max(np.hypot(*away) * np.hypot(*out), 1e-9)
+        return dist[t] * (1.0 + 0.6 * (1.0 - cos))
+    best = min(gates, key=cost)
+    if not np.isfinite(cost(best)):
+        return False
+    road = _route(graph, net, Destination(cls, tuple(best)), cls, params, cancel, search, finish=False)
+    if road is None:
+        return False
+    pts = np.asarray(main.points, np.float64)
+    if np.hypot(*(pts[0] - best)) < np.hypot(*(pts[-1] - best)):
+        pts = pts[::-1]                                  # the street ends at the chosen gate
+    open_start = len(settlement.gates) > 1               # its other end is an open gate
+    index = _attach(net, Road(cls, np.vstack([pts[:-1], road.points]), join_road=road.join_road), cont,
+                    classes, free_start=open_start, source="settlement")
+    _add_streets(net, settlement, index, enabled)
+    return True
 
 
 def generate_layout(heightmap, size, classes, seed=0, routing_res=256, manual_roads=(),
                     manual_destinations=(), procedural=True, mask=None, cancel=None, water=None,
-                    water_cost=0.0):
+                    water_cost=0.0, settlements=(), random_destinations=True):
     """
     Build the 2D road layout.
 
@@ -398,6 +578,11 @@ def generate_layout(heightmap, size, classes, seed=0, routing_res=256, manual_ro
     manual_destinations: [{"cls": "B", "pos": [x, z]}]
     cancel: callable raising to abort (checked between routes)
     water: optional square grid of water fraction (0..1); crossing it costs `water_cost` x more
+    settlements: Settlement records (src/core/settlement.py). Each is connected in its main street's
+        class phase (Prim order with the destinations): the route to its best gate and its main street
+        become one road, side streets T-join the main street, and a road arriving at another open gate
+        continues the street. Pass their footprints in `mask` so routes enter through the gates.
+    random_destinations: False keeps only A through roads from the procedural destinations.
     Returns RoadNetwork (roads without heights).
     """
     cancel = cancel or _noop
@@ -413,29 +598,58 @@ def generate_layout(heightmap, size, classes, seed=0, routing_res=256, manual_ro
 
     dests = [Destination(d["cls"], tuple(d["pos"]), manual=True)
              for d in manual_destinations if d["cls"] in enabled]
+    gates = []
+    by_class = {}
+    for s in settlements:
+        cls = _enabled_class(s.cls, enabled)
+        if cls is None or s.main_street() is None:
+            continue
+        by_class.setdefault(cls, []).append(s)
+        gates += [Destination(cls, tuple(g), manual=True, settlement=s.id) for g in s.gates]
     if procedural:
-        dests += sample_destinations(grid, enabled, seed, [d.pos for d in dests])
+        sample = enabled
+        if not random_destinations:
+            from dataclasses import replace
+            sample = {c: replace(p, count=0) for c, p in enabled.items()}
+        existing = [d.pos for d in dests] + [tuple(s.center) for s in settlements]
+        dests += sample_destinations(grid, sample, seed, existing)
 
+    cont = _Continuations()
     for cls in ("A", "B", "C"):
         if cls not in enabled:
             continue
         params = enabled[cls]
-        pending = [d for d in dests if d.cls == cls]
+        pending = [("d", d) for d in dests if d.cls == cls] + [("s", s) for s in by_class.get(cls, [])]
         if not pending:
             continue
         graph = build_graph(grid, params)
         if not net.cells().size:
-            net.add_seed(pending.pop(0).pos)
+            kind, first = pending.pop(next((i for i, it in enumerate(pending) if it[0] == "s"), 0))
+            if kind == "s":
+                _seed_settlement(net, first, cls, cont, enabled)
+            else:
+                net.add_seed(first.pos)
         while pending:
             cancel()
-            # Prim order: connect the destination closest to the current network first
-            pending.sort(key=lambda d: net.distance_to(d.pos))
-            dest = pending.pop(0)
-            road = _route(graph, net, dest, cls, params, cancel)
-            if road is not None:
-                net.add_road(road)
+            # Prim order: connect the destination (or settlement gate) closest to the network first
+            field = net.distance_field()
 
-    return RoadNetwork(roads=net.roads, destinations=dests)
+            def near(item, field=field):
+                if field is None:
+                    return 0.0
+                pts = [item[1].pos] if item[0] == "d" else item[1].gates
+                return min(field[tuple(grid.world_to_cell(np.asarray(p)))] for p in pts)
+            pending.sort(key=near)
+            kind, item = pending.pop(0)
+            if kind == "s":
+                if not _connect_settlement(graph, net, item, cls, params, cont, enabled, classes, cancel):
+                    _seed_settlement(net, item, cls, cont, enabled)
+                continue
+            road = _route(graph, net, item, cls, params, cancel, finish=False)
+            if road is not None:
+                _attach(net, road, cont, classes)
+
+    return RoadNetwork(roads=net.roads, destinations=dests + gates)
 
 
 # ---------------------------------------------------------------------------

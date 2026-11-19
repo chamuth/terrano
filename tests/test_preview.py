@@ -265,7 +265,7 @@ class TestPreviewScene(unittest.TestCase):
     def test_uses_the_exporters_data(self):
         from src.exporters.beamng import terrain_layer_map, forest_instances
         sc = self.build()
-        layers, names = terrain_layer_map([self.roads], N, "Grass", [self.gc])
+        layers, names = terrain_layer_map([self.roads], N, "Grass", [self.gc], size=SIZE)
         self.assertTrue(np.array_equal(sc.terrain.layers, layers))
         self.assertEqual([m.name for m in sc.terrain.materials], names)
         self.assertEqual(sc.terrain.base_rgb.shape[2], 3)

@@ -18,17 +18,18 @@ import numpy as np
 
 from src.assets.vfs import AssetVFS, norm, level_of, display_path, discover_sources
 
-CACHE_VERSION = 7
+CACHE_VERSION = 8
 # Official levels preferred when several define the same name (template first: small, self-contained)
 PREFERRED_LEVELS = ("template", "italy", "west_coast_usa", "east_coast_usa", "utah", "johnson_valley",
                     "small_island", "industrial", "jungle_rock_island", "hirochi_raceway", "derby", "cliff")
 # Engine built-ins: not defined in any game data file, but always available (MeshRoad defaults)
 BUILTIN_MATERIALS = ("DefaultRoadMaterialTop", "DefaultRoadMaterialOther", "WarningMaterial")
-KINDS = ("shape", "material", "terrain_material", "forest_item", "groundcover", "texture_set", "decal")
+KINDS = ("shape", "material", "terrain_material", "forest_item", "groundcover", "texture_set", "decal",
+         "prefab", "lot")
 KIND_LABELS = {
     "shape": "Models", "material": "Materials", "terrain_material": "Terrain Materials",
     "forest_item": "Forest Items", "groundcover": "Grass (GroundCover)", "texture_set": "Texture Sets",
-    "decal": "Decals (DecalData)",
+    "decal": "Decals (DecalData)", "prefab": "Prefabs", "lot": "Lot Templates",
 }
 # Field specs used by entity properties: a kind, a "|"-separated list of kinds, or decal_material
 FIELD_KINDS = {
@@ -88,7 +89,7 @@ class Asset:
     def ref(self):
         """The string a property stores for this asset: a shape's path; a GroundCover's level/name
         (they are scene objects, so names repeat across levels); otherwise its name."""
-        if self.kind == "shape":
+        if self.kind in ("shape", "prefab"):
             return display_path(self.meta.get("path", self.vpath))
         if self.kind == "groundcover" and self.level:
             return f"{self.level}/{self.name}"
@@ -261,6 +262,31 @@ def parse_materials_cs(text, vpath):
     return parse_materials(_cs_objects(text), vpath)
 
 
+def parse_prefab_record(data, vpath):
+    """Record for a prefab file: object count and the shapes it uses (nested prefabs listed apart)."""
+    from src.assets.prefab import parse_prefab, prefab_stem
+    objs = parse_prefab(data.decode("utf-8-sig", errors="replace"))
+    if not objs:
+        return None
+    shapes = sorted({norm(o["shapeName"]) for o in objs if o.get("shapeName")})
+    nested = sorted({norm(o["filename"]) for o in objs if o["class"] == "Prefab" and o.get("filename")})
+    return {"kind": "prefab", "name": prefab_stem(os.path.basename(vpath)), "vpath": vpath,
+            "meta": {"objects": len(objs), "shapes": shapes[:64], "prefabs": nested[:16]}}
+
+
+def parse_lot_record(data, vpath):
+    """Record for a Terrano lot template (`*.lot.json`)."""
+    try:
+        obj = loads_lenient(data.decode("utf-8-sig", errors="replace"))
+    except Exception:
+        return None
+    if not isinstance(obj, dict) or not isinstance(obj.get("objects"), list):
+        return None
+    name = str(obj.get("name") or os.path.basename(vpath)[:-len(".lot.json")])
+    return {"kind": "lot", "name": name, "vpath": vpath,
+            "meta": {"roles": [str(r) for r in obj.get("roles", [])][:8], "objects": len(obj["objects"])}}
+
+
 def scan_container(vfs, container):
     """Scan one container: indexable files and asset records (as plain dicts, cache-friendly)."""
     files = container.list_files()
@@ -269,6 +295,16 @@ def scan_container(vfs, container):
     for vpath, member in files:
         low = vpath.lower()
         base = os.path.basename(low)
+        if low.endswith((".prefab", ".prefab.json", ".lot.json")):
+            try:
+                data = vfs.read_member(container, member)
+                rec = parse_lot_record(data, vpath) if low.endswith(".lot.json") else \
+                    parse_prefab_record(data, vpath)
+            except Exception:
+                rec = None
+            if rec is not None:
+                records.append(rec)
+            continue
         if low.endswith((".dae", ".cdae")):
             stem = low.rsplit(".", 1)[0]
             rec = shapes.setdefault(stem, {"kind": "shape", "name": os.path.basename(vpath).rsplit(".", 1)[0],
@@ -347,6 +383,7 @@ class AssetCatalog:
                                          level_of(r["vpath"]), r.get("meta") or {}))
         if progress:
             progress(len(containers), len(containers), "")
+        self.assets += builtin_lot_assets()
         self._reindex()
         if cache_path and not (cancel and cancel()):
             _save_cache(cache_path, new_cache)
@@ -362,6 +399,11 @@ class AssetCatalog:
             self._by_name.setdefault((a.kind, a.name.lower()), []).append(a)
             if a.kind == "material" and a.meta.get("mapTo"):
                 self._by_mapto.setdefault(str(a.meta["mapTo"]).lower(), []).append(a)
+            if a.kind == "prefab":
+                key = norm(a.vpath)
+                cur = self._by_path.get(key)
+                if cur is None or cur.source.priority > a.source.priority:
+                    self._by_path[key] = a
             if a.kind == "shape":
                 key = norm(a.vpath)
                 cur = self._by_path.get(key)
@@ -416,16 +458,23 @@ class AssetCatalog:
         return out
 
     def find(self, kind, name, prefer_level=None):
-        """Best asset of a kind for a name (or a shape path)."""
+        """Best asset of a kind for a name (or a shape / prefab path)."""
         if kind == "shape":
             return self.shape(name)
+        if kind == "prefab" and ("/" in str(name) or str(name).lower().endswith((".prefab", ".json"))):
+            return self.prefab(name)
         cands = self.candidates(kind, name)
         if not cands:
             return self.builtin(kind, name)
         return min(cands, key=lambda a: self._rank(a, prefer_level))
 
     def shape(self, path):
-        return self._by_path.get(norm(path))
+        a = self._by_path.get(norm(path))
+        return a if a is not None and a.kind == "shape" else None
+
+    def prefab(self, path):
+        a = self._by_path.get(norm(path))
+        return a if a is not None and a.kind == "prefab" else None
 
     def resolve(self, spec, value, prefer_level=None):
         """Asset for a field value given its spec ('forest_item', 'shape|forest_item', ...)."""
@@ -435,6 +484,8 @@ class AssetCatalog:
         kinds = spec_kinds(spec)
         if kinds == ("groundcover",):
             return self.find("groundcover", value, prefer_level)
+        if value.lower().endswith((".prefab", ".prefab.json")):
+            return self.prefab(value) if "prefab" in kinds else None
         if "/" in value or value.lower().endswith((".dae", ".cdae")):
             return self.shape(value) if "shape" in kinds else None
         for k in kinds:
@@ -533,6 +584,16 @@ class AssetCatalog:
     def textures(self, source_id=None):
         from src.assets.vfs import TEXTURE_EXTS
         return [v for v, _c in self.vfs.files(source_id, TEXTURE_EXTS)]
+
+
+def builtin_lot_assets():
+    """Lot templates shipped with Terrano (src/settlements/templates), as catalog assets."""
+    from src.assets.vfs import Source
+    from src.settlements.lots import builtin_templates
+    src = Source("terrano:builtin", "Terrano", "game")
+    return [Asset("lot", t.name, "terrano/lots/" + t.name + ".lot.json", src, None,
+                  {"roles": list(t.roles), "objects": len(t.objects), "builtin": True})
+            for t in builtin_templates().values()]
 
 
 def _load_cache(path):
