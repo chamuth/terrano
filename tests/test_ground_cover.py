@@ -74,6 +74,34 @@ class TestPainting(unittest.TestCase):
         idx = paint(flat, [GroundLayerParams("verge", road_max=10.0)], road_distance=None)
         self.assertTrue((idx == UNPAINTED).all(), "near-road layer matches nothing without roads")
 
+    def test_aspect(self):
+        X, Z = grid()
+        # A ridge running east-west: the south half faces south (sun at 180), the north half north
+        hm = (100.0 - np.abs(Z) * 0.5).astype(np.float32)
+        sunny = paint(hm, [GroundLayerParams("sunny", aspect="Sun-facing Slopes", blend=0.0)], sun_azimuth=180.0)
+        self.assertTrue((sunny[: N // 2 - 4] == 0).all(), "south slope (rows run north)")
+        self.assertTrue((sunny[N // 2 + 4:] == UNPAINTED).all())
+        shade = paint(hm, [GroundLayerParams("shade", aspect="Shaded Slopes", blend=0.0)], sun_azimuth=180.0)
+        self.assertTrue((shade[N // 2 + 4:] == 0).all())
+        east = paint(hm, [GroundLayerParams("e", aspect="Sun-facing Slopes", blend=0.0)], sun_azimuth=90.0)
+        self.assertTrue((east == UNPAINTED).all(), "neither side faces east")
+        flat = paint(np.zeros((N, N), np.float32), [GroundLayerParams("f", aspect="Shaded Slopes")])
+        self.assertTrue((flat == UNPAINTED).all(), "flat ground faces nowhere")
+
+    def test_erosion_maps(self):
+        X, _ = grid()
+        flow = np.zeros((128, 128), np.float32)
+        flow[:, 60:68] = 0.9                                  # a channel down the middle
+        hm = np.zeros((N, N), np.float32)
+        layers = [GroundLayerParams("base"), GroundLayerParams("gravel", erosion="Flow", erosion_min=0.5, blend=0.0)]
+        idx = paint(hm, layers, erosion={"flow": flow})
+        self.assertTrue((idx[:, 122:134] == 1).all())
+        self.assertTrue((idx[:, :110] == 0).all() and (idx[:, 146:] == 0).all())
+        self.assertTrue((paint(hm, layers) == 0).all(), "no erosion upstream: no flow")
+        dep = paint(hm, [GroundLayerParams("d", erosion="Deposition", erosion_min=0.0, erosion_max=0.5, blend=0.0)],
+                    erosion={"deposition": 1.0 - flow})
+        self.assertTrue((dep[:, 122:134] == 0).all() and (dep[:, :110] == UNPAINTED).all(), "upper bound")
+
     def test_preview_colours(self):
         idx = np.array([[0, 1], [UNPAINTED, 1]], np.uint8)
         rgb = preview_rgb(idx, [parse_color("#ff0000"), parse_color("#00ff00")])
@@ -119,6 +147,56 @@ class TestGroundCoverEntity(unittest.TestCase):
         from scipy import ndimage
         far = ndimage.distance_transform_edt(~road_px) * SIZE / (N - 1) > 12.0
         self.assertEqual(int((idx[far] == verge).sum()), 0)
+
+    def test_reads_preceding_erosion(self):
+        from src.core.scene import FilterEntity
+        root, _, roads, fol, gc = self.scene()
+        ero = FilterEntity("Erosion")
+        ero.set_property("Type", "Erosion")
+        root.add_child(ero, 1)                               # after the generator, before the ground cover
+        gc.set_property("L2 Erosion Map", "Flow")
+        gc.set_property("L2 Erosion Min", 0.4)
+        gc.set_property("L2 Coverage %", 100.0)
+        gc.set_property("L2 Blend", 0.0)
+        self.run_scene(root)
+        self.assertIsNotNone(ero.erosion_maps)
+        from src.core.foliage import _resize
+        flow = _resize(ero.erosion_maps["flow"], N)
+        painted = gc.index_map == 1
+        self.assertGreater(painted.sum(), 0)
+        self.assertGreater(float(flow[painted].mean()), 0.4)
+
+    def test_terrain_decals(self):
+        from src.exporters.ground_decals import plan_ground_decals, ground_decal_rows
+        from src.core.ground_cover import road_distance_field
+        root, _, roads, fol, gc = self.scene()
+        self.run_scene(root)
+        layers = gc.layer_params()
+        self.assertEqual(layers[3].decals, ("nat_decals_fallen_leaves_01_decal",))
+        for i in range(8):
+            gc.set_property(f"L{i + 1} Decals /ha", 0.0)
+        gc.set_property("L4 Decals /ha", 40.0)
+        gc.set_property("L4 Decal Size", 3.0)
+        dist = road_distance_field([roads], N, SIZE)
+        plan, warn = plan_ground_decals(gc, SIZE, lambda name: 4, seed=3, road_distance=dist)
+        self.assertEqual(warn, [])
+        cell = SIZE / (N - 1)
+        area = (gc.index_map == 3).sum() * cell * cell / 1e4
+        self.assertTrue(0.3 * 40 * area < len(plan.decals) < 1.2 * 40 * area, (len(plan.decals), area))
+        xz = np.array([d.xz for d in plan.decals])
+        px = np.round((xz + SIZE / 2) / SIZE * (N - 1)).astype(int)
+        self.assertGreater((gc.index_map[px[:, 1], px[:, 0]] == 3).mean(), 0.97, "on the forest floor")
+        self.assertTrue((dist[px[:, 1], px[:, 0]] > 2.0).all(), "off the roads")
+        self.assertGreater(len({d.rect for d in plan.decals}), 1)
+        again, _ = plan_ground_decals(gc, SIZE, lambda name: 4, seed=3, road_distance=dist)
+        np.testing.assert_array_equal(xz, [d.xz for d in again.decals])
+        rows, count, _w = ground_decal_rows([gc], [roads], SIZE, lambda p: np.zeros(len(p)))
+        self.assertEqual(list(rows), ["nat_decals_fallen_leaves_01_decal"])
+        self.assertEqual(len(rows["nat_decals_fallen_leaves_01_decal"]), count)
+        with mock.patch("src.exporters.ground_decals.MAX_GROUND_DECALS", 10):
+            capped, warn = plan_ground_decals(gc, SIZE, seed=3, road_distance=dist)
+            self.assertLessEqual(len(capped.decals), 10)
+            self.assertTrue(warn)
 
     def test_pass_through_and_cache(self):
         import src.core.ground_cover_entity as module

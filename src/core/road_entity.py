@@ -153,6 +153,9 @@ class RoadNetworkEntity(Entity):
                              resource="decal")
         self.define_property("Dirt Spills", int, dp.spill_count, 0, 20, group=g, affects_output=False)
         self.define_property("Dirt Spill Size", float, dp.spill_size, 0.5, 20.0, group=g, affects_output=False)
+        self.define_property("Puddle Decal", str, dp.puddle_decal, group=g, affects_output=False, resource="decal")
+        self.define_property("Puddles /km", float, dp.puddles_per_km, 0.0, 200.0, group=g, affects_output=False)
+        self.define_property("Puddle Size", float, dp.puddle_size, 0.3, 10.0, group=g, affects_output=False)
 
         # Hand-placed data: control points in world x/z
         self.manual = {"roads": [], "destinations": []}
@@ -213,7 +216,9 @@ class RoadNetworkEntity(Entity):
             pothole_decal=str(g("Pothole Decal")), potholes_per_km=float(g("Potholes /km")),
             pothole_size=float(g("Pothole Size")),
             spill_decal=str(g("Dirt Spill Decal")), spill_count=int(g("Dirt Spills")),
-            spill_size=float(g("Dirt Spill Size")))
+            spill_size=float(g("Dirt Spill Size")),
+            puddle_decal=str(g("Puddle Decal")), puddles_per_km=float(g("Puddles /km")),
+            puddle_size=float(g("Puddle Size")))
 
     def earthwork_params(self):
         return EarthworkParams(fill_slope=float(self.get_property("Fill Slope")),

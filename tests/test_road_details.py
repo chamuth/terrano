@@ -121,7 +121,7 @@ class TestPlan(unittest.TestCase):
         other = rd.plan_road_details(net, cl, p, seed=2, rects=lambda name: 4)
         self.assertFalse(np.array_equal([d.xz for d in other.decals][:5], [d.xz for d in plan.decals][:5]))
         p.wear = {"A": 1.0, "B": 0.0, "C": 1.0}
-        self.assertEqual(rd.plan_road_details(net, cl, p, seed=1).decals, [])
+        self.assertEqual([d for d in rd.plan_road_details(net, cl, p, seed=1).decals if d.kind != "puddle"], [])
         p.enabled = False
         self.assertEqual(rd.plan_road_details(net, cl, p, seed=1).strips, [])
 
@@ -131,6 +131,26 @@ class TestPlan(unittest.TestCase):
         p = params(cracks_per_km=40.0, patches_per_km=40.0, potholes_per_km=40.0)
         plan = rd.plan_road_details(net, cl, p, seed=1)
         self.assertEqual((plan.strips, plan.decals), ([], []))
+
+    def test_puddles_in_the_dips_of_unpaved_roads(self):
+        cl = classes()
+        pts = straight(-900, 0, 900, 0, 1800)
+        z = 3.0 * np.cos(pts[:, 0] / 100.0 * np.pi)          # dips every 200 m, at x = +-100, +-300, ...
+        net = RoadNetwork(roads=[Road("C", pts, z), Road("B", straight(-900, 300, 900, 300, 1800),
+                                                          np.zeros(1800))])
+        p = params(puddles_per_km=20.0)
+        plan = rd.plan_road_details(net, cl, p, seed=4, rects=lambda name: 4)
+        ds = [d for d in plan.decals if d.kind == "puddle"]
+        self.assertGreater(len(ds), 8)
+        self.assertTrue(all(d.road == 0 and d.decal == "puddles_decal" for d in ds), "unpaved roads only")
+        dip = (np.array([d.xz[0] for d in ds]) - 100.0) % 200.0        # m past the previous dip
+        self.assertLess(np.max(np.minimum(dip, 200.0 - dip)), 10.0)
+        width = road_params(net.roads[0], cl).width
+        off, _ = lateral([d.xz for d in ds], pts)
+        self.assertTrue(np.all(np.abs(off) + np.array([d.size for d in ds]) / 2 <= width / 2 + 0.01))
+        self.assertGreater(len({d.rect for d in ds}), 1)
+        p.puddles_per_km = 0.0
+        self.assertEqual([d for d in rd.plan_road_details(net, cl, p, seed=4).decals if d.kind == "puddle"], [])
 
     def test_dirt_spill_at_unpaved_junctions(self):
         cl = classes()

@@ -26,7 +26,7 @@ from src.preview import lod as lod_mod
 from src.preview import post as post_mod
 from src.preview.assets import TextureCache, load_shape, material_maps, part_texture
 from src.preview.lighting import horizon_shadow, terrain_normals
-from src.preview.ribbons import decal_ribbon, decal_patch, meshroad_box, catmull_rom
+from src.preview.ribbons import decal_ribbon, decal_patches, meshroad_box, catmull_rom
 
 MAX_MATERIALS = 64
 DETAIL_PX = 1024
@@ -743,7 +743,7 @@ class Renderer:
             self._grass_key = None
         elif old.sky != scene.sky:
             self._bake_horizon(scene.terrain, scene.sky)
-        if changed("terrain") or changed("roads"):
+        if changed("terrain") or changed("roads") or changed("ground_decals"):
             self._upload_roads(scene)
         if changed("terrain") or changed("water"):
             self._upload_water(scene)
@@ -921,8 +921,8 @@ class Renderer:
                 runs.append((key, [d]))
         for (mat, _prio, over, inst), decals in runs:
             P, U, A, I, off = [], [], [], [], 0
-            for d in decals:
-                rib = decal_patch(d, t.heights_xy) if inst else decal_ribbon(d, None if over else t.heights_xy)
+            ribs = decal_patches(decals, t.heights_xy) if inst else                 (decal_ribbon(d, None if over else t.heights_xy) for d in decals)
+            for rib in ribs:
                 if rib is None:
                     continue
                 P.append(rib.positions), U.append(rib.uvs), A.append(rib.alpha), I.append(rib.indices + off)

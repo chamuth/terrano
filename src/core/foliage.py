@@ -8,7 +8,10 @@ clutter -- each later tier keeping clear of the trunks of the earlier ones. Plac
   below the treeline), thresholded so `coverage` of the allowed area is forest, with a soft
   edge band. Tiers live inside patches ("Forest"), on their borders ("Edge"), outside them
   ("Open") or anywhere;
-- per-tier slope, height-band and moisture preferences, a global treeline, the parent mask;
+- per-tier slope, height-band, moisture and aspect (sun-facing / shaded) preferences, a global
+  treeline, the parent mask;
+- a cascade (as in Ghost Recon Wildlands): `seeding` makes a tier grow around the instances of the
+  earlier vegetation tiers (small trees and shrubs at the foot of the canopy, copses in the open);
 - clearance from roads (centrelines + width) of road networks earlier in the stack;
 - for rocks, a "Rocky" habitat: steep slopes, talus at the foot of cliffs, scree above the
   treeline and noise outcrops, plus a light scatter. A tier with boulder_fraction > 0 places
@@ -29,6 +32,9 @@ from src.core.roads import resample_polyline, road_params
 TIERS = ("Canopy", "Small Trees", "Shrubs", "Rocks", "Clutter")
 # Random streams are drawn in this order (Rocks came later), so adding it reshuffles nothing
 SEED_ORDER = ("Canopy", "Small Trees", "Shrubs", "Clutter", "Rocks")
+
+# Tiers whose instances seed the later tiers (the cascade); rocks and ground clutter seed nothing
+VEGETATION_PARENTS = ("Canopy", "Small Trees", "Shrubs")
 
 HABITATS = ["Forest", "Forest + Edge", "Edge", "Edge + Open", "Open", "Anywhere", "Rocky"]
 
@@ -61,6 +67,9 @@ class FoliageTierParams:
     max_height: float = 100.0      # %
     moisture_preference: float = 0.0  # -1 dry .. +1 wet
     treeline: float = 1.0          # 1 = obeys the treeline, 0 = ignores it; shrubs use 0.5
+    aspect_preference: float = 0.0  # -1 shaded slopes only .. +1 sun-facing slopes only (flat ground kept)
+    seeding: float = 0.0           # 0..1: share of the tier that grows around earlier trees (cascade)
+    seed_radius: float = 10.0      # m: how far around an earlier tree its seedlings grow
     item_types: tuple = ()         # BeamNG forest item names (export only)
     # Rocks (ignored by tiers with boulder_fraction 0 / another habitat)
     boulder_types: tuple = ()      # item names for boulders (export only; empty -> item_types)
@@ -91,6 +100,7 @@ class FoliageParams:
     treeline_fade: float = 5.0      # %
     road_clearance: float = 3.0     # metres beyond road width + shoulder
     moisture_influence: float = 0.5  # 0..1
+    sun_azimuth: float = 200.0      # degrees from north: the direction "sun-facing" slopes face
 
 
 @dataclass
@@ -211,6 +221,54 @@ def moisture_field(heightmap, n=256):
     return np.clip((w - lo) / max(hi - lo, 1e-9), 0.0, 1.0).astype(np.float32)
 
 
+def sun_facing(heightmap, size, azimuth, smooth=5.0):
+    """
+    How much the ground faces the sun's azimuth (degrees from north, clockwise), in [-1, 1]: the
+    cosine between the downslope direction and the sun, faded out on flat ground (0 below ~3 deg,
+    full above ~12 deg). Rows run north (+z), columns east (+x).
+    """
+    hm = np.asarray(heightmap, np.float32)
+    cell = float(size) / max(hm.shape[0] - 1, 1)
+    hs = ndimage.gaussian_filter(hm, max(smooth / cell, 0.5))
+    gz, gx = np.gradient(hs, cell)
+    g = np.hypot(gx, gz)
+    a = np.radians(azimuth)
+    facing = -(gx * np.sin(a) + gz * np.cos(a)) / np.maximum(g, 1e-9)
+    slope = np.degrees(np.arctan(g))
+    return (facing * _smoothstep(3.0, 12.0, slope)).astype(np.float32)
+
+
+def preceding_erosion_maps(entity):
+    """{"flow" | "erosion" | "deposition" | "debris": map} from the Erosion / Thermal filters processed
+    before `entity` (maximum over them, at the resolution of the first; 0..1 float32 CPU), {} without."""
+    from src.core.scene import EntityType
+    out = {}
+    for f in entity.preceding(EntityType.FILTER):
+        for key, m in (getattr(f, "erosion_maps", None) or {}).items():
+            m = np.asarray(m, np.float32)
+            if key in out:
+                m = _resize(m, out[key].shape[0]) if m.shape != out[key].shape else m
+                out[key] = np.maximum(out[key], m)
+            else:
+                out[key] = m
+    return out
+
+
+def with_erosion_flow(moisture, flow):
+    """
+    Moisture raised along the channels of a preceding Erosion's flow map, at moisture's resolution.
+    The flow map is a normalised log of the water, broad over whole slopes (median ~0.4), so only its
+    strongest ~20% count: wet from the 80th percentile, fully wet at the 99.5th.
+    """
+    if flow is None:
+        return moisture
+    f = ndimage.gaussian_filter(_resize(np.asarray(flow, np.float32), moisture.shape[0]), 1.0)
+    lo, hi = np.percentile(f, [80.0, 99.5])
+    if hi <= lo:
+        return moisture
+    return np.maximum(moisture, _smoothstep(lo, hi, f)).astype(np.float32)
+
+
 class _Fields:
     """Terrain-derived fields, sampled at arbitrary world points."""
 
@@ -230,6 +288,7 @@ class _Fields:
         g = min(grid, self.n)
         self.grid = g
         self.moisture = _resize(moisture, g) if moisture is not None else moisture_field(hm, g)
+        self.facing = sun_facing(_resize(hm, g), self.size, params.sun_azimuth, smooth=0.0)
 
         # Forest-patch field: noise biased towards good sites, thresholded at the coverage quantile
         hm_g = _resize(hm, g)
@@ -313,6 +372,9 @@ class _Fields:
             m = sample_grid(self.moisture, xz, s)
             d = d * np.clip(1.0 + 2.0 * self.params.moisture_influence * tier.moisture_preference * (m - 0.5),
                             0.0, 2.0) / (1.0 + self.params.moisture_influence * abs(tier.moisture_preference))
+        if tier.aspect_preference != 0.0:
+            f = sample_grid(self.facing, xz, s)
+            d = d * np.clip(1.0 + tier.aspect_preference * f, 0.0, 1.0)
         if self.mask is not None:
             d = d * np.clip(sample_grid(self.mask, xz, s), 0.0, 1.0)
         return np.clip(d, 0.0, 1.0).astype(np.float32)
@@ -418,14 +480,32 @@ def _candidate_density(target, spacing):
     return np.interp(t, _THIN_R, _THIN_C) / s2
 
 
-def _place_points(tier, density, spacing, radius, fields, size, rng, clearance, placed, cancel):
+def _seed_weight(parents, seeding, radius):
+    """fn(xz) -> density multiplier: (1 - seeding) away from `parents`, up to 1 + seeding next to them
+    (a Gaussian of `radius`), or None without seeding."""
+    if parents is None or len(parents) == 0 or seeding <= 0.0:
+        return None
+    tree, r = cKDTree(parents), max(float(radius), 0.5)
+    s = float(np.clip(seeding, 0.0, 1.0))
+
+    def fn(xz):
+        d, _ = tree.query(xz, distance_upper_bound=3.0 * r, workers=-1)
+        near = np.where(np.isfinite(d), np.exp(-(np.minimum(d, 3.0 * r) / r) ** 2), 0.0)
+        return (1.0 - s) + 2.0 * s * near
+    fn.max = 1.0 + s
+    return fn
+
+
+def _place_points(tier, density, spacing, radius, fields, size, rng, clearance, placed, cancel, seed_fn=None):
     """
     (xz, quality, capped): points of `tier`'s habitat at `density` per ha and `spacing`, keeping
     clear of roads and of earlier instances (placed: [(xz, radius)]) by their radius + `radius`.
+    seed_fn(xz): optional density multiplier (the cascade around earlier trees, `_seed_weight`).
     """
     spacing = max(spacing, 0.25)
     target = density / 10000.0                         # per m^2
-    c_max = float(_candidate_density(target, spacing))
+    peak = seed_fn.max if seed_fn is not None else 1.0
+    c_max = float(_candidate_density(target * peak, spacing))
     cell = spacing / 2.5                                # up to 6.25/spacing^2 candidates per m^2
     n_cells = max(int(np.ceil(size / cell)), 1)
     base_p = min(c_max * cell * cell, 1.0)
@@ -450,6 +530,8 @@ def _place_points(tier, density, spacing, radius, fields, size, rng, clearance, 
         xz = np.column_stack([x, z])
         xz = xz[(np.abs(xz) <= size / 2.0).all(axis=1)]
         d = fields.density(tier, xz)
+        if seed_fn is not None:
+            d = d * seed_fn(xz)
         # Local target = target * d; accept so the thinned result matches it
         accept = _candidate_density(target * d, spacing) / c_max
         keep = rng.rand(len(xz)) < accept
@@ -479,8 +561,9 @@ def _place_points(tier, density, spacing, radius, fields, size, rng, clearance, 
     return xz, quality, capped
 
 
-def _place_tier(tier, fields, size, rng, clearance, placed, cancel):
-    """(FoliageTier, capped, [(xz, radius)] for later tiers to keep clear of)."""
+def _place_tier(tier, fields, size, rng, clearance, placed, cancel, parents=None):
+    """(FoliageTier, capped, [(xz, radius)] for later tiers to keep clear of). parents: xz of the earlier
+    vegetation tiers (for `seeding`)."""
     rocks = tier.habitat == "Rocky" or tier.boulder_fraction > 0.0
     frac = float(np.clip(tier.boulder_fraction, 0.0, 1.0))
     parts, capped, blockers = [], False, []
@@ -493,7 +576,8 @@ def _place_tier(tier, fields, size, rng, clearance, placed, cancel):
         blockers.append((xz, b_rad))
     if frac < 1.0:
         xz, q, c = _place_points(tier, tier.density * (1.0 - frac), tier.spacing, tier.trunk_radius, fields, size,
-                                 rng, clearance, placed + blockers, cancel)
+                                 rng, clearance, placed + blockers, cancel,
+                                 _seed_weight(parents, tier.seeding, tier.seed_radius))
         parts.append((xz, q, 0))
         capped |= c
         blockers.append((xz, tier.trunk_radius))
@@ -504,7 +588,7 @@ def _place_tier(tier, fields, size, rng, clearance, placed, cancel):
     n = len(xz)
     r = rng.rand(n)
     # Rocks: many small, few large; vegetation: bigger where conditions are good
-    t = r * r if rocks else np.clip(0.6 * r + 0.4 * quality, 0.0, 1.0)
+    t = r * r if rocks else np.clip(0.6 * r + 0.4 * np.minimum(quality, 1.0), 0.0, 1.0)
     return FoliageTier(
         xz=xz.astype(np.float32),
         yaw=(rng.rand(n) * 2.0 * np.pi).astype(np.float32),
@@ -528,20 +612,23 @@ def place_foliage(heightmap, size, tiers, params, mask=None, roads=None, cancel=
     # Each tier gets its own stream so editing one tier doesn't reshuffle the others
     seeds = {name: rng.randint(0, 2 ** 31 - 1) for name in SEED_ORDER}
     out = FoliageSet(forest=fields.forest)
-    placed = []
+    placed, parents = [], []
     for name in TIERS:
         tier = tiers.get(name)
         tier_rng = np.random.RandomState(seeds[name])
         if tier is None or not tier.enabled:
             out.tiers[name] = FoliageTier()
             continue
-        result, capped, blockers = _place_tier(tier, fields, float(size), tier_rng, roads, placed, cancel)
+        result, capped, blockers = _place_tier(tier, fields, float(size), tier_rng, roads, placed, cancel,
+                                               np.concatenate(parents) if parents else None)
         if capped:
             out.warnings.append(f"{name}: capped at {MAX_INSTANCES_PER_TIER:,} instances; "
                                 "lower the density or raise the spacing.")
         out.tiers[name] = result
         out.density[name] = fields.density_grid(tier)
         placed += blockers
+        if name in VEGETATION_PARENTS and len(result):
+            parents.append(result.xz.astype(np.float64))
     return out
 
 

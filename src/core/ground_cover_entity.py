@@ -4,9 +4,9 @@ import numpy as np
 from src.core.backend import to_cpu
 from src.core.scene import Entity, EntityType, ProcessCancelled
 from src.core.ground_cover import (MAX_LAYERS, UNPAINTED, CURVATURE_OPTIONS, FOREST_OPTIONS, WATER_OPTIONS,
-                                   GroundLayerParams, paint_ground_cover, road_distance_field,
-                                   parse_color, preview_rgb)
-from src.core.foliage import moisture_field
+                                   ASPECT_OPTIONS, EROSION_OPTIONS, GroundLayerParams, paint_ground_cover,
+                                   road_distance_field, parse_color, preview_rgb)
+from src.core.foliage import moisture_field, preceding_erosion_maps, with_erosion_flow
 
 # Defaults are TerrainMaterials of official levels (the template level, then italy / west_coast_usa);
 # a new level copies their definitions. BeamNG's GroundCover objects grow grass on these layers.
@@ -20,10 +20,13 @@ LAYER_DEFAULTS = [
     dict(material="Grass3", color="#bfae62", moisture_max=0.2, height_min=45.0,   # dry upland grass
          coverage=60.0, noise=250.0, grass="italy/small_grass_dry_close, italy/long_dry_grass_distant"),
     dict(material="forest_floor", color="#5c4a32", forest="Under Forest",
-         grass="east_coast_usa/fern1, east_coast_usa/Forest_weed"),
+         grass="east_coast_usa/fern1, east_coast_usa/Forest_weed",
+         decals="nat_decals_fallen_leaves_01_decal", decal_rate=25.0, decal_size=4.0),
     dict(material="dirt_grass", color="#9a8656", road_max=4.0, grass="italy/weed_02"),   # road verges
-    dict(material="Mud", color="#4a3a28", moisture_min=0.85, slope_max=8.0, curvature=CURVATURE_OPTIONS[1]),
-    dict(material="RockyDirt", color="#8c8274", slope_min=30.0, grass="italy/weed_03"),
+    dict(material="Mud", color="#4a3a28", moisture_min=0.85, slope_max=8.0, curvature=CURVATURE_OPTIONS[1],
+         decals="dirty_ground", decal_rate=20.0, decal_size=8.0),
+    dict(material="RockyDirt", color="#8c8274", slope_min=30.0, grass="italy/weed_03",
+         decals="nat_decals_rocks_01_decal", decal_rate=10.0, decal_size=6.0),
     dict(material="rock", color="#6c6c6c", slope_min=45.0),
 ]
 
@@ -43,6 +46,7 @@ class GroundCoverEntity(Entity):
 
         self.define_property("Seed", int, 1, 0, 99999, group="General")
         self.define_property("Shore Width", float, 8.0, 0.5, 200.0, group="General")
+        self.define_property("Sun Azimuth", float, 200.0, 0.0, 360.0, group="General")
 
         # Lake and river beds: painted over every layer under water, so the grass of the layers
         # (BeamNG grows it per terrain material, water or not) doesn't stand in the water.
@@ -81,7 +85,18 @@ class GroundCoverEntity(Entity):
             self.define_property(f"{p} Road Distance Min", float, d.get("road_min", 0.0), 0.0, 500.0, group=g)
             self.define_property(f"{p} Road Distance Max", float, d.get("road_max", 0.0), 0.0, 500.0, group=g)
             self.define_property(f"{p} Water", str, d.get("water", "Any"), options=WATER_OPTIONS, group=g)
+            self.define_property(f"{p} Aspect", str, d.get("aspect", "Any"), options=ASPECT_OPTIONS, group=g)
+            self.define_property(f"{p} Erosion Map", str, "Any", options=list(EROSION_OPTIONS), group=g)
+            self.define_property(f"{p} Erosion Min", float, 0.2, 0.0, 1.0, group=g)
+            self.define_property(f"{p} Erosion Max", float, 1.0, 0.0, 1.0, group=g)
             self.define_property(f"{p} Blend", float, 0.5, 0.0, 1.0, group=g)
+            # Export-only: DecalData scattered over the layer (src/exporters/ground_decals.py)
+            self.define_property(f"{p} Decals", str, d.get("decals", ""), group=g, affects_output=False,
+                                 resource="decal", multi=True)
+            self.define_property(f"{p} Decals /ha", float, d.get("decal_rate", 0.0), 0.0, 1000.0, group=g,
+                                 affects_output=False)
+            self.define_property(f"{p} Decal Size", float, d.get("decal_size", 4.0), 0.2, 50.0, group=g,
+                                 affects_output=False)
 
         self.index_map = None
         self.terrain_size = 1000.0
@@ -126,7 +141,11 @@ class GroundCoverEntity(Entity):
                 curvature=str(p("Curvature")), forest=str(p("Forest")),
                 road_min=float(p("Road Distance Min")), road_max=float(p("Road Distance Max")),
                 blend=float(p("Blend")), seed_offset=i, water=str(p("Water")),
-                shore_width=float(self.get_property("Shore Width"))))
+                shore_width=float(self.get_property("Shore Width")), aspect=str(p("Aspect")),
+                erosion=str(p("Erosion Map")), erosion_min=float(p("Erosion Min")),
+                erosion_max=float(p("Erosion Max")),
+                decals=tuple(t.strip() for t in str(p("Decals") or "").split(",") if t.strip()),
+                decal_rate=float(p("Decals /ha")), decal_size=float(p("Decal Size"))))
         u = self._layer_prop(MAX_LAYERS)
         out.append(GroundLayerParams(
             name="Underwater", enabled=bool(u("Bed")), material=str(u("Material")).strip(),
@@ -185,6 +204,8 @@ class GroundCoverEntity(Entity):
             moisture = moisture_field(hm, min(256, n))
             self._moisture_cache = (input_version, hm.shape, moisture) if input_version is not None else None
         self.check_cancelled()
+        erosion = preceding_erosion_maps(self)
+        moisture = with_erosion_flow(moisture, erosion.get("flow"))
 
         forest = None
         for f in self._preceding(EntityType.FOLIAGE):
@@ -197,5 +218,6 @@ class GroundCoverEntity(Entity):
         self.index_map = paint_ground_cover(hm, terrain_size, self.layer_params(),
                                             seed=int(self.get_property("Seed")), mask=mask_cpu,
                                             moisture=moisture, forest=forest, road_distance=roads,
-                                            cancel=lambda: self.check_cancelled(), water_distance=water)
+                                            cancel=lambda: self.check_cancelled(), water_distance=water,
+                                            erosion=erosion, sun_azimuth=float(self.get_property("Sun Azimuth")))
         self.terrain_size = float(terrain_size)

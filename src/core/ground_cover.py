@@ -3,8 +3,10 @@ Ground cover: procedural terrain-material painting (grass, forest floor, dirt, r
 
 BeamNG grows grass from GroundCover objects that spawn billboards on pixels painted with
 particular terrain materials, so painting the terrain's material layer map *is* placing the
-grass. Each layer has filters (height band, slope, moisture, curvature, forest, distance to
-roads, noise coverage) that combine into a weight in [0, 1]. Layers are painted bottom to top:
+grass. Each layer has filters (height band, slope, moisture, curvature, aspect, erosion maps of
+preceding Erosion filters, forest, distance to roads and water, noise coverage) that combine into
+a weight in [0, 1] -- the slope / height / flow / deposition / curvature rules of Ghost Recon
+Wildlands' terrain material sets. Layers are painted bottom to top:
 a pixel takes a layer where its weight beats a per-pixel dither value, so soft filter edges
 become natural speckled transitions rather than hard lines.
 
@@ -16,7 +18,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy import ndimage
 
-from src.core.foliage import fbm_noise, moisture_field, _smoothstep, _resize
+from src.core.foliage import fbm_noise, moisture_field, sun_facing, _smoothstep, _resize
 
 MAX_LAYERS = 8
 UNPAINTED = 255
@@ -24,6 +26,9 @@ UNPAINTED = 255
 CURVATURE_OPTIONS = ["Any", "Hollows (concave)", "Ridges (convex)", "Flat"]
 FOREST_OPTIONS = ["Any", "Under Forest", "Outside Forest", "Forest Edge"]
 WATER_OPTIONS = ["Any", "Underwater", "Shore", "Dry"]
+ASPECT_OPTIONS = ["Any", "Sun-facing Slopes", "Shaded Slopes"]
+# Erosion maps of preceding Erosion / Thermal filters (FilterEntity.erosion_maps keys)
+EROSION_OPTIONS = {"Any": None, "Flow": "flow", "Wear": "erosion", "Deposition": "deposition", "Debris": "debris"}
 
 
 @dataclass
@@ -49,6 +54,13 @@ class GroundLayerParams:
     water: str = "Any"              # Any | Underwater | Shore | Dry (needs a preceding Water node)
     shore_width: float = 8.0        # metres from the water's edge counted as shore
     underwater_margin: float = 0.0  # "Underwater" also takes ground this close to the water (m)
+    aspect: str = "Any"             # Any | Sun-facing Slopes | Shaded Slopes
+    erosion: str = "Any"            # an EROSION_OPTIONS key: paint where that erosion map is in range
+    erosion_min: float = 0.2        # 0..1
+    erosion_max: float = 1.0
+    decals: tuple = ()              # export: DecalData names scattered over the painted area
+    decal_rate: float = 0.0         # per hectare of the layer
+    decal_size: float = 4.0         # m
 
 
 def parse_color(text, default=(0.5, 0.5, 0.5)):
@@ -92,7 +104,8 @@ def _mul(w, term):
 class GroundFields:
     """Terrain-derived fields at heightmap resolution."""
 
-    def __init__(self, heightmap, size, moisture=None, forest=None, road_distance=None, water_distance=None):
+    def __init__(self, heightmap, size, moisture=None, forest=None, road_distance=None, water_distance=None,
+                 erosion=None, sun_azimuth=200.0):
         hm = np.asarray(heightmap, dtype=np.float32)
         n = hm.shape[0]
         self.n, self.size = n, float(size)
@@ -113,6 +126,22 @@ class GroundFields:
         self.forest = None if forest is None else _resize(forest, n)
         self.road_distance = road_distance  # metres from the nearest road surface, or None
         self.water_distance = water_distance  # metres from the nearest water (0 = in water), or None
+        self._hm, self._sun_azimuth, self._facing = hm, float(sun_azimuth), None
+        self._erosion_src, self._erosion = dict(erosion or {}), {}
+
+    @property
+    def facing(self):
+        """Sun-facing in [-1, 1] (0 on flat ground), computed on first use."""
+        if self._facing is None:
+            self._facing = sun_facing(self._hm, self.size, self._sun_azimuth)
+        return self._facing
+
+    def erosion(self, key):
+        """Erosion map `key` at heightmap resolution (zeros without a preceding Erosion filter)."""
+        if key not in self._erosion:
+            m = self._erosion_src.get(key)
+            self._erosion[key] = np.zeros((self.n, self.n), np.float32) if m is None else _resize(m, self.n)
+        return self._erosion[key]
 
 
 def layer_weight(layer, f, seed, mask=None):
@@ -129,6 +158,12 @@ def layer_weight(layer, f, seed, mask=None):
         w = _mul(w, _smoothstep(0.1, edge, -f.curvature))
     elif layer.curvature == "Flat":
         w = _mul(w, 1.0 - _smoothstep(0.1, edge, np.abs(f.curvature)))
+    if layer.aspect != "Any":
+        sign = 1.0 if layer.aspect.startswith("Sun") else -1.0
+        w = _mul(w, _smoothstep(0.05, 0.1 + 0.5 * b, sign * f.facing))
+    key = EROSION_OPTIONS.get(layer.erosion)
+    if key is not None:
+        w = _mul(w, _band(f.erosion(key), layer.erosion_min, layer.erosion_max, 0.1 * b, 0.0, 1.0))
     if layer.forest != "Any":
         p = f.forest if f.forest is not None else np.zeros((f.n, f.n), np.float32)
         if layer.forest == "Under Forest":
@@ -175,13 +210,13 @@ def layer_weight(layer, f, seed, mask=None):
 
 
 def paint_ground_cover(heightmap, size, layers, seed=1, mask=None, moisture=None, forest=None,
-                       road_distance=None, cancel=None, water_distance=None):
+                       road_distance=None, cancel=None, water_distance=None, erosion=None, sun_azimuth=200.0):
     """
     Returns (index map uint8 at heightmap resolution, [weight maps] per layer or None).
     Layers paint bottom (index 0) to top; UNPAINTED where nothing applies.
     """
     f = GroundFields(heightmap, size, moisture=moisture, forest=forest, road_distance=road_distance,
-                     water_distance=water_distance)
+                     water_distance=water_distance, erosion=erosion, sun_azimuth=sun_azimuth)
     rng = np.random.RandomState(int(seed) % (2 ** 31))
     dither = rng.rand(f.n, f.n).astype(np.float32)
     index = np.full((f.n, f.n), UNPAINTED, dtype=np.uint8)
