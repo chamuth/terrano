@@ -79,3 +79,17 @@ def bucket(points, scales, radius, sizes, billboard, eye, view_proj, viewport_h,
             continue
         out[int(level)] = idx[lod == level]
     return out
+
+
+def with_casters(seen, casters):
+    """
+    {level: (indices, n_seen)}: per LOD level the instances in view first (`seen`, from `bucket`
+    with the camera's frustum), then those only in `casters` (`bucket` with the sun's shadow
+    frustum). The main pass draws the first n_seen, the shadow pass all of them.
+    """
+    out = {}
+    for level in set(seen) | set(casters):
+        a = np.asarray(seen.get(level, ()), np.int64)
+        b = np.setdiff1d(np.asarray(casters.get(level, ()), np.int64), a)
+        out[level] = (np.concatenate([a, b]), len(a))
+    return out

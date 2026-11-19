@@ -1060,7 +1060,7 @@ class Renderer:
         lv = s.levels.get(level)
         if lv is None:
             buf = self.ctx.buffer(reserve=48 * 256, dynamic=True)
-            lv = {"buf": buf, "cap": 256, "n": 0, "vaos": []}
+            lv = {"buf": buf, "cap": 256, "n": 0, "n_shadow": 0, "vaos": []}
             self._level_vaos(s, level, lv)
             s.levels[level] = lv
         return lv
@@ -1135,7 +1135,7 @@ class Renderer:
         depth.release()
         buf = self.ctx.buffer(reserve=28 * 1024, dynamic=True)
         s.impostor = {"albedo": albedo, "normal": normal, "half": half, "z0": z0, "h": z1 - z0,
-                      "buf": buf, "cap": 1024, "n": 0}
+                      "buf": buf, "cap": 1024, "n": 0, "n_shadow": 0}
         s.impostor["vao"] = self._impostor_vao(s, self.p_impostor)
 
     def _impostor_vao(self, s, prog):
@@ -1180,7 +1180,12 @@ class Renderer:
 
     # -- LOD buckets -----------------------------------------------------------------------------
     def _rebucket(self, eye, vp, height, fov):
-        """Sort every shape's instances into LOD levels and upload each level's instance rows."""
+        """
+        Sort every shape's instances into LOD levels and upload each level's instance rows: first
+        those in the camera's view (`n`, drawn by the main pass), then the ones only inside the sun's
+        shadow frustum (`n_shadow` counts both; the shadow pass draws them all), so objects beside or
+        behind the camera keep casting shadows into the view. Both use the camera's LOD rule.
+        """
         for inst, data, yaw, sc in getattr(self, "_inst", []):
             s = self._shapes.get(inst.ref)
             if s is None or not s.lods:
@@ -1189,11 +1194,13 @@ class Renderer:
             bb = s.data.billboard if s.impostor is not None else None
             buckets = lod_mod.bucket(inst.pos, sc, s.data.radius, sizes, bb, eye, vp, height, fov,
                                      s.data.centre_z)
+            casters = lod_mod.bucket(inst.pos, sc, s.data.radius, sizes, bb, eye, self._light_vp, height, fov,
+                                     s.data.centre_z) if self._light_vp is not None else {}
             for lv in s.levels.values():
-                lv["n"] = 0
+                lv["n"] = lv["n_shadow"] = 0
             if s.impostor is not None:
-                s.impostor["n"] = 0
-            for level, idx in buckets.items():
+                s.impostor["n"] = s.impostor["n_shadow"] = 0
+            for level, (idx, n_seen) in lod_mod.with_casters(buckets, casters).items():
                 if level == lod_mod.BILLBOARD:
                     imp = s.impostor
                     rows = np.column_stack([inst.pos[idx], imp["half"] * sc[idx], imp["h"] * sc[idx],
@@ -1202,7 +1209,7 @@ class Renderer:
                         imp["cap"] = len(rows) * 2
                         imp["buf"].orphan(imp["cap"] * 28)
                     imp["buf"].write(rows.tobytes())
-                    imp["n"] = len(rows)
+                    imp["n"], imp["n_shadow"] = n_seen, len(rows)
                     continue
                 lv = self._level(s, level)
                 rows = data[idx]
@@ -1210,7 +1217,7 @@ class Renderer:
                     lv["cap"] = len(rows) * 2
                     lv["buf"].orphan(lv["cap"] * 48)
                 lv["buf"].write(rows.tobytes())
-                lv["n"] = len(rows)
+                lv["n"], lv["n_shadow"] = n_seen, len(rows)
 
     # -- frame ---------------------------------------------------------------------------------
     def _common(self, prog, eye):
@@ -1290,12 +1297,13 @@ class Renderer:
         elif self._settle > 0:
             self._settle -= 1
         # LOD buckets: recomputed when the view changed (throttled)
-        state = (tuple(np.round(eye, 1)), round(cam.yaw, 1), round(cam.pitch, 1), width, height, len(self._shapes))
+        state = (tuple(np.round(eye, 1)), round(cam.yaw, 1), round(cam.pitch, 1), width, height, len(self._shapes),
+                 tuple(np.round(self.scene.sky.sun_dir, 3)))
+        self._light(cam, eye)
         if state != self._bucket_state and time.time() - self._bucket_time > REBUCKET_INTERVAL:
             self._rebucket(eye, vp, height, cam.fov)
             self._bucket_state = state
             self._bucket_time = time.time()
-        self._light(cam, eye)
         tri = 0
         ctx = self.ctx
 
@@ -1385,16 +1393,17 @@ class Renderer:
         if not depth:
             self._common(prog, eye)
         _set(prog, "u_vp", _mat(vp))
+        count = "n_shadow" if depth else "n"
         for s in self._shapes.values():
             for lv in s.levels.values():
-                if lv["n"] == 0:
+                n = lv[count]
+                if n == 0:
                     continue
                 for part, vao, vao_depth in lv["vaos"]:
                     self._bind_material(prog, part)
-                    (vao_depth if depth else vao).render(moderngl.TRIANGLES, vertices=part["n"],
-                                                         instances=lv["n"])
-                    tri += part["n"] // 3 * lv["n"]
-                n_inst += lv["n"]
+                    (vao_depth if depth else vao).render(moderngl.TRIANGLES, vertices=part["n"], instances=n)
+                    tri += part["n"] // 3 * n
+                n_inst += n
         p = self.p_impostor
         self._common(p, eye)
         _set(p, "u_vp", _mat(vp))
@@ -1403,15 +1412,15 @@ class Renderer:
         _set(p, "u_depth_only", 1.0 if depth else 0.0)
         for s in self._shapes.values():
             imp = s.impostor
-            if imp is None or imp["n"] == 0:
+            if imp is None or imp[count] == 0:
                 continue
             imp["albedo"].use(location=1)
             imp["normal"].use(location=2)
             _set(p, "u_albedo", 1)
             _set(p, "u_normal", 2)
-            imp["vao"].render(moderngl.TRIANGLES, vertices=6, instances=imp["n"])
-            n_imp += imp["n"]
-            tri += 2 * imp["n"]
+            imp["vao"].render(moderngl.TRIANGLES, vertices=6, instances=imp[count])
+            n_imp += imp[count]
+            tri += 2 * imp[count]
         if not depth:
             self.stats["instances"] = n_inst
             self.stats["impostors"] = n_imp
