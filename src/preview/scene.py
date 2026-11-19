@@ -436,6 +436,11 @@ def build_grass(ground_entities, catalog):
 
 
 # -- whole scene ----------------------------------------------------------------------------------
+def keep_out_signature(entity):
+    from src.core.foliage import keep_out_signature as sig
+    return sig(entity) if hasattr(entity, "preceding") else ()
+
+
 def build_preview_scene(heightmap, size, road_entities=(), foliage_entities=(), ground_entities=(),
                         water_entities=(), roadside_entities=(), catalog=None, sky="Afternoon",
                         base_material="Grass", previous=None, progress=None):
@@ -471,7 +476,9 @@ def build_preview_scene(heightmap, size, road_entities=(), foliage_entities=(), 
                    repr(e.detail_params() if hasattr(e, "detail_params") else None),
                    e.get_property("Seed")) for e in road_entities]),
         ("foliage", 0.5, "Foliage", lambda: build_foliage(foliage_entities, t, catalog),
-         [_ent_sig(e, "foliage", repr(e.tier_params())) for e in foliage_entities]),
+         [_ent_sig(e, "foliage", repr(e.tier_params())) for e in foliage_entities]
+         + [_ent_sig(e, "index_map", repr(e.layer_params())) for e in ground_entities
+            if any(tp.material_types for f in foliage_entities for tp in f.tier_params().values())]),
         ("roadside", 0.7, "Roadside objects", lambda: build_roadside(roadside_entities, t, catalog),
          [_ent_sig(e, "roadside", repr([e.export_settings(c) for c in e.roadside.categories])
                    if getattr(e, "roadside", None) else None) for e in roadside_entities]),
@@ -480,7 +487,8 @@ def build_preview_scene(heightmap, size, road_entities=(), foliage_entities=(), 
         ("ground_decals", 0.85, "Terrain decals",
          lambda: build_ground_decals(ground_entities, road_entities, t, catalog),
          [_ent_sig(e, "index_map", repr(e.layer_params())) for e in ground_entities]
-         + [_ent_sig(e, "road_masks") for e in road_entities]),
+         + [_ent_sig(e, "road_masks") for e in road_entities]
+         + [keep_out_signature(e) for e in ground_entities]),
         ("grass", 0.9, "Grass", lambda: build_grass(ground_entities, catalog),
          [_ent_sig(e, "index_map", repr(e.grass_presets() if hasattr(e, "grass_presets") else None))
           for e in ground_entities]),

@@ -67,6 +67,10 @@ class RoadsideEntity(Entity):
             self.set_name_automatic("Roadside")
 
         self.define_property("Seed", int, 1, 0, 99999, group="General")
+
+        # Keep the placement as it is (also when roads or terrain change) and save it with the project
+
+        self.define_property("Lock Placement", bool, False, group="General")
         for cat in CATEGORIES:
             prefix, enabled, classes, fields, slots = SPEC[cat]
             self.define_property(f"{cat} Enabled", bool, enabled, group=cat)
@@ -86,6 +90,7 @@ class RoadsideEntity(Entity):
         self.roadside = RoadsideSet()
         self.terrain_size = 1000.0
         self._placement_key = None
+        self._has_placement = False   # a placement exists (computed or loaded), kept while locked
 
     # --- Parameters -------------------------------------------------------
 
@@ -115,9 +120,13 @@ class RoadsideEntity(Entity):
             return input_heightmap, input_version
 
         epoch = self._dirty_epoch
+        if self.get_property("Lock Placement") and self._has_placement:
+            self._set_clean(epoch)
+            return input_heightmap, input_version
+        from src.core.foliage import keep_out_signature
         roads = self.preceding(EntityType.ROAD)
         key = (input_version, mask_version, self._revision, float(terrain_size), tuple(input_heightmap.shape),
-               tuple((r.id, r._revision) for r in roads))
+               tuple((r.id, r._revision) for r in roads), keep_out_signature(self))
         cacheable = input_version is not None and (mask is None or mask_version is not None)
         if not (cacheable and self._placement_key == key):
             self._cancel = cancel
@@ -137,8 +146,56 @@ class RoadsideEntity(Entity):
         n = hm.shape[0]
         _level, wet = merge_water(self.preceding(EntityType.WATER), min(n, 1024))
         dist = road_distance_field(roads, n, terrain_size)
+        from src.core.foliage import keep_out_field
+        keep_out, _sig = keep_out_field(self, n)
+        if keep_out is not None:
+            mask_cpu = (1.0 - keep_out) if mask_cpu is None else mask_cpu * (1.0 - keep_out)
         self.check_cancelled()
         self.roadside = place_roadside(hm, terrain_size, roads, self.category_params(),
                                        seed=int(self.get_property("Seed")), mask=mask_cpu, wet=wet,
                                        road_distance=dist)
         self.terrain_size = float(terrain_size)
+        self._has_placement = True
+
+    # --- Locked placement, saved with the project -----------------------------
+
+    def _data_path(self, project_path):
+        import os
+        return os.path.join(project_path, "roadside", f"roadside_{self.id}.npz")
+
+    def save_data(self, project_path):
+        import os
+        from dataclasses import fields
+        path = self._data_path(project_path)
+        if not (self.get_property("Lock Placement") and self._has_placement):
+            if os.path.exists(path):
+                os.remove(path)
+            return
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        arrays = {"terrain_size": np.array(self.terrain_size)}
+        for cat, items in self.roadside.categories.items():
+            for f in fields(items):
+                v = getattr(items, f.name)
+                if v is not None:
+                    arrays[f"{cat}|{f.name}"] = np.asarray(v)
+        np.savez_compressed(path, **arrays)
+
+    def load_data(self, project_path):
+        import os
+        from src.core.roadside import RoadsideItems
+        path = self._data_path(project_path)
+        if not os.path.exists(path):
+            return
+        try:
+            with np.load(path) as z:
+                cats = {}
+                for key in z.files:
+                    if "|" in key:
+                        cat, f = key.split("|", 1)
+                        cats.setdefault(cat, {})[f] = z[key]
+                self.roadside = RoadsideSet(categories={c: RoadsideItems(**cols) for c, cols in cats.items()},
+                                           size=float(z["terrain_size"]))
+                self.terrain_size = float(z["terrain_size"])
+            self._has_placement = True
+        except Exception as e:
+            print(f"Failed to load the locked roadside placement: {e}")

@@ -204,6 +204,10 @@ class RoadNetworkEntity(Entity):
                 "junction_dirt": str(g("Junction Dirt Material")),
                 "junction_dirt_length": float(g("Junction Dirt Length"))}
 
+    def cache_inputs(self):
+        from src.core.foliage import keep_out_signature
+        return keep_out_signature(self)
+
     def detail_params(self):
         g = self.get_property
         return RoadDetailParams(
@@ -258,6 +262,11 @@ class RoadNetworkEntity(Entity):
         classes = self.class_params()
         hm = np.asarray(to_cpu(heightmap), dtype=np.float32)
         mask_cpu = None if mask is None else np.asarray(to_cpu(mask), dtype=np.float32)
+        # Keep Out masks: no destinations there, routes pay to cross (like outside a parent mask)
+        from src.core.foliage import keep_out_field
+        keep_out, keep_sig = keep_out_field(self, hm.shape[0])
+        if keep_out is not None:
+            mask_cpu = (1.0 - keep_out) if mask_cpu is None else mask_cpu * (1.0 - keep_out)
 
         locked = bool(self.get_property("Lock Layout"))
         input_version = getattr(self, "_process_input_version", None)
@@ -266,7 +275,7 @@ class RoadNetworkEntity(Entity):
         waters = self.preceding(EntityType.WATER)
         water_sig = tuple((w.id, w._revision) for w in waters)
         key = (None if locked else input_version, mask_version, self._routing_signature(),
-               self._manual_revision, hm.shape, float(terrain_size), water_sig)
+               self._manual_revision, hm.shape, float(terrain_size), water_sig, keep_sig)
         from src.core.water import merge_water
         level, wet = merge_water(waters, min(hm.shape[0], 1024))
 

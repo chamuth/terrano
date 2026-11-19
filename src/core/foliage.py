@@ -70,6 +70,8 @@ class FoliageTierParams:
     aspect_preference: float = 0.0  # -1 shaded slopes only .. +1 sun-facing slopes only (flat ground kept)
     seeding: float = 0.0           # 0..1: share of the tier that grows around earlier trees (cascade)
     seed_radius: float = 10.0      # m: how far around an earlier tree its seedlings grow
+    ground_materials: tuple = ()   # only on these terrain materials of preceding Ground Covers (empty = any)
+    material_types: dict = field(default_factory=dict)  # export: {terrain material: item types} under the tree
     item_types: tuple = ()         # BeamNG forest item names (export only)
     # Rocks (ignored by tiers with boulder_fraction 0 / another habitat)
     boulder_types: tuple = ()      # item names for boulders (export only; empty -> item_types)
@@ -85,6 +87,10 @@ class FoliageTierParams:
 
     def types(self):
         return [t for t in self.item_types if t]
+
+    def types_on(self, material):
+        """Item types for an instance standing on `material` (the tier's own types when not mapped)."""
+        return [t for t in self.material_types.get(material, ()) if t] or self.types()
 
     def boulder_type_list(self):
         return [t for t in self.boulder_types if t] or self.types()
@@ -254,6 +260,73 @@ def preceding_erosion_maps(entity):
     return out
 
 
+def _keep_out_masks(entity):
+    from src.core.scene import EntityType
+    ancestors, e = set(), entity._parent
+    while e is not None:
+        ancestors.add(id(e))
+        e = e._parent
+    return [m for m in entity.preceding(EntityType.MASK)
+            if getattr(m, "keep_out", None) is not None and id(m) not in ancestors]
+
+
+def keep_out_signature(entity):
+    """Cache-key part for the Keep Out masks `entity` avoids."""
+    return tuple((m.id, m.keep_out[1] if m.keep_out[1] is not None else (m._revision, id(m.keep_out[0])))
+                 for m in _keep_out_masks(entity))
+
+
+def keep_out_field(entity, n):
+    """
+    (max of the Keep Out masks processed before `entity` (not its own ancestors) at n x n, 0..1 float32,
+    or None; a signature of them for cache keys). Procedural nodes leave these areas to hand-made content.
+    """
+    from src.core.backend import to_cpu
+    out = None
+    for m in _keep_out_masks(entity):
+        a = _resize(np.clip(np.asarray(to_cpu(m.keep_out[0]), np.float32), 0.0, 1.0), n)
+        out = a if out is None else np.maximum(out, a)
+    return out, keep_out_signature(entity)
+
+
+def ground_material_map(ground_entities, n=None):
+    """(int16 id map (-1 = unpainted) at the first node's resolution or n, [material names]) painted by
+    Ground Cover nodes in order (a later node paints over an earlier one), or (None, [])."""
+    from src.core.ground_cover import UNPAINTED
+    ids, names = None, []
+    for g in ground_entities:
+        idx = getattr(g, "index_map", None)
+        if idx is None:
+            continue
+        if n is None:
+            n = idx.shape[0]
+        if idx.shape[0] != n:
+            pick = np.minimum((np.arange(n) * idx.shape[0] / n).astype(np.int64), idx.shape[0] - 1)
+            idx = idx[np.ix_(pick, pick)]
+        if ids is None:
+            ids = np.full((n, n), -1, np.int16)
+        for i, layer in enumerate(g.layer_params()):
+            on = idx == i
+            if not on.any() or not layer.material:
+                continue
+            if layer.material not in names:
+                names.append(layer.material)
+            ids[on] = names.index(layer.material)
+    return ids, names
+
+
+def materials_at(ids, names, xz, size):
+    """Terrain material name under each world x/z point ("" where unpainted)."""
+    if ids is None or len(xz) == 0:
+        return np.array([""] * len(xz), dtype=object)
+    n = ids.shape[0]
+    xz = np.asarray(xz, np.float64)
+    col = np.clip(np.rint((xz[:, 0] + size / 2.0) / size * (n - 1)).astype(np.int64), 0, n - 1)
+    row = np.clip(np.rint((xz[:, 1] + size / 2.0) / size * (n - 1)).astype(np.int64), 0, n - 1)
+    lut = np.array(list(names) + [""], dtype=object)
+    return lut[ids[row, col]]
+
+
 def with_erosion_flow(moisture, flow):
     """
     Moisture raised along the channels of a preceding Erosion's flow map, at moisture's resolution.
@@ -272,7 +345,7 @@ def with_erosion_flow(moisture, flow):
 class _Fields:
     """Terrain-derived fields, sampled at arbitrary world points."""
 
-    def __init__(self, heightmap, size, params, mask=None, grid=256, moisture=None):
+    def __init__(self, heightmap, size, params, mask=None, grid=256, moisture=None, materials=None):
         hm = np.asarray(heightmap, dtype=np.float32)
         self.size = float(size)
         self.hm = hm
@@ -284,6 +357,8 @@ class _Fields:
         self.slope = np.degrees(np.arctan(np.hypot(gx, gz))).astype(np.float32)
         self.mask = None if mask is None else np.asarray(mask, dtype=np.float32)
         self.params = params
+        self.materials = materials if materials is not None else (None, [])   # ground_material_map()
+        self._material_masks = {}
 
         g = min(grid, self.n)
         self.grid = g
@@ -372,12 +447,27 @@ class _Fields:
             m = sample_grid(self.moisture, xz, s)
             d = d * np.clip(1.0 + 2.0 * self.params.moisture_influence * tier.moisture_preference * (m - 0.5),
                             0.0, 2.0) / (1.0 + self.params.moisture_influence * abs(tier.moisture_preference))
+        if tier.ground_materials:
+            d = d * sample_grid(self.material_mask(tier.ground_materials), xz, s, order=0)
         if tier.aspect_preference != 0.0:
             f = sample_grid(self.facing, xz, s)
             d = d * np.clip(1.0 + tier.aspect_preference * f, 0.0, 1.0)
         if self.mask is not None:
             d = d * np.clip(sample_grid(self.mask, xz, s), 0.0, 1.0)
         return np.clip(d, 0.0, 1.0).astype(np.float32)
+
+    def material_mask(self, materials):
+        """1 where a preceding Ground Cover painted one of `materials` (0 everywhere without one)."""
+        key = tuple(materials)
+        if key not in self._material_masks:
+            ids, names = self.materials
+            if ids is None:
+                m = np.zeros((2, 2), np.float32)
+            else:
+                want = [i for i, nm in enumerate(names) if nm in key]
+                m = np.isin(ids, want).astype(np.float32)
+            self._material_masks[key] = m
+        return self._material_masks[key]
 
     def density_grid(self, tier, n=None):
         n = n or self.grid
@@ -599,15 +689,17 @@ def _place_tier(tier, fields, size, rng, clearance, placed, cancel, parents=None
 
 
 def place_foliage(heightmap, size, tiers, params, mask=None, roads=None, cancel=None,
-                  density_resolution=256, moisture=None):
+                  density_resolution=256, moisture=None, materials=None):
     """
     heightmap: 2D float array (CPU). size: terrain size (m).
     tiers: {tier name: FoliageTierParams}, placed in TIERS order.
     params: FoliageParams. mask: optional [0,1] array at heightmap resolution.
     roads: optional RoadClearance. cancel: optional callable that raises to abort.
+    materials: ground_material_map() of preceding Ground Covers, for tiers with ground_materials.
     Returns a FoliageSet.
     """
-    fields = _Fields(heightmap, size, params, mask=mask, grid=density_resolution, moisture=moisture)
+    fields = _Fields(heightmap, size, params, mask=mask, grid=density_resolution, moisture=moisture,
+                     materials=materials)
     rng = np.random.RandomState(int(params.seed) % (2 ** 31))
     # Each tier gets its own stream so editing one tier doesn't reshuffle the others
     seeds = {name: rng.randint(0, 2 ** 31 - 1) for name in SEED_ORDER}
