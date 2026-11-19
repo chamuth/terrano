@@ -1,5 +1,5 @@
 {
-    "id": "b59e183a-dd51-4a98-990c-1cad24f254cd",
+    "id": "0f8cd1bf-ab6e-47a5-9573-8aad2b69075b",
     "type": "ROOT",
     "name": "Terrain",
     "custom_name": false,
@@ -15,7 +15,7 @@
     },
     "children": [
         {
-            "id": "b634273a-647f-4079-8115-070a848e6875",
+            "id": "9f711d6d-5c20-47a6-8b90-e335e0b6f2bd",
             "type": "GENERATOR",
             "name": "Hills",
             "custom_name": true,
@@ -51,7 +51,7 @@
             "children": []
         },
         {
-            "id": "c5ebb8fb-17cc-44de-a9d1-08f556dfb2bb",
+            "id": "c4a2e4dd-52e3-497a-9d89-9f41c63645fc",
             "type": "GENERATOR",
             "name": "Basins",
             "custom_name": true,
@@ -87,7 +87,7 @@
             "children": []
         },
         {
-            "id": "a4e58178-f40c-4934-ba1c-7c38a6592099",
+            "id": "2cd56b89-b8b0-4a70-8949-774024e5f91a",
             "type": "GENERATOR",
             "name": "Detail",
             "custom_name": true,
@@ -123,7 +123,7 @@
             "children": []
         },
         {
-            "id": "f5cacbc8-47e1-480a-977b-b00fc07a6452",
+            "id": "650e051d-c6f9-4347-8be5-b8756bc42e5a",
             "type": "FILTER",
             "name": "Erosion",
             "custom_name": false,
@@ -177,7 +177,7 @@
             "children": []
         },
         {
-            "id": "cabaa2bd-e0ea-4de1-8538-4016bdbe4e03",
+            "id": "9d571bc0-68f8-4023-af48-b89c2ff365a6",
             "type": "WATER",
             "name": "Lakes & Rivers",
             "custom_name": true,
@@ -212,7 +212,7 @@
             "children": []
         },
         {
-            "id": "f7b84402-def4-41c5-9644-4a98d8c8c75d",
+            "id": "6bad61c3-c6b0-48b5-a4f1-ae33c0dd9942",
             "type": "ROAD",
             "name": "Roads",
             "custom_name": true,
@@ -333,7 +333,7 @@
             }
         },
         {
-            "id": "58f8c823-2843-4233-9fb6-9d81862216ba",
+            "id": "7c1b50ce-7b94-4597-bfff-70bd5e2156b0",
             "type": "FOLIAGE",
             "name": "Forests",
             "custom_name": true,
@@ -349,6 +349,7 @@
                 "Moisture Influence": 0.6,
                 "Water Clearance": 2.0,
                 "Sun Azimuth": 200.0,
+                "Lock Placement": false,
                 "Canopy Enabled": true,
                 "Canopy Density /ha": 250.0,
                 "Canopy Spacing": 4.0,
@@ -362,6 +363,8 @@
                 "Canopy Moisture Preference": 0.3,
                 "Canopy Treeline Effect": 1.0,
                 "Canopy Aspect Preference": -0.3,
+                "Canopy Ground Materials": "",
+                "Canopy Types by Material": "",
                 "Canopy Item Types": "tree_douglasfir_large_a, tree_douglasfir_large_b, tree_douglasfir_large_c, tree_douglasfir_large_d",
                 "Small Trees Enabled": true,
                 "Small Trees Density /ha": 150.0,
@@ -376,6 +379,8 @@
                 "Small Trees Moisture Preference": 0.2,
                 "Small Trees Treeline Effect": 1.0,
                 "Small Trees Aspect Preference": 0.0,
+                "Small Trees Ground Materials": "",
+                "Small Trees Types by Material": "",
                 "Small Trees Seeding": 0.5,
                 "Small Trees Seed Radius": 12.0,
                 "Small Trees Item Types": "tree_douglasfir_small_a, tree_douglasfir_small_b, tree_douglasfir_small_c, tree_douglasfir_small_d",
@@ -392,6 +397,8 @@
                 "Shrubs Moisture Preference": 0.0,
                 "Shrubs Treeline Effect": 0.5,
                 "Shrubs Aspect Preference": 0.0,
+                "Shrubs Ground Materials": "",
+                "Shrubs Types by Material": "",
                 "Shrubs Seeding": 0.6,
                 "Shrubs Seed Radius": 8.0,
                 "Shrubs Item Types": "tree_beech_bush_a, tree_beech_bush_b, tree_beech_bush_c, tree_douglasfir_bush_a",
@@ -408,6 +415,8 @@
                 "Rocks Moisture Preference": 0.0,
                 "Rocks Treeline Effect": 0.0,
                 "Rocks Aspect Preference": 0.0,
+                "Rocks Ground Materials": "",
+                "Rocks Types by Material": "",
                 "Rocks Item Types": "italy_rockface_small_1, italy_rockface_small_2, italy_rockface_small_3, italy_rockface_small_4, italy_rockface_tiny_1, italy_rockface_tiny_2, italy_rockface_tiny_3",
                 "Rocks Boulder %": 20.0,
                 "Rocks Boulder Spacing": 6.0,
@@ -432,6 +441,8 @@
                 "Clutter Moisture Preference": 0.3,
                 "Clutter Treeline Effect": 0.5,
                 "Clutter Aspect Preference": 0.0,
+                "Clutter Ground Materials": "",
+                "Clutter Types by Material": "",
                 "Clutter Seeding": 0.4,
                 "Clutter Seed Radius": 6.0,
                 "Clutter Item Types": "lush_ferns_01_a, lush_ferns_01_b, lush_ferns_02_a, lush_ferns_02_b"
@@ -439,7 +450,7 @@
             "children": []
         },
         {
-            "id": "e9ec46aa-423b-444e-a44e-8088cc4801d9",
+            "id": "d3280f2d-5a2f-406d-b874-ee0f99f93b67",
             "type": "GROUND_COVER",
             "name": "Ground Cover",
             "custom_name": false,
@@ -666,13 +677,14 @@
             "children": []
         },
         {
-            "id": "6cbd8646-1912-44db-8610-f0e9eda12d41",
+            "id": "c98fd34d-790d-4eda-a38f-b4bb709313ec",
             "type": "ROADSIDE",
             "name": "Roadside",
             "custom_name": false,
             "properties": {
                 "Enabled": true,
                 "Seed": 1,
+                "Lock Placement": false,
                 "Guardrails Enabled": true,
                 "Guardrail Classes": "A,B",
                 "Guardrail Offset": 0.3,

@@ -1117,6 +1117,9 @@ def find_bridge_spans(pts, terrain, h_free, water, ds, bridge, join_end):
     return spans
 
 
+CAUSEWAY_CLEARANCE = 1.0  # m: road surface above water it crosses without a bridge
+
+
 def _profile_one(road, network, hm, n, size, ds, classes, max_deviation, bridge, wl):
     """Resample one road and compute its heights and bridge spans (in place)."""
     params = road_params(road, classes)
@@ -1149,12 +1152,24 @@ def _profile_one(road, network, hm, n, size, ds, classes, max_deviation, bridge,
         wcr = world_to_pixel(pts, size, wl.shape[0])
         water = sp_ndimage.map_coordinates(wl, [wcr[:, 1], wcr[:, 0]], order=0, mode="nearest")
     spans = find_bridge_spans(pts, terrain, h, water, ds, bridge, road.join_road is not None)
+    # Water the road crosses without a bridge (too long, too near a junction, bridges off): a
+    # causeway, an embankment CAUSEWAY_CLEARANCE above the water. Never a road under water.
+    causeway = None
+    if water is not None:
+        causeway = water > terrain
+        for a, b in spans:
+            causeway[a:b + 1] = False
+        causeway = causeway if causeway.any() else None
 
-    if spans:
+    env = None
+    if spans or causeway is not None:
         # Straight deck between the span ends, clear of water
         h = h.copy()
         lift = np.full(len(h), -np.inf)
         dev = np.full(len(h), np.inf if max_deviation is None else float(max_deviation))
+        if causeway is not None:
+            lift[causeway] = water[causeway] + CAUSEWAY_CLEARANCE
+            dev[causeway] = np.inf
         for a, b in spans:
             # Deck ends sit on the ground at the abutments (the smoothed profile dips
             # towards the gap), straight in between
@@ -1177,7 +1192,7 @@ def _profile_one(road, network, hm, n, size, ds, classes, max_deviation, bridge,
         for _ in range(3):
             h = _clamp_grade(np.clip(h, terrain - max_deviation, terrain + max_deviation),
                              max_dh, pin)
-    h = _vertical_curves(h, params.profile_smoothing / ds, max_dh, pin, road.bridges, env if spans else None)
+    h = _vertical_curves(h, params.profile_smoothing / ds, max_dh, pin, road.bridges, env)
     if road.join_road is not None:
         h = _merge_junction(pts, h, network.roads[road.join_road], params, road_params(
             network.roads[road.join_road], classes), max_dh, size / (n - 1),
