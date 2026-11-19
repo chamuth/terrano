@@ -129,7 +129,10 @@ class EditorWindow(QMainWindow):
         self.road_editor = RoadEditController(self.undo_stack, self.refresh_road_overlay)
         from src.ui.site_editor import SiteEditController
         self.site_editor = SiteEditController(self.undo_stack, self.refresh_road_overlay)
-        self.active_editor = None         # road_editor or site_editor while editing
+        from src.ui.prop_editor import PropEditController
+        self.prop_editor = PropEditController(self.undo_stack, self.refresh_road_overlay,
+                                              on_selection=lambda: self.inspector.build_ui())
+        self.active_editor = None         # road_editor, site_editor or prop_editor while editing
         # The dock holds a mode toolbar over a stack: the editor view and the (lazily created) Real preview
         from PyQt6.QtWidgets import QStackedWidget
         self.view_stack = QStackedWidget()
@@ -1019,7 +1022,8 @@ class EditorWindow(QMainWindow):
         return self._entities_of_type(EntityType.ROADSIDE, enabled_only)
 
     def building_entities(self, enabled_only=True):
-        return self._entities_of_type(EntityType.BUILDINGS, enabled_only)
+        """Buildings and Props nodes in pipeline order: both hold `lots`, exported and previewed alike."""
+        return self._entities_of_type((EntityType.BUILDINGS, EntityType.PROPS), enabled_only)
 
     # --- Water / roadside overlays --------------------------------------------------
 
@@ -1083,11 +1087,13 @@ class EditorWindow(QMainWindow):
                                 np.vstack(segs) if segs else None, np.vstack(seg_cols) if seg_cols else None)
 
     def _entities_of_type(self, entity_type, enabled_only=True):
+        """Entities of a type (or a tuple of types) in pipeline order."""
+        types = entity_type if isinstance(entity_type, tuple) else (entity_type,)
         out = []
         def walk(e):
             if enabled_only and not e.get_property("Enabled"):
                 return
-            if e.entity_type == entity_type:
+            if e.entity_type in types:
                 out.append(e)
             for c in e.get_children():
                 walk(c)
@@ -1123,13 +1129,15 @@ class EditorWindow(QMainWindow):
         vp.set_foliage_overlay(np.vstack(pts), np.vstack(cols), np.concatenate(sizes))
 
     def start_road_edit(self):
-        """Edit a Road Network's hand-placed roads, or a Settlement node's hand-placed sites."""
+        """Edit a Road Network's hand-placed roads, a Settlement node's sites or a Props node's objects."""
         ent = self.inspector.current_entity
-        if ent is None or ent.entity_type not in (EntityType.ROAD, EntityType.SETTLEMENT):
+        editors = {EntityType.ROAD: self.road_editor, EntityType.SETTLEMENT: self.site_editor,
+                   EntityType.PROPS: self.prop_editor}
+        if ent is None or ent.entity_type not in editors:
             return
         self.set_view_mode("editor")
         self.is_road_edit_mode = True
-        self.active_editor = self.road_editor if ent.entity_type == EntityType.ROAD else self.site_editor
+        self.active_editor = editors[ent.entity_type]
         self.active_editor.attach(ent)
         self.viewport_3d.road_edit = self.active_editor
         self.viewport_3d.canvas.native.setFocus()
@@ -1138,6 +1146,9 @@ class EditorWindow(QMainWindow):
         if ent.entity_type == EntityType.ROAD:
             self.status_label.setText("ROAD EDIT: click to add points, right-click/Enter to finish a road, "
                                       "drag a handle to move it, Del to delete, Backspace to undo a point")
+        elif ent.entity_type == EntityType.PROPS:
+            self.status_label.setText("PROP EDIT: click to place the node's Asset, drag a handle to move it, "
+                                      "Q/E to turn, Del to delete")
         else:
             self.status_label.setText("SITE EDIT: click to place a site, drag a handle to move it, Del to delete")
         self.inspector.build_ui()
@@ -1191,12 +1202,12 @@ class EditorWindow(QMainWindow):
                     xz = resample_polyline(xz, 10.0)
                     y = vp.terrain_height(xz[:, 0], xz[:, 1]) + 1.5
                     lines.append((rgba, np.column_stack([xz[:, 0], y, xz[:, 1]])))
-        # Building lots (pads) of Buildings nodes
-        for ent in self._entities_of_type(EntityType.BUILDINGS):
+        # Building lots (pads) of Buildings nodes and the footprints of Props
+        for ent in self.building_entities():
             for lot in getattr(ent, "lots", None).lots if getattr(ent, "lots", None) is not None else []:
                 xz = np.vstack([lot.corners(), lot.corners()[:1]])
                 y = np.full(len(xz), lot.z + 0.8)
-                rgba = (1.0, 0.62, 0.2, 1.0) if lot.zone in ("fuel", "service") else (0.95, 0.85, 0.6, 1.0)
+                rgba = (1.0, 0.62, 0.2, 1.0) if lot.zone in ("fuel", "service") else                     (0.37, 0.82, 0.75, 1.0) if lot.zone == "prop" else (0.95, 0.85, 0.6, 1.0)
                 lines.append((rgba, np.column_stack([xz[:, 0], y, xz[:, 1]])))
         handles, handle_lines = (self.active_editor or self.road_editor).overlay(vp.terrain_height)
         vp.set_road_overlay(lines, dests, handles, handle_lines)
@@ -1347,7 +1358,7 @@ class EditorWindow(QMainWindow):
     def _on_assets_indexed(self):
         # Lot footprints of prefabs and shapes come from the library: Buildings nodes place again
         if self.asset_service.scanned:
-            for ent in self._entities_of_type(EntityType.BUILDINGS):
+            for ent in self.building_entities():
                 ent.invalidate()
         if self.real_viewport is not None and self.asset_service.scanned:
             self.real_viewport.set_catalog(self.asset_service.catalog)

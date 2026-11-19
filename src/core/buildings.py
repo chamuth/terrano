@@ -94,6 +94,8 @@ class Lot:
     driveways: list = field(default_factory=list)   # [(points (k, 2), width, material)]
     yaw_offset: float = 0.0       # deg, the slot's turn for plain shapes / prefabs
     terrain_material: str = ""    # painted on the pad (export)
+    scale: float = 1.0            # uniform scale of the whole lot (Props); footprint is already scaled
+    z_offset: float = 0.0         # m, objects raised above the pad (Props)
 
     def corners(self, grow=0.0):
         x0, y0, x1, y1 = self.footprint
@@ -126,7 +128,7 @@ class LotSet:
         return [{"template": l.template, "origin": [float(v) for v in l.origin], "yaw": float(l.yaw),
                  "z": float(l.z), "footprint": [float(v) for v in l.footprint], "margin": float(l.margin),
                  "settlement": l.settlement, "zone": l.zone, "yaw_offset": float(l.yaw_offset),
-                 "terrain_material": l.terrain_material,
+                 "terrain_material": l.terrain_material, "scale": float(l.scale), "z_offset": float(l.z_offset),
                  "driveways": [{"points": np.round(p, 3).tolist(), "width": float(w), "material": m}
                                for p, w, m in l.driveways]} for l in self.lots]
 
@@ -138,7 +140,8 @@ class LotSet:
                             tuple(r["footprint"]), float(r.get("margin", 2.0)), r.get("settlement", ""),
                             r.get("zone", ""), [(np.asarray(d["points"], np.float64), float(d["width"]),
                                                  d.get("material", "")) for d in r.get("driveways", [])],
-                            float(r.get("yaw_offset", 0.0)), r.get("terrain_material", "")))
+                            float(r.get("yaw_offset", 0.0)), r.get("terrain_material", ""),
+                            float(r.get("scale", 1.0)), float(r.get("z_offset", 0.0))))
         return cls(lots)
 
 

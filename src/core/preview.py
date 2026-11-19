@@ -93,9 +93,9 @@ def render_preview(root, hm, size, path=None, px=900):
         for s in getattr(ent, "settlements", []):
             for f in s.fields:
                 draw.polygon(to_px(f), outline=(150, 175, 70))
-    for ent in enabled_entities(root, EntityType.BUILDINGS):
+    for ent in enabled_entities(root, EntityType.BUILDINGS) + enabled_entities(root, EntityType.PROPS):
         for lot in ent.lots.lots:
-            fill = (235, 150, 60) if lot.zone in ("fuel", "service") else (225, 215, 195)
+            fill = (235, 150, 60) if lot.zone in ("fuel", "service") else                 (95, 210, 190) if lot.zone == "prop" else (225, 215, 195)
             draw.polygon(to_px(lot.corners()), fill=fill, outline=(70, 60, 50))
     for ent in enabled_entities(root, EntityType.ROAD):
         for road in sorted(ent.network.roads, key=lambda r: "CBA".index(r.cls)):

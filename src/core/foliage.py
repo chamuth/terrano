@@ -271,8 +271,11 @@ def _keep_out_masks(entity):
 
 
 def _building_nodes(entity):
+    """Preceding Buildings nodes, and Props nodes with Clear Foliage, that have lots (their pads keep
+    procedural content off)."""
     from src.core.scene import EntityType
-    return [b for b in entity.preceding(EntityType.BUILDINGS) if len(getattr(b, "lots", ()) or ())]
+    props = [p for p in entity.preceding(EntityType.PROPS) if p.get_property("Clear Foliage")]
+    return [b for b in entity.preceding(EntityType.BUILDINGS) + props if len(getattr(b, "lots", ()) or ())]
 
 
 def keep_out_signature(entity):

@@ -39,6 +39,7 @@ class EntityType(Enum):
     ROADSIDE = 8
     SETTLEMENT = 9
     BUILDINGS = 10
+    PROPS = 11
 
 class Entity(QObject):
     # Signal when properties change so Inspector/Viewport can update
@@ -1008,7 +1009,7 @@ class MaskEntity(Entity):
             if sites:
                 out = footprint_field(sites, n, terrain_size) if key == "area" else fields_field(sites, n, terrain_size)
         else:
-            for b in self.preceding(EntityType.BUILDINGS):
+            for b in self.preceding(EntityType.BUILDINGS) + self.preceding(EntityType.PROPS):
                 if len(getattr(b, "lots", ()) or ()):
                     out = np.maximum(out, b.lots.footprint_field(n, terrain_size, grow=0.0))
         return to_device(out[:shape[0], :shape[1]].astype(np.float32))
