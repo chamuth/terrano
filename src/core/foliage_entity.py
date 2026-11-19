@@ -4,7 +4,8 @@ import numpy as np
 from src.core.backend import to_cpu
 from src.core.scene import Entity, EntityType, ProcessCancelled
 from src.core.foliage import (TIERS, HABITATS, FoliageTierParams, FoliageParams, FoliageSet,
-                              RoadClearance, place_foliage, moisture_field)
+                              RoadClearance, place_foliage, moisture_field, preceding_erosion_maps,
+                              with_erosion_flow)
 
 TIER_LABELS = {"Canopy": "Canopy Trees", "Small Trees": "Small Trees", "Shrubs": "Shrubs", "Rocks": "Rocks",
                "Clutter": "Ground Clutter"}
@@ -29,7 +30,7 @@ ROCK_FIELDS = {
 
 TIER_DEFAULTS = {
     "Canopy": dict(density=250.0, spacing=4.0, trunk=2.0, smin=0.8, smax=1.25, habitat="Forest",
-                   slope=35.0, moisture=0.3, treeline=1.0,
+                   slope=35.0, moisture=0.3, treeline=1.0, aspect=-0.3,
                    types="tree_douglasfir_large_a, tree_douglasfir_large_b, "
                          "tree_douglasfir_large_c, tree_douglasfir_large_d"),
     "Small Trees": dict(density=150.0, spacing=3.0, trunk=1.2, smin=0.7, smax=1.1,
@@ -45,6 +46,10 @@ TIER_DEFAULTS = {
                     slope=40.0, moisture=0.3, treeline=0.5,
                     types="lush_ferns_01_a, lush_ferns_01_b, lush_ferns_02_a, lush_ferns_02_b"),
 }
+
+
+# Cascade: later vegetation tiers grow around the earlier trees ({tier: (seeding, seed radius m)})
+SEEDING_DEFAULTS = {"Small Trees": (0.5, 12.0), "Shrubs": (0.6, 8.0), "Clutter": (0.4, 6.0)}
 
 
 def _parse_types(text):
@@ -75,6 +80,7 @@ class FoliageEntity(Entity):
         self.define_property("Road Clearance", float, 3.0, 0.0, 50.0, group=g)
         self.define_property("Moisture Influence", float, 0.5, 0.0, 1.0, group=g)
         self.define_property("Water Clearance", float, 2.0, 0.0, 100.0, group=g)
+        self.define_property("Sun Azimuth", float, 200.0, 0.0, 360.0, group=g)
 
         for t in TIERS:
             d, grp = TIER_DEFAULTS[t], TIER_LABELS[t]
@@ -90,6 +96,11 @@ class FoliageEntity(Entity):
             self.define_property(f"{t} Max Height %", float, 100.0, 0.0, 100.0, group=grp)
             self.define_property(f"{t} Moisture Preference", float, d["moisture"], -1.0, 1.0, group=grp)
             self.define_property(f"{t} Treeline Effect", float, d["treeline"], 0.0, 1.0, group=grp)
+            self.define_property(f"{t} Aspect Preference", float, d.get("aspect", 0.0), -1.0, 1.0, group=grp)
+            if t in SEEDING_DEFAULTS:
+                seeding, radius = SEEDING_DEFAULTS[t]
+                self.define_property(f"{t} Seeding", float, seeding, 0.0, 1.0, group=grp)
+                self.define_property(f"{t} Seed Radius", float, radius, 1.0, 100.0, group=grp)
             # Export-only (BeamNG forest item names); changing them never re-places instances
             self.define_property(f"{t} Item Types", str, d["types"], group=grp, affects_output=False,
                                  resource="forest_item", multi=True)
@@ -118,7 +129,10 @@ class FoliageEntity(Entity):
                 scale_min=min(smin, smax), scale_max=max(smin, smax), habitat=str(p("Habitat")),
                 max_slope=float(p("Max Slope")), min_height=float(p("Min Height %")),
                 max_height=float(p("Max Height %")), moisture_preference=float(p("Moisture Preference")),
-                treeline=float(p("Treeline Effect")), item_types=_parse_types(p("Item Types")))
+                treeline=float(p("Treeline Effect")), item_types=_parse_types(p("Item Types")),
+                aspect_preference=float(p("Aspect Preference")))
+            if t in SEEDING_DEFAULTS:
+                out[t].seeding, out[t].seed_radius = float(p("Seeding")), float(p("Seed Radius"))
             if t == "Rocks":
                 tp = out[t]
                 for label, (attr, *_rest) in ROCK_FIELDS.items():
@@ -133,7 +147,8 @@ class FoliageEntity(Entity):
                              patch_scale=float(g("Patch Scale")), edge_softness=float(g("Edge Softness")),
                              treeline=float(g("Treeline (Height %)")), treeline_fade=float(g("Treeline Fade %")),
                              road_clearance=float(g("Road Clearance")),
-                             moisture_influence=float(g("Moisture Influence")))
+                             moisture_influence=float(g("Moisture Influence")),
+                             sun_azimuth=float(g("Sun Azimuth")))
 
     # --- Pipeline ---------------------------------------------------------
 
@@ -172,7 +187,8 @@ class FoliageEntity(Entity):
         if input_version is not None and mc is not None and mc[0] == input_version and mc[1] == hm.shape:
             moisture = mc[2]
         else:
-            moisture = moisture_field(hm, min(256, hm.shape[0]))
+            moisture = with_erosion_flow(moisture_field(hm, min(256, hm.shape[0])),
+                                         preceding_erosion_maps(self).get("flow"))
             self._moisture_cache = (input_version, hm.shape, moisture) if input_version is not None else None
         self.check_cancelled()
 

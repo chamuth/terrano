@@ -10,6 +10,8 @@ Measured on the stock levels (west_coast_usa, east_coast_usa, italy, small_islan
   that name a DecalData (`art/decals/managedDecalData.json`: material, size, texture rectangles of
   an atlas) and give the rectangle, size, position, projection normal and tangent (the texture's
   u axis). Dirt traces go where an unpaved road joins a paved one, along the turning paths.
+- Puddles (`puddles_decal`, italy) are decal instances too, here on unpaved roads where water would
+  gather: in the dips of the profile (lowest point within +-12 m), fewer on flat stretches.
 
 `plan_road_details` lays everything out in editor world x/z (deterministic per seed and road);
 `detail_decal_roads` and `decal_instance_rows` turn it into BeamNG objects, and `write_decals`
@@ -36,7 +38,7 @@ DECALS_HEADER = {
 # DecalRoad renderPriority (lower is drawn on top): tyre marks over the line markings (2), cracks
 # under them, both over the wear overlay (5), edges (7) and surfaces (10-12)
 PRIORITY = {"tyre": 1, "crack": 4}
-_KIND_SEED = {"tyre": 1, "crack": 2, "patch": 3, "pothole": 4, "spill": 5}
+_KIND_SEED = {"tyre": 1, "crack": 2, "patch": 3, "pothole": 4, "spill": 5, "puddle": 6}
 
 
 @dataclass
@@ -230,6 +232,45 @@ def _scatter(r, i, p, kind, decal, rate, size, wear, rng, rects, wheel_paths):
     return out
 
 
+def _puddles(r, i, p, params, wear, rng, rects):
+    """Groups of 1-3 puddles in the wheel paths at the dips (and some flats) of an unpaved road."""
+    out = []
+    if not params.puddle_decal or params.puddles_per_km <= 0 or r.length < 20.0:
+        return out
+    from scipy import ndimage
+    z = r.z
+    grade = np.abs(np.gradient(z, r.s))
+    dip = (z <= ndimage.minimum_filter1d(z, 25, mode="nearest") + 1e-3) & (grade < 0.06)
+    flat = (grade < 0.015) & (z <= ndimage.uniform_filter1d(z, 25, mode="nearest") + 0.02)   # not on crests
+    ok = (r.s > 6.0) & (r.s < r.length - 6.0) & ~r.bridge
+    weight = np.where(dip, 1.0, np.where(flat, 0.15, 0.0)) * ok
+    sites = int(rng.poisson(params.puddles_per_km * wear * r.length / 1000.0 / 2.0))
+    if sites <= 0 or weight.sum() <= 0:
+        return out
+    n_rects = max(int(rects(params.puddle_decal)), 1)
+    chosen = []
+    for j in rng.choice(len(weight), size=min(sites * 4, int((weight > 0).sum())), replace=False,
+                        p=weight / weight.sum()):
+        if all(abs(r.s[j] - r.s[c]) > 15.0 for c in chosen):
+            chosen.append(j)
+        if len(chosen) >= sites:
+            break
+    track = min(0.9, p.width / 4.0)
+    for j in chosen:
+        for _ in range(int(rng.integers(1, 4))):
+            sz = float(min(params.puddle_size * rng.uniform(0.7, 1.3), p.width * 0.8))
+            s = float(r.s[j] + rng.normal(0.0, 2.0))
+            if r.on_bridge(s, s, margin=sz):
+                continue
+            off = 0.0 if rng.random() < 0.3 else rng.choice((-1.0, 1.0)) * track
+            off = float(np.clip(off + rng.normal(0.0, 0.25), -(p.width - sz) / 2.0, (p.width - sz) / 2.0))
+            pt, t, left, zz = r.at(np.array([s]))
+            yaw = float(np.arctan2(t[0, 1], t[0, 0])) + rng.normal(0.0, 0.3)
+            out.append(DetailDecal("puddle", params.puddle_decal, pt[0] + left[0] * off, float(zz[0]), yaw,
+                                   round(sz, 2), int(rng.integers(n_rects)), i))
+    return out
+
+
 def _spills(network, classes, params, seed, rects):
     """Dirt traces along the turning paths where unpaved roads join paved ones, larger near the mouth."""
     from src.exporters.beamng import junction_dirt_paths
@@ -263,7 +304,8 @@ def _spills(network, classes, params, seed, rects):
 def plan_road_details(network, classes, params, seed=0, rects=None):
     """
     RoadDetails for a RoadNetwork (class params by name, RoadDetailParams). Tyre marks, cracks, patches
-    and potholes go on paved roads, scaled by each class's wear; dirt traces at unpaved junctions.
+    and potholes go on paved roads, scaled by each class's wear; puddles on unpaved roads (also scaled by
+    wear); dirt traces at unpaved junctions.
     rects(decal name) -> texture rectangle count of a DecalData (1 without the asset library).
     """
     from src.core.roads import road_params
@@ -277,6 +319,8 @@ def plan_road_details(network, classes, params, seed=0, rects=None):
         p = road_params(road, classes)
         wear = float(params.wear.get(road.cls, 1.0))
         if p.unpaved:
+            if wear > 0:
+                out.decals += _puddles(_Road(road), i, p, params, wear, _rng(seed, i, "puddle"), rects)
             continue
         r = _Road(road)
         out.strips += _tyre_marks(r, i, p, params, _rng(seed, i, "tyre"))

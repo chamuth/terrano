@@ -344,8 +344,13 @@ def build_road_details(ent, i, count, classes, terrain, catalog):
     plan = plan_road_details(ent.network, classes, ent.detail_params(), seed, decal_data_rects(catalog))
     roads = detail_decal_roads(plan, terrain.size, GROUP, catalog, terrain.world_heights,
                                key=str(i) if count > 1 else "")
+    return roads, _decal_instances(decal_rows(plan, terrain.size, terrain.world_heights, seed), catalog)
+
+
+def _decal_instances(rows_by_name, catalog):
+    """Decal instance dicts (class "DecalInstance") from {DecalData name: main.decals.json rows}."""
     out = []
-    for name, rows in decal_rows(plan, terrain.size, terrain.world_heights, seed).items():
+    for name, rows in rows_by_name.items():
         info = _decal_data(catalog, name)
         if info is None:
             continue
@@ -354,7 +359,20 @@ def build_road_details(ent, i, count, classes, terrain, catalog):
             u = rects[int(r[0])] if int(r[0]) < len(rects) else rects[0]
             out.append({"class": "DecalInstance", "material": mat, "renderPriority": prio, "size": r[1],
                         "position": r[3:6], "normal": r[6:9], "tangent": r[9:12], "uv": u})
-    return roads, out
+    return out
+
+
+def build_ground_decals(ground_entities, road_entities, terrain, catalog):
+    """Decal instance dicts of the Ground Cover layers' terrain decals, as exported."""
+    from src.exporters.ground_decals import ground_decal_rows
+    from src.exporters.road_details import decal_data_rects
+    if catalog is None:
+        return []
+    rows, _n, _w = ground_decal_rows(ground_entities, road_entities, terrain.size, terrain.world_heights,
+                                     decal_data_rects(catalog))
+    out = _decal_instances(rows, catalog)
+    out.sort(key=lambda d: -int(d.get("renderPriority", 10)))
+    return out
 
 
 def _decal_data(catalog, name):
@@ -459,6 +477,10 @@ def build_preview_scene(heightmap, size, road_entities=(), foliage_entities=(), 
                    if getattr(e, "roadside", None) else None) for e in roadside_entities]),
         ("water", 0.8, "Water", lambda: build_water(water_entities, t),
          [_ent_sig(e, "water") for e in water_entities]),
+        ("ground_decals", 0.85, "Terrain decals",
+         lambda: build_ground_decals(ground_entities, road_entities, t, catalog),
+         [_ent_sig(e, "index_map", repr(e.layer_params())) for e in ground_entities]
+         + [_ent_sig(e, "road_masks") for e in road_entities]),
         ("grass", 0.9, "Grass", lambda: build_grass(ground_entities, catalog),
          [_ent_sig(e, "index_map", repr(e.grass_presets() if hasattr(e, "grass_presets") else None))
           for e in ground_entities]),
@@ -477,6 +499,7 @@ def build_preview_scene(heightmap, size, road_entities=(), foliage_entities=(), 
         setattr(sc, "_part_" + name, value)
         sc.keys[name] = key
     sc.decals, sc.meshroads = sc._part_roads
+    sc.decals = list(sc.decals) + list(sc._part_ground_decals)
     if prev.keys.get("roads") == sc.keys["roads"] and prev.deck_map is not None:
         sc.deck_map = prev.deck_map
     elif sc.meshroads:
