@@ -30,14 +30,14 @@ Ridged mountains with hydraulic and thermal erosion, deep glacial-style lakes an
 
 `Alpine_Lakes/Alpine_Lakes.terrano`: 4 km map at 512x512, heights -468 to 261 m.
 
-Generates: 17 river segments, 8 lakes, 0 swamp pools; 124,933 trees, shrubs and plants; 30,131 rocks (6,451 boulders).
+Generates: 17 river segments, 8 lakes, 0 swamp pools; 135,350 trees, shrubs and plants; 30,146 rocks (6,483 boulders).
 
 Things to try:
 
 - Water comes before Foliage, so trees keep out of rivers and lakes (Water Clearance).
 - Foliage > Treeline (Height %) and each tier's Treeline Effect shape the tree line.
 - Foliage > Rocks: Min Slope, Cliff Reach and Clustering decide where boulders and stones pile up.
-- Ground Cover layers 7-8 paint rock by slope; raise their Slope Min for less rock texture.
+- Ground Cover layer 7 paints rocky dirt on the Erosion's talus debris (Erosion Map: Debris), layer 8 rock on cliffs by slope; layer 3's dry grass grows only on sun-facing slopes (Aspect).
 
 ## Coastal Highway
 
@@ -47,7 +47,7 @@ Hills that fall into the sea. A Water node sets the sea level, the main road net
 
 `Coastal_Highway/Coastal_Highway.terrano`: 4 km map at 512x512, heights -58 to 380 m.
 
-Generates: 6 river segments, 0 lakes, 0 swamp pools, sea at 94 m; 15 roads (A 18.3 km, B 4.5 km, C 2.1 km), 10 bridges; road widths A 7-9 m, B 4.75-6.25 m, C 2.5-3.5 m; 115,675 trees, shrubs and plants; 6,323 rocks (1,112 boulders); roadside: 413 guardrails, 667 poles, 36 curve signs, 26 junction lamps.
+Generates: 6 river segments, 0 lakes, 0 swamp pools, sea at 94 m; 15 roads (A 18.3 km, B 4.5 km, C 2.1 km), 10 bridges; road widths A 7-9 m, B 4.75-6.25 m, C 2.5-3.5 m; 130,151 trees, shrubs and plants; 6,257 rocks (1,119 boulders); roadside: 413 guardrails, 667 poles, 36 curve signs, 26 junction lamps.
 
 Things to try:
 
@@ -63,7 +63,7 @@ Twisty back roads and trails through dense, patchy woodland: a playground for ra
 
 `Forest_Rally_Stage/Forest_Rally_Stage.terrano`: 3 km map at 512x512, heights -149 to 140 m.
 
-Generates: 6 river segments, 0 lakes, 0 swamp pools; 26 roads (A 4.9 km, B 12.7 km, C 8.2 km), 8 bridges; road widths A 8-8.25 m, B 4.75-6.25 m, C 2.5-3.5 m; 218,523 trees, shrubs and plants; 6,783 rocks (771 boulders); roadside: 208 guardrails, 499 poles, 39 curve signs, 44 junction lamps.
+Generates: 6 river segments, 0 lakes, 0 swamp pools; 26 roads (A 4.9 km, B 12.7 km, C 8.2 km), 8 bridges; road widths A 8-8.25 m, B 4.75-6.25 m, C 2.5-3.5 m; 229,115 trees, shrubs and plants; 6,922 rocks (796 boulders); roadside: 208 guardrails, 499 poles, 39 curve signs, 44 junction lamps.
 
 Things to try:
 
@@ -79,14 +79,15 @@ Flat-topped mesas from a plateau noise and the Terrace filter, sparse juniper sc
 
 `Desert_Mesas/Desert_Mesas.terrano`: 3 km map at 512x512, heights -122 to 122 m.
 
-Generates: 14 roads (A 14.1 km, B 5.2 km, C 6.1 km), 12 bridges; road widths A 7.25-8.75 m, B 5.25-6.25 m, C 2.75-3.5 m; 37,137 trees, shrubs and plants; 13,045 rocks (3,278 boulders); roadside: 389 guardrails, 568 poles, 54 curve signs.
+Generates: 14 roads (A 14.1 km, B 5.2 km, C 6.1 km), 12 bridges; road widths A 7.25-8.75 m, B 5.25-6.25 m, C 2.75-3.5 m; 34,169 trees, shrubs and plants; 13,017 rocks (3,344 boulders); roadside: 389 guardrails, 568 poles, 54 curve signs.
 
 Things to try:
 
 - The Terrace filter's Step Count and Smoothness shape the mesa ledges.
 - Foliage: Canopy and Small Trees are disabled; Shrubs and Clutter use the 'Open' habitat.
 - Foliage > Rocks uses the Johnson Valley desert rocks; Boulder % sets the share of big ones.
-- Ground Cover: layer materials and preview colours are free to change (export-only).
+- Ground Cover: layer materials and preview colours are free to change (export-only). Layer 7 paints rocky dirt on the debris the Thermal filter piles below the ledges (Erosion Map: Debris).
+- Shrubs prefer shaded slopes (Aspect Preference); Clutter seeds around them (Seeding).
 
 ## Masked Biomes
 
@@ -96,13 +97,14 @@ Masks scope nodes to part of the map. A height mask splits lowland broadleaf for
 
 `Masked_Biomes/Masked_Biomes.terrano`: 3 km map at 512x512, heights -87 to 153 m.
 
-Generates: 3 river segments, 3 lakes, 0 swamp pools; 164,883 trees, shrubs and plants; 3,530 rocks (467 boulders).
+Generates: 3 river segments, 3 lakes, 0 swamp pools; 180,450 trees, shrubs and plants; 3,543 rocks (459 boulders).
 
 Things to try:
 
 - Nodes inside a Mask only affect the masked area (soft edges blend).
 - Feature masks (Height / Slope / Curvature) follow the terrain above them in the stack.
 - Each Foliage node has its own tiers and item types, so biomes can use different trees.
+- Ground Cover layer 6 paints mud on the silt the Erosion deposits in the valleys (Erosion Map: Deposition).
 
 ## Lake District (full BeamNG pipeline)
 
@@ -112,11 +114,12 @@ Everything together, ready for File > Create BeamNG Level: lakes, rivers and swa
 
 `Lake_District/Lake_District.terrano`: 4 km map at 1024x1024, heights -218 to 131 m.
 
-Generates: 15 river segments, 7 lakes, 174 swamp pools; 21 roads (A 18.2 km, B 7.0 km, C 4.5 km), 16 bridges; road widths A 7.25-8.75 m, B 5-6 m, C 2.5-3.5 m; 206,188 trees, shrubs and plants; 10,120 rocks (1,399 boulders); roadside: 1417 guardrails, 667 poles, 42 curve signs, 33 junction lamps.
+Generates: 15 river segments, 7 lakes, 174 swamp pools; 21 roads (A 18.2 km, B 7.0 km, C 4.5 km), 16 bridges; road widths A 7.25-8.75 m, B 5-6 m, C 2.5-3.5 m; 228,091 trees, shrubs and plants; 10,116 rocks (1,415 boulders); roadside: 1417 guardrails, 667 poles, 42 curve signs, 33 junction lamps.
 
 Things to try:
 
 - Order matters: Water -> Roads -> Foliage -> Ground Cover -> Roadside.
 - Bridges appear in cyan on the road overlay; Road Network > Bridges controls them.
 - Each road gets its own width within the class's Width Variation %. In BeamNG, roads get edge blends (grass or dirt from the ground beside them), wear overlays, and dirt tracked onto the asphalt where trails join.
+- Ground Cover: rocky dirt where the Erosion wore the soil away (layer 7, Erosion Map: Wear), dry grass on sun-facing slopes (layer 3, Aspect), and leaves, mud and gravel decals per layer.
 - File > Create BeamNG Level builds a complete level from it; asset fields use official game content, so it loads with no extra mods.
