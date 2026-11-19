@@ -67,14 +67,26 @@ def prefab_text(template, name):
 
 
 def lot_world(lot, size):
-    """(BeamNG position of the lot origin at pad height, rows of its rotation)."""
-    return np.array([lot.origin[0] + size / 2.0, lot.origin[1] + size / 2.0, lot.z]), _rows(lot.yaw)
+    """(BeamNG position of the lot origin at pad height (+ its height offset), rows of its rotation)."""
+    return (np.array([lot.origin[0] + size / 2.0, lot.origin[1] + size / 2.0, lot.z + getattr(lot, "z_offset", 0.0)]),
+            _rows(lot.yaw))
+
+
+def _prop(ent, name, default=""):
+    """A Buildings-node property other lot holders (Props nodes) may not define."""
+    return ent.get_property(name) if name in ent.properties else default
+
+
+def resolve(lot, catalog):
+    """The lot's template (Props may also name a forest item)."""
+    from src.settlements.lots import resolve_lot
+    return resolve_lot(lot.template, catalog, lot.yaw_offset, forest_items=lot.zone == "prop")
 
 
 def building_objects(building_entities, size, group, level_name, catalog=None, heights_fn=None, expand=None,
                      driveway_materials=None):
     """BuildingExport for every lot of the Buildings nodes. expand: None = each node's Expand Prefabs."""
-    from src.settlements.lots import resolve_lot, expand as expand_lot
+    from src.settlements.lots import expand as expand_lot
     from src.exporters.beamng import _decal, _line_nodes, decal_texture_length
     out = BuildingExport()
     written = {}
@@ -82,18 +94,20 @@ def building_objects(building_entities, size, group, level_name, catalog=None, h
         lots = getattr(ent, "lots", None)
         if lots is None or not len(lots):
             continue
-        flat = bool(ent.get_property("Expand Prefabs")) if expand is None else bool(expand)
-        dirt = str(ent.get_property("Driveway Material"))
-        paved = str(ent.get_property("Paved Driveway Material"))
+        flat = bool(_prop(ent, "Expand Prefabs", False)) if expand is None else bool(expand)
+        dirt = str(_prop(ent, "Driveway Material"))
+        paved = str(_prop(ent, "Paved Driveway Material"))
+        stem = getattr(ent, "EXPORT_STEM", "lot")
         missing = set()
         for k, lot in enumerate(lots.lots):
-            t = resolve_lot(lot.template, catalog, lot.yaw_offset)
+            t = resolve(lot, catalog)
             if t is None:
                 missing.add(lot.template)
                 continue
             pos, R = lot_world(lot, size)
+            s = float(getattr(lot, "scale", 1.0))
             out.lots += 1
-            name = f"lot_{ei}_{k}" if len(building_entities) > 1 else f"lot_{k}"
+            name = f"{stem}_{ei}_{k}" if len(building_entities) > 1 else f"{stem}_{k}"
             for o in t.objects:
                 if o.kind == "shape":
                     out.shapes.add(o.ref)
@@ -101,28 +115,34 @@ def building_objects(building_entities, size, group, level_name, catalog=None, h
                     out.prefabs.add(o.ref)
             if flat:
                 for prim in expand_lot(t, catalog):
-                    wpos = pos + R.T @ prim["pos"]
+                    wpos = pos + R.T @ (prim["pos"] * s)
                     wrot = prim["rotation"] @ R
                     if prim["kind"] == "shape":
                         out.shapes.add(prim["ref"])
                         out.objects.append({"class": "TSStatic", "persistentId": str(uuid.uuid4()),
                                             "__parent": group, "position": _r(wpos), "rotationMatrix": _r(wrot, 6),
-                                            "scale": _r(prim["scale"], 5), "shapeName": prim["ref"],
+                                            "scale": _r(prim["scale"] * s, 5), "shapeName": prim["ref"],
                                             "useInstanceRenderData": True})
                     else:
-                        _forest(out, prim["ref"], wpos, wrot, float(prim["scale"][0]))
+                        _forest(out, prim["ref"], wpos, wrot, float(prim["scale"][0]) * s)
             else:
                 pname = prefab_name(t, lot.yaw_offset)
                 if pname not in written:
                     written[pname] = prefab_text(t, pname)
                 rel = "/".join(PREFAB_DIR + (pname + ".prefab.json",))
                 out.prefab_files[rel] = written[pname]
-                out.objects.append({"name": name, "class": "Prefab", "persistentId": str(uuid.uuid4()),
-                                    "__parent": group, "filename": f"/levels/{level_name}/{rel}",
-                                    "position": _r(pos), "rotationMatrix": _r(R, 6), "loadMode": "Automatic"})
+                if any(o.kind != "forest_item" for o in t.objects):
+                    obj = {"name": name, "class": "Prefab", "persistentId": str(uuid.uuid4()),
+                           "__parent": group, "filename": f"/levels/{level_name}/{rel}",
+                           "position": _r(pos), "rotationMatrix": _r(R, 6), "loadMode": "Automatic"}
+                    if abs(s - 1.0) > 1e-6:
+                        obj["scale"] = [round(s, 5)] * 3
+                    out.objects.append(obj)
+                else:
+                    del out.prefab_files[rel]  # only forest items: nothing for a prefab to hold
                 for o in t.objects:            # forest items aren't prefab members: the level's forest
                     if o.kind == "forest_item":
-                        _forest(out, o.ref, pos + R.T @ o.pos, _rows(o.yaw) @ R, o.scale)
+                        _forest(out, o.ref, pos + R.T @ (o.pos * s), _rows(o.yaw) @ R, o.scale * s)
             # Driveways: DecalRoads from inside the lot to the road edge
             if heights_fn is not None:
                 for j, (pts, width, material) in enumerate(lot.driveways):
@@ -186,23 +206,28 @@ def regrade_lots(heightmap, size, building_entities, road_entities, road_masks=N
         lots = getattr(ent, "lots", None)
         if lots is None or not len(lots):
             continue
+        graded = ent.graded_lots() if hasattr(ent, "graded_lots") else lots.lots
+        if not graded:
+            continue
         planner = _Planner(hm, size, ent.params(), road_entities, masks=road_masks)
-        hm = planner.grade(lots.lots)
+        hm = planner.grade(graded)
     return hm
 
 
 def preview_instances(building_entities, size, catalog=None):
     """{shape path: [(pos, rows, scale)]} and {forest item: [...]} of every lot, prefabs expanded."""
-    from src.settlements.lots import resolve_lot, expand as expand_lot
+    from src.settlements.lots import expand as expand_lot
     statics, forest = {}, {}
     for ent in building_entities:
         lots = getattr(ent, "lots", None)
         for lot in (lots.lots if lots is not None else []):
-            t = resolve_lot(lot.template, catalog, lot.yaw_offset)
+            t = resolve(lot, catalog)
             if t is None:
                 continue
             pos, R = lot_world(lot, size)
+            s = float(getattr(lot, "scale", 1.0))
             for prim in expand_lot(t, catalog):
-                row = (pos + R.T @ prim["pos"], (prim["rotation"] @ R).ravel(), np.asarray(prim["scale"], float))
+                row = (pos + R.T @ (prim["pos"] * s), (prim["rotation"] @ R).ravel(),
+                       np.asarray(prim["scale"], float) * s)
                 (statics if prim["kind"] == "shape" else forest).setdefault(prim["ref"], []).append(row)
     return statics, forest

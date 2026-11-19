@@ -15,7 +15,7 @@ CLIPBOARD_MIME = "application/x-terrano-entity"
 
 LEAF_TYPES = (EntityType.GENERATOR, EntityType.FILTER, EntityType.ROAD, EntityType.FOLIAGE,
               EntityType.GROUND_COVER, EntityType.WATER, EntityType.ROADSIDE, EntityType.SETTLEMENT,
-              EntityType.BUILDINGS)
+              EntityType.BUILDINGS, EntityType.PROPS)
 
 # Add menu: (section, [(type, hint)])
 ADD_GROUPS = [
@@ -30,7 +30,9 @@ ADD_GROUPS = [
                                       "place after Road Networks"),
                (EntityType.FOLIAGE, "Trees, shrubs and rocks - place after Road Networks"),
                (EntityType.GROUND_COVER, "Terrain materials and grass - place after Foliage and Roads"),
-               (EntityType.ROADSIDE, "Guardrails, poles and signs - place after Road Networks")]),
+               (EntityType.ROADSIDE, "Guardrails, poles and signs - place after Road Networks"),
+               (EntityType.PROPS, "Objects placed by hand: signs, flags, camp sites - place after Road "
+                                  "Networks, before Foliage")]),
 ]
 
 
@@ -309,6 +311,9 @@ class HierarchyPanel(QWidget):
         elif e_type == EntityType.BUILDINGS:
             from src.core.buildings_entity import BuildingsEntity
             return BuildingsEntity("Buildings")
+        elif e_type == EntityType.PROPS:
+            from src.core.props_entity import PropsEntity
+            return PropsEntity("New Props")
         return None
 
     def _push_add(self, parent, entity, row=None):
