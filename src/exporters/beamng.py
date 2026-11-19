@@ -61,6 +61,7 @@ class BeamNGExportOptions:
     grass: bool = True                   # GroundCover objects for Ground Cover layers' Grass presets
     ai_roads: bool = True                # invisible drivable DecalRoads for AI/traffic (see ai_roads())
     road_details: bool = True            # tyre marks, cracks, patches, potholes, dirt (road_details.py)
+    ground_decals: bool = True           # Ground Cover layers' Decals over their area (ground_decals.py)
     warnings: list = field(default_factory=list)
     # Asset catalog (src/assets/catalog.AssetCatalog): when given, shapes and forest items are checked
     # against game, mod and project content instead of only the target level's folder.
@@ -1392,6 +1393,18 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
             bridge_count += len(decks)
             objects += decks
 
+    # Terrain decals of the Ground Cover layers (leaves, mud, gravel ...)
+    ground_decal_count = 0
+    if options.ground_decals and ground_entities:
+        from src.exporters.ground_decals import ground_decal_rows
+        from src.exporters.road_details import decal_data_rects
+        step(0.5, "Terrain decals")
+        rows, ground_decal_count, warn = ground_decal_rows(ground_entities, road_entities, terrain_size, heights_fn,
+                                                           decal_data_rects(options.catalog))
+        options.warnings += warn
+        for name, r in rows.items():
+            detail_rows.setdefault(name, []).extend(r)
+
     # Road detail decal instances -> main.decals.json (+ their DecalData), the level's own decals kept
     written += _write_detail_decals(level_dir, level_name, detail_rows, options)
 
@@ -1501,6 +1514,7 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
     road_count = sum(len(e.network.roads) for e in road_entities)
     msg = (f"Exported {n}x{n} terrain ({square_size:.3f} m/px, height {z0:.1f}..{z0 + max_height:.1f} m), "
            f"{road_count} roads ({bridge_count} bridges, {detail_count:,} road detail decals), "
+           f"{ground_decal_count:,} terrain decals, "
            f"{water_count} water objects, "
            f"{roadside_count:,} roadside objects, {foliage_count:,} foliage instances and {grass_count} grass "
            f"(GroundCover) objects to {level_dir}")

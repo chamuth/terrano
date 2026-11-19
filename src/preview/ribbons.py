@@ -107,25 +107,41 @@ def decal_patch(inst, height_fn=None, step=0.5):
     DecalData texture rectangle `uv` [u0, v0, du, dv]): a square of `size` centred on the position,
     the texture's u along the tangent, draped on the terrain (height_fn(xy)) like the game projects it.
     """
-    c = np.asarray(inst["position"], np.float64)
-    nrm = np.asarray(inst.get("normal") or (0.0, 0.0, 1.0), np.float64)
-    tan = np.asarray(inst.get("tangent") or (1.0, 0.0, 0.0), np.float64)
-    fwd = np.cross(nrm, tan)
-    size = float(inst.get("size") or 1.0)
-    k = int(np.clip(np.ceil(size / step), 2, 16)) + 1
-    a = np.linspace(-0.5, 0.5, k)
-    ai, aj = np.meshgrid(a, a, indexing="xy")            # ai along the tangent (u), aj along fwd
-    pts = c + (ai.ravel()[:, None] * tan + aj.ravel()[:, None] * fwd) * size
-    if height_fn is not None:
-        pts[:, 2] = np.asarray(height_fn(pts[:, :2]), np.float64)
-    u0, v0, du, dv = (list(inst.get("uv") or (0.0, 0.0, 1.0, 1.0)) + [1.0, 1.0])[:4]
-    uv = np.column_stack([u0 + (ai.ravel() + 0.5) * du, v0 + (0.5 - aj.ravel()) * dv])
-    pos = pts + np.array([0.0, 0.0, DECAL_LIFT])
-    r, cc = np.meshgrid(np.arange(k - 1), np.arange(k - 1), indexing="ij")
-    i0 = (r * k + cc).ravel()
-    i1, i2, i3 = i0 + 1, i0 + k, i0 + k + 1
-    idx = np.vstack([np.column_stack([i0, i2, i1]), np.column_stack([i1, i2, i3])]).astype(np.uint32)
-    return Ribbon(pos.astype(np.float32), uv.astype(np.float32), np.ones(len(pos), np.float32), idx)
+    return decal_patches([inst], height_fn, step)[0]
+
+
+def decal_patches(insts, height_fn=None, step=0.5):
+    """`decal_patch` for many instances at once (one height_fn call per grid size): a list of Ribbons."""
+    out = [None] * len(insts)
+    if not insts:
+        return out
+    size = np.array([float(d.get("size") or 1.0) for d in insts])
+    ks = np.clip(np.ceil(size / step), 2, 8).astype(int) + 1        # at most 9 x 9 vertices
+    for k in np.unique(ks):
+        sel = np.flatnonzero(ks == k)
+        c = np.array([insts[i]["position"] for i in sel], np.float64)
+        nrm = np.array([insts[i].get("normal") or (0.0, 0.0, 1.0) for i in sel], np.float64)
+        tan = np.array([insts[i].get("tangent") or (1.0, 0.0, 0.0) for i in sel], np.float64)
+        fwd = np.cross(nrm, tan)
+        a = np.linspace(-0.5, 0.5, k)
+        ai, aj = (g.ravel() for g in np.meshgrid(a, a, indexing="xy"))   # ai along the tangent (u), aj along fwd
+        sz = size[sel][:, None, None]
+        pts = c[:, None, :] + (ai[None, :, None] * tan[:, None, :] + aj[None, :, None] * fwd[:, None, :]) * sz
+        if height_fn is not None:
+            flat = pts.reshape(-1, 3)
+            flat[:, 2] = np.asarray(height_fn(flat[:, :2]), np.float64)
+            pts = flat.reshape(pts.shape)
+        pos = (pts + np.array([0.0, 0.0, DECAL_LIFT])).astype(np.float32)
+        r, cc = np.meshgrid(np.arange(k - 1), np.arange(k - 1), indexing="ij")
+        i0 = (r * k + cc).ravel()
+        i1, i2, i3 = i0 + 1, i0 + k, i0 + k + 1
+        idx = np.vstack([np.column_stack([i0, i2, i1]), np.column_stack([i1, i2, i3])]).astype(np.uint32)
+        alpha = np.ones(k * k, np.float32)
+        for j, i in enumerate(sel):
+            u0, v0, du, dv = (list(insts[i].get("uv") or (0.0, 0.0, 1.0, 1.0)) + [1.0, 1.0])[:4]
+            uv = np.column_stack([u0 + (ai + 0.5) * du, v0 + (0.5 - aj) * dv]).astype(np.float32)
+            out[i] = Ribbon(pos[j], uv, alpha, idx)
+    return out
 
 
 @dataclass

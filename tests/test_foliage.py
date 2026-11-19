@@ -108,6 +108,38 @@ class TestPlacement(unittest.TestCase):
         self.assertGreater(len(fol.tiers["Shrubs"]), 1000)
         self.assertGreaterEqual(d.min(), 2.5 - 1e-4)
 
+    def test_aspect_preference(self):
+        _, Z = grid()
+        hm = (100.0 - np.abs(Z) * 0.4).astype(np.float32)   # east-west ridge: south and north faces
+        params = FoliageParams(coverage=1.0, moisture_influence=0.0, treeline=100.0, sun_azimuth=180.0)
+        tiers = single(density=100.0, spacing=3.0, max_slope=60.0, aspect_preference=1.0)
+        z = place(hm, tiers, params).tiers["Canopy"].xz[:, 1]
+        self.assertGreater((z < -20).sum(), 1000, "sun-facing (south) slope keeps its trees")
+        self.assertEqual(int((z > 20).sum()), 0, "shaded north slope has none")
+        tiers["Canopy"].aspect_preference = -0.5
+        z = place(hm, tiers, params).tiers["Canopy"].xz[:, 1]
+        self.assertAlmostEqual((z < -20).sum() / max((z > 20).sum(), 1), 0.5, delta=0.12)
+
+    def test_seeding_cascade(self):
+        tiers = {"Canopy": FoliageTierParams("Canopy", habitat="Anywhere", density=3.0, spacing=20.0,
+                                             trunk_radius=1.0),
+                 "Shrubs": FoliageTierParams("Shrubs", habitat="Anywhere", density=60.0, spacing=2.0,
+                                             trunk_radius=0.5)}
+        base = place(flat(), tiers)
+        tiers["Shrubs"].seeding, tiers["Shrubs"].seed_radius = 1.0, 8.0
+        seeded = place(flat(), tiers)
+        trees = base.tiers["Canopy"].xz
+        np.testing.assert_array_equal(trees, seeded.tiers["Canopy"].xz)
+        d0, _ = cKDTree(trees).query(base.tiers["Shrubs"].xz)
+        d1, _ = cKDTree(trees).query(seeded.tiers["Shrubs"].xz)
+        self.assertLess(np.median(d1), 0.4 * np.median(d0), "shrubs gather around the trees")
+        self.assertLess((d1 > 24.0).mean(), 0.01, "almost none in the open with full seeding")
+        self.assertTrue((d1 >= 1.5 - 1e-3).all(), "still clear of the trunks")
+        # Without earlier trees, seeding changes nothing
+        alone = {"Shrubs": tiers["Shrubs"]}
+        self.assertEqual(len(place(flat(), alone).tiers["Shrubs"]), len(place(flat(), {"Shrubs": FoliageTierParams(
+            "Shrubs", habitat="Anywhere", density=60.0, spacing=2.0, trunk_radius=0.5)}).tiers["Shrubs"]))
+
     def test_mask_and_road_clearance(self):
         X, _ = grid()
         mask = (X < 0).astype(np.float32)

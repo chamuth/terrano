@@ -96,6 +96,9 @@ class RoadDetailParams:
     spill_decal: str = "road_01_tracks_large_decal_01d"
     spill_count: int = 3             # dirt traces per turning path at an unpaved junction
     spill_size: float = 5.0
+    puddle_decal: str = "puddles_decal"
+    puddles_per_km: float = 8.0      # on unpaved roads, gathered in the dips of the profile
+    puddle_size: float = 2.5
 
 
 @dataclass
