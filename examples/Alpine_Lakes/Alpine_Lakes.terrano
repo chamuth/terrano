@@ -1,5 +1,5 @@
 {
-    "id": "75480a1a-079c-4f25-9b70-a49cf26a29ee",
+    "id": "1e482f49-1ad8-41be-9312-564be7c7aa33",
     "type": "ROOT",
     "name": "Terrain",
     "properties": {
@@ -14,7 +14,7 @@
     },
     "children": [
         {
-            "id": "44b8bc8a-0026-425c-a0ce-b33d66156750",
+            "id": "a0bdd982-924d-4f4d-81d0-028e786b052a",
             "type": "GENERATOR",
             "name": "Massif",
             "properties": {
@@ -49,7 +49,7 @@
             "children": []
         },
         {
-            "id": "396c448b-e757-421b-aced-2eceed8b8bfc",
+            "id": "8347dba7-5c68-428b-9b56-057281740395",
             "type": "GENERATOR",
             "name": "Ridges",
             "properties": {
@@ -84,21 +84,37 @@
             "children": []
         },
         {
-            "id": "a06eff07-7a90-4f3c-bda7-68e1c922d507",
+            "id": "b163fd4a-65ea-46b7-9449-71ea0aeed001",
             "type": "FILTER",
-            "name": "Hydraulic Erosion",
+            "name": "Erosion",
             "properties": {
                 "Enabled": true,
                 "Type": "Erosion",
-                "H-Iterations": 60,
-                "H-Rain Amount": 0.01,
-                "H-Sediment Capacity": 0.05,
-                "H-Erosion Rate": 0.01,
-                "H-Deposition Rate": 0.01,
-                "H-Evaporation Rate": 0.02,
-                "T-Iterations": 10,
-                "T-Strength": 0.5,
-                "T-Talus Angle": 45.0,
+                "Erosion Strength": 1.0,
+                "Erosion Seed": 1,
+                "Valleys": true,
+                "Valley Strength": 1.2,
+                "Drainage Exponent": 0.5,
+                "Valley Max Depth": 150.0,
+                "Sediment Fill": 20.0,
+                "Hillslope Softening": 0.1,
+                "Valley Iterations": 12,
+                "Valley Resolution": "256",
+                "Talus": true,
+                "Talus Angle": 38.0,
+                "Debris Depth": 6.0,
+                "Thermal Strength": 0.5,
+                "Thermal Iterations": 40,
+                "Gullies": true,
+                "Rain": 1.0,
+                "Droplet Lifetime": 64,
+                "Inertia": 0.3,
+                "Sediment Capacity": 0.3,
+                "Erosion Rate": 0.3,
+                "Deposition Rate": 0.1,
+                "Evaporation": 0.02,
+                "Brush Radius": 2.0,
+                "Gully Resolution": "1024",
                 "Smooth Sigma": 2.0,
                 "Sharpen Sigma": 2.0,
                 "Sharpen Strength": 1.0,
@@ -121,44 +137,7 @@
             "children": []
         },
         {
-            "id": "37c2a00b-9b2c-4418-841b-ee855c3fadca",
-            "type": "FILTER",
-            "name": "Thermal",
-            "properties": {
-                "Enabled": true,
-                "Type": "Thermal",
-                "H-Iterations": 50,
-                "H-Rain Amount": 0.01,
-                "H-Sediment Capacity": 0.05,
-                "H-Erosion Rate": 0.01,
-                "H-Deposition Rate": 0.01,
-                "H-Evaporation Rate": 0.02,
-                "T-Iterations": 15,
-                "T-Strength": 0.5,
-                "T-Talus Angle": 40.0,
-                "Smooth Sigma": 2.0,
-                "Sharpen Sigma": 2.0,
-                "Sharpen Strength": 1.0,
-                "Distort Noise Type": "Perlin",
-                "Distort Amplitude": 10.0,
-                "Distort Element Size": 50.0,
-                "Distort Substeps": 3,
-                "Distort Seed": 42,
-                "Terrace Step Count": 10,
-                "Terrace Smoothness": 0.1,
-                "Clip Min Height": -100.0,
-                "Clip Max Height": 100.0,
-                "Clip Soft Strength": 0.2,
-                "Use Min Clip": false,
-                "Use Max Clip": false,
-                "River Threshold": 100.0,
-                "River Strength": 5.0,
-                "River Width": 1.0
-            },
-            "children": []
-        },
-        {
-            "id": "769e9fe3-22fa-44e4-97cb-905a165582f9",
+            "id": "6b051695-6423-49a6-950d-5395f0add536",
             "type": "WATER",
             "name": "Rivers & Lakes",
             "properties": {
@@ -192,7 +171,7 @@
             "children": []
         },
         {
-            "id": "51c5330e-9c2a-49b5-b898-11f37656277b",
+            "id": "ad8efc1f-9d0b-4cfb-98c6-ea50ae6b026b",
             "type": "FOLIAGE",
             "name": "Conifer Forest",
             "properties": {
@@ -285,7 +264,7 @@
             "children": []
         },
         {
-            "id": "a18d42ee-ea6e-49a1-89af-2eeaf7c17c66",
+            "id": "bece26fb-3a40-4c77-9e5c-b94f2c6f8a1d",
             "type": "GROUND_COVER",
             "name": "Alpine Ground",
             "properties": {

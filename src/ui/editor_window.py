@@ -2,9 +2,10 @@ import sys
 import os
 import numpy as np
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QDockWidget, QStatusBar, QLabel, QProgressBar, QWidget,
-                             QMenuBar, QMenu, QInputDialog, QMessageBox, QDialog, QListWidget, QDialogButtonBox, QVBoxLayout, QPushButton)
-from PyQt6.QtCore import Qt, QTimer, QSettings
-from PyQt6.QtGui import QAction, QUndoStack, QKeySequence
+                             QMenuBar, QMenu, QInputDialog, QMessageBox, QDialog, QListWidget, QDialogButtonBox, QVBoxLayout, QPushButton,
+                             QToolBar, QUndoView, QTreeWidget, QTreeWidgetItem)
+from PyQt6.QtCore import Qt, QTimer, QSettings, QSize, QUrl
+from PyQt6.QtGui import QAction, QUndoStack, QKeySequence, QDesktopServices
 
 from src.core.scene import TerrainEntity
 from src.core.terrain_data import TerrainData
@@ -17,7 +18,7 @@ from src.core.roads import CLASS_COLORS
 from src.ui.road_editor import RoadEditController
 from src.ui.terrain_worker import TerrainWorker
 from src.ui.panels.resources import ResourcesPanel
-from src.ui.terrain_worker import TerrainWorker
+from src.ui import icons
 from src.ui.widgets.progress_indicator import QProgressIndicator
 from src.core.project import ProjectManager
 from src.core.scene import EntityType
@@ -29,29 +30,29 @@ class EditorWindow(QMainWindow):
         self.setWindowTitle("Terrano")
         self.resize(1920, 900)
         # Enable Tabbed Docks (and keep nested/animated)
-        self.setDockOptions(self.dockOptions() | 
-                            QMainWindow.DockOption.AllowNestedDocks | 
+        self.setDockOptions(self.dockOptions() |
+                            QMainWindow.DockOption.AllowNestedDocks |
                             QMainWindow.DockOption.AllowTabbedDocks |
                             QMainWindow.DockOption.AnimatedDocks)
         # Data Persistence
         self.settings = QSettings("SleekSoft", "TerranoEditor")
-        
+
         # Data Model
         self.root_terrain = TerrainEntity()
-        
+
         # We also need the raw TerrainData for the Viewport to render
         self.render_data = TerrainData(size=512)
-        
+
         # Project Management
         self.project_manager = ProjectManager()
 
         # BeamNG asset library (game content, mods, project assets), indexed in the background
         from src.ui.asset_service import AssetService
         self.asset_service = AssetService(self.settings)
-        
+
         # Undo Stack
         self.undo_stack = QUndoStack(self)
-        
+
         # Threading: at most one worker runs at a time. A request made while one is running
         # cancels it and sets pending_update; the next run starts once it has exited.
         self.terrain_worker = None
@@ -67,17 +68,18 @@ class EditorWindow(QMainWindow):
         self.mask_view_timer = QTimer()
         self.mask_view_timer.setSingleShot(True)
         self.mask_view_timer.timeout.connect(self.update_mask_view)
-        
+
         # Draw Mode State
         self.is_drawing_mode = False
         self.is_road_edit_mode = False
-        
+        self.export_lock = False     # an export thread reads the entities: no regeneration meanwhile
+
         self.init_ui()
-        
+
         # Connect Signals
         # Use itemSelectionChanged to capture programmatic changes (Undo/Redo) too
         self.hierarchy.tree.itemSelectionChanged.connect(self.on_selection_changed)
-        
+
         # Listen to entity structure changes (add/remove/reorder)
         # We assume the HierarchyPanel emits structure_changed on the root for Drag/Drop
         # But we also need to catch additions/removals if they happen elsewhere?
@@ -85,34 +87,40 @@ class EditorWindow(QMainWindow):
         self.root_terrain.structure_changed.connect(self.schedule_update)
         # Also mark project as dirty when structure changes
         self.root_terrain.structure_changed.connect(self.mark_dirty)
-        
+
         self.root_terrain.changed.connect(self.schedule_update)
         # Also mark dirty on property changes
         self.root_terrain.changed.connect(self.mark_dirty)
-        
+
         # Also need to listen to undo stack for changes?
         # Undo/Redo modifies scene -> triggers signals -> marks dirty.
         # But we could also just mark dirty on any undo stack change if simpler.
         # Actually signals are safer.
-        
+
         self.update_title()
-        
+
         # Connect mesh stats
         self.viewport_3d.mesh_stats_changed.connect(self.update_mesh_stats)
-        
+
         # Generate initial terrain
         self.reprocess_terrain()
 
         # Index BeamNG assets in the background (cached; only changed zips are re-read)
         self.asset_service.rescan()
-    
+
     def init_ui(self):
         # 1. Dock Viewports (No Central Widget)
         self.setCentralWidget(QWidget()) # Dummy central widget, or None if allowing docks to fill
-        # Ideally, we want Docks to take up space. 
+        # Ideally, we want Docks to take up space.
         # Using a dummy central widget with 0 size often helps QMainWindow logic.
         self.centralWidget().hide() # Hide it so docks fill space
         self.setDockNestingEnabled(True)
+        # Side panels run the full window height; viewports and the asset browser sit between them
+        for corner, area in ((Qt.Corner.TopLeftCorner, Qt.DockWidgetArea.LeftDockWidgetArea),
+                             (Qt.Corner.BottomLeftCorner, Qt.DockWidgetArea.LeftDockWidgetArea),
+                             (Qt.Corner.TopRightCorner, Qt.DockWidgetArea.RightDockWidgetArea),
+                             (Qt.Corner.BottomRightCorner, Qt.DockWidgetArea.RightDockWidgetArea)):
+            self.setCorner(corner, area)
 
         # 3D Viewport Dock
         self.dock_viewport_3d = QDockWidget("3D Scene", self)
@@ -122,7 +130,7 @@ class EditorWindow(QMainWindow):
         self.dock_viewport_3d.setWidget(self.viewport_3d)
         self.dock_viewport_3d.setMinimumSize(0, 0)
         self.addDockWidget(Qt.DockWidgetArea.TopDockWidgetArea, self.dock_viewport_3d)
-        
+
         # 2D Viewport Dock
         self.dock_viewport_2d = QDockWidget("2D Heightmap", self)
         self.dock_viewport_2d.setObjectName("Viewport2D")
@@ -135,17 +143,17 @@ class EditorWindow(QMainWindow):
         self.dock_viewport_2d.setWidget(self.viewport_2d)
         self.dock_viewport_2d.setMinimumSize(0, 0)
         self.addDockWidget(Qt.DockWidgetArea.TopDockWidgetArea, self.dock_viewport_2d)
-        
+
         # Split them side-by-side
         self.splitDockWidget(self.dock_viewport_3d, self.dock_viewport_2d, Qt.Orientation.Horizontal)
-        
+
         # 2. Hierarchy (Dock Left)
         self.dock_hierarchy = QDockWidget("Component Browser", self)
         self.dock_hierarchy.setObjectName("Hierarchy")
         self.hierarchy = HierarchyPanel(self.root_terrain, self.undo_stack)
         self.dock_hierarchy.setWidget(self.hierarchy)
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.dock_hierarchy)
-        
+
         # 3. Inspector (Dock Right)
         self.dock_inspector = QDockWidget("Properties", self)
         self.dock_inspector.setObjectName("Inspector")
@@ -154,17 +162,17 @@ class EditorWindow(QMainWindow):
         self.inspector.save_preset_callback = self.on_save_preset # Callback
         self.dock_inspector.setWidget(self.inspector)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.dock_inspector)
-        
+
         # 3b. Export Panel (Dock Right, Tabbed with Inspector)
         self.dock_export = QDockWidget("Export", self)
         self.dock_export.setObjectName("Export")
         self.export_panel = ExportPanel(editor_window=self)
         self.dock_export.setWidget(self.export_panel)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.dock_export)
-        
+
         # Tabify Export with Inspector
         self.tabifyDockWidget(self.dock_inspector, self.dock_export)
-        
+
         # 3c. Resources (Dock Left, Tabbed with Hierarchy usually or Bottom)
         self.dock_resources = QDockWidget("Resources", self)
         self.dock_resources.setObjectName("Resources")
@@ -172,10 +180,10 @@ class EditorWindow(QMainWindow):
         self.resources_panel = ResourcesPanel(self.project_manager.resource_manager, self)
         self.dock_resources.setWidget(self.resources_panel)
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.dock_resources)
-        
+
         # Refresh Inspector Presets when resources change
         self.project_manager.resource_manager.resources_changed.connect(lambda: self.inspector.set_entity(self.inspector.current_entity))
-        
+
         # Tabify with Hierarchy
         self.tabifyDockWidget(self.dock_hierarchy, self.dock_resources)
 
@@ -190,40 +198,64 @@ class EditorWindow(QMainWindow):
             lambda: self.asset_service.set_project_dir(self.project_manager.current_project_path))
         self.asset_service.scan_progress.connect(self._on_asset_scan_progress)
         self.asset_service.catalog_changed.connect(self._on_assets_indexed)
-        
+
+        # 3e. Undo history (tabbed with Resources)
+        self.dock_history = QDockWidget("History", self)
+        self.dock_history.setObjectName("History")
+        self.history_view = QUndoView(self.undo_stack)
+        self.history_view.setEmptyLabel("Opened project")
+        self.history_view.setCleanIcon(icons.icon("save"))
+        self.dock_history.setWidget(self.history_view)
+        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.dock_history)
+        self.tabifyDockWidget(self.dock_resources, self.dock_history)
+        self.dock_hierarchy.raise_()
+
+        for dock, glyph in ((self.dock_viewport_3d, "viewport_3d"), (self.dock_viewport_2d, "viewport_2d"),
+                            (self.dock_hierarchy, "hierarchy"), (self.dock_inspector, "properties"),
+                            (self.dock_export, "export"), (self.dock_resources, "preset"),
+                            (self.dock_assets, "library"), (self.dock_history, "history")):
+            dock.setWindowIcon(icons.icon(glyph))
+            dock.toggleViewAction().setIcon(icons.icon(glyph))
+
         # 4. Status Bar
         self.status_bar = QStatusBar()
         self.setStatusBar(self.status_bar)
-        
-        # Left Side Stats
+
         self.lbl_verts = QLabel("Verts: 0")
         self.lbl_faces = QLabel("Faces: 0")
-        
-        # Add some spacing style
-        style = "QLabel { padding: 0 10px; color: #888; }"
-        self.lbl_verts.setStyleSheet(style)
-        self.lbl_faces.setStyleSheet(style)
-        
+        self.lbl_cursor = QLabel("")
+        self.lbl_cursor.setMinimumWidth(240)
+        self.lbl_cursor.setToolTip("World position and height under the cursor")
         self.status_bar.addWidget(self.lbl_verts)
         self.status_bar.addWidget(self.lbl_faces)
-        
+        self.status_bar.addWidget(self.lbl_cursor)
+        self.viewport_3d.cursor_moved.connect(self._on_cursor_3d)
+        self.viewport_2d.cursor_moved.connect(self._on_cursor_2d)
+
+        self.lbl_unsaved = QLabel()
+        self.lbl_unsaved.setToolTip("Unsaved changes")
+        self.status_bar.addPermanentWidget(self.lbl_unsaved)
+
         self.status_label = QLabel("Ready")
-        
+
         # Custom Spinner
         self.progress_indicator = QProgressIndicator()
         self.progress_indicator.hide()
-        
+
         # Add to right side (Permanent widgets)
         # Order: Spinner then Label (Left to Right)
         self.status_bar.addPermanentWidget(self.progress_indicator)
         self.status_bar.addPermanentWidget(self.status_label)
-        
+
         # Set initial dock sizes
         # self.dock_hierarchy.setMinimumWidth(300)
         # self.dock_inspector.setMinimumWidth(350)
 
-        # 5. Menu Bar
+        # 5. Menu Bar and toolbar
         self.create_menu_bar()
+        self.resizeDocks([self.dock_hierarchy, self.dock_inspector], [300, 400], Qt.Orientation.Horizontal)
+        self.resizeDocks([self.dock_assets], [280], Qt.Orientation.Vertical)
+        self._default_state = self.saveState()
 
         # 6. Restore Session
         state = self.settings.value("window/state")
@@ -232,211 +264,188 @@ class EditorWindow(QMainWindow):
             self.restoreState(state)
             self.restoreGeometry(geom)
 
+    def _action(self, text, glyph=None, slot=None, shortcut=None, tip=None, checkable=False):
+        act = QAction(text, self)
+        if glyph:
+            act.setIcon(icons.icon(glyph))
+        if shortcut:
+            act.setShortcut(QKeySequence(shortcut))
+        if tip:
+            act.setToolTip(tip)
+            act.setStatusTip(tip)
+        act.setCheckable(checkable)
+        if slot is not None:
+            (act.toggled if checkable else act.triggered).connect(slot)
+        return act
+
     def create_menu_bar(self):
         menu_bar = self.menuBar()
-        # Reduce padding to resemble standard Windows desktop apps (compact)
-        menu_bar.setStyleSheet("""
-            QMenuBar {
-                background-color: #303030;
-                color: #e0e0e0;
-                border-bottom: 1px solid #404040;
-            }
-            QMenuBar::item {
-                spacing: 3px; 
-                padding: 4px 8px;
-                background: transparent;
-                border-radius: 4px;
-            }
-            QMenuBar::item:selected { 
-                background-color: #454545;
-            }
-            QMenu {
-                background-color: #303030;
-                color: #e0e0e0;
-                border: 1px solid #505050;
-            }
-            QMenu::item {
-                padding: 4px 20px 4px 20px;
-            }
-            QMenu::item:selected {
-                background-color: #3daee9;
-                color: #ffffff;
-            }
-        """)
-        
-        # -- File Menu --
+        A = self._action
+
+        # -- File --
+        self.new_action = A("&New Project", "new", self.new_project, "Ctrl+N")
+        self.open_action = A("&Open Project...", "open", self.open_project_dialog, "Ctrl+O")
+        self.save_action = A("&Save", "save", self.save_project, "Ctrl+S")
+        self.save_as_action = A("Save &As...", "save_as", self.save_project_as, "Ctrl+Shift+S")
+        self.export_all_action = A("Export &All...", "export", self.export_all_dialog, "Ctrl+E",
+                                   "Export the heightmap, masks, roads, foliage and ground cover")
+        self.import_asset_action = A("&Import Asset...", "import", self.import_asset_dialog,
+                                     tip="Import a model, terrain material or forest item into the project")
+        self.new_level_action = A("Create BeamNG &Level...", "package", self.create_beamng_level_dialog,
+                                  "Ctrl+Shift+B", "Build a complete BeamNG level from this project")
+        self.beamng_action = A("Export into Existing &BeamNG Level...", "export", self.export_beamng_dialog,
+                               tip="Write terrain, roads and objects into an existing level folder")
         file_menu = menu_bar.addMenu("&File")
-        
-        new_action = QAction("&New Project", self)
-        new_action.setShortcut("Ctrl+N")
-        new_action.triggered.connect(self.new_project)
-        file_menu.addAction(new_action)
-        
-        open_action = QAction("&Open Project...", self)
-        open_action.setShortcut("Ctrl+O")
-        open_action.triggered.connect(self.open_project_dialog)
-        file_menu.addAction(open_action)
-        
-        save_action = QAction("&Save", self)
-        save_action.setShortcut("Ctrl+S")
-        save_action.triggered.connect(self.save_project)
-        file_menu.addAction(save_action)
-        
-        save_as_action = QAction("Save &As...", self)
-        save_as_action.setShortcut("Ctrl+Shift+S")
-        save_as_action.triggered.connect(self.save_project_as)
-        file_menu.addAction(save_as_action)
-        
+        for act in (self.new_action, self.open_action, self.save_action, self.save_as_action):
+            file_menu.addAction(act)
         file_menu.addSeparator()
-        
-        export_all_action = QAction("Export &All...", self)
-        export_all_action.setShortcut("Ctrl+E")
-        export_all_action.triggered.connect(self.export_all_dialog)
-        file_menu.addAction(export_all_action)
-
-        import_asset_action = QAction("&Import Asset...", self)
-        import_asset_action.triggered.connect(self.import_asset_dialog)
-        file_menu.addAction(import_asset_action)
-
-        new_level_action = QAction("Create BeamNG &Level...", self)
-        new_level_action.triggered.connect(self.create_beamng_level_dialog)
-        file_menu.addAction(new_level_action)
-
-        beamng_action = QAction("Export into Existing &BeamNG Level...", self)
-        beamng_action.triggered.connect(self.export_beamng_dialog)
-        file_menu.addAction(beamng_action)
-        
+        for act in (self.export_all_action, self.import_asset_action, self.new_level_action, self.beamng_action):
+            file_menu.addAction(act)
         file_menu.addSeparator()
-        
-        self.recent_menu = file_menu.addMenu("Open &Recent")
+        self.recent_menu = file_menu.addMenu(icons.icon("recent"), "Open &Recent")
         self.update_recent_menu()
-        
         file_menu.addSeparator()
-        
-        exit_action = QAction("E&xit", self)
-        exit_action.triggered.connect(self.close)
-        file_menu.addAction(exit_action)
-        
-        # -- Edit Menu --
+        file_menu.addAction(A("E&xit", "exit", self.close, "Ctrl+Q"))
+
+        # -- Edit --
         edit_menu = menu_bar.addMenu("&Edit")
-        
-        undo_action = self.undo_stack.createUndoAction(self, "&Undo")
-        undo_action.setShortcut(QKeySequence.StandardKey.Undo)
-        edit_menu.addAction(undo_action)
-        
-        redo_action = self.undo_stack.createRedoAction(self, "&Redo")
-        redo_action.setShortcut(QKeySequence.StandardKey.Redo)
-        edit_menu.addAction(redo_action)
-        
+        self.undo_action = self.undo_stack.createUndoAction(self, "&Undo")
+        self.undo_action.setShortcut(QKeySequence.StandardKey.Undo)
+        self.undo_action.setIcon(icons.icon("undo"))
+        self.redo_action = self.undo_stack.createRedoAction(self, "&Redo")
+        self.redo_action.setShortcuts([QKeySequence(QKeySequence.StandardKey.Redo), QKeySequence("Ctrl+Shift+Z")])
+        self.redo_action.setIcon(icons.icon("redo"))
+        edit_menu.addAction(self.undo_action)
+        edit_menu.addAction(self.redo_action)
         edit_menu.addSeparator()
-        prefs_action = QAction("Preferences...", self)
-        prefs_action.triggered.connect(self.show_preferences)
-        edit_menu.addAction(prefs_action)
-        rescan_action = QAction("Rescan BeamNG Assets", self)
-        rescan_action.triggered.connect(self.asset_service.rescan)
-        edit_menu.addAction(rescan_action)
-        
-        # -- View Menu --
+        from src.ui.panels.hierarchy import build_add_menu
+        add_menu = edit_menu.addMenu(icons.icon("add"), "Add &Node")
+        build_add_menu(add_menu, self.hierarchy.add_entity_to_selection)
+        h = self.hierarchy
+        for act in (h.rename_action, h.duplicate_action, h.copy_action, h.paste_action, h.toggle_action,
+                    h.up_action, h.down_action, h.delete_action):
+            edit_menu.addAction(act)
+        edit_menu.aboutToShow.connect(h.update_ui_state)
+        edit_menu.addSeparator()
+        edit_menu.addAction(A("Preferences...", "settings", self.show_preferences, "Ctrl+,"))
+        edit_menu.addAction(A("Rescan BeamNG Assets", "refresh", self.asset_service.rescan,
+                              tip="Re-index the game, mods and project assets"))
+
+        # -- View --
         view_menu = menu_bar.addMenu("&View")
-        fit_action = QAction("Fit to View", self)
-        fit_action.setShortcut("F")
-        fit_action.triggered.connect(self.fit_to_view)
-        view_menu.addAction(fit_action)
+        self.fit_action = A("Fit to View", "fit", self.fit_to_view, "F", "Frame the terrain in both views")
+        view_menu.addAction(self.fit_action)
+        view_menu.addSeparator()
+        self.road_overlay_action = A("Road Overlay", "overlay_road", self.set_road_overlay_visible, "1",
+                                     "Show road centrelines, bridges and destinations", checkable=True)
+        self.foliage_overlay_action = A("Foliage Overlay", "overlay_foliage", self.set_foliage_overlay_visible, "2",
+                                        "Show trees, shrubs and rocks", checkable=True)
+        self.water_overlay_action = A("Water", "overlay_water", self.set_water_overlay_visible, "3",
+                                      "Show rivers, lakes and sea", checkable=True)
+        self.roadside_overlay_action = A("Roadside Overlay", "overlay_roadside", self.set_roadside_overlay_visible,
+                                         "4", "Show guardrails, poles and signs", checkable=True)
+        for act in (self.road_overlay_action, self.foliage_overlay_action, self.water_overlay_action,
+                    self.roadside_overlay_action):
+            act.blockSignals(True)
+            act.setChecked(True)
+            act.blockSignals(False)
+            view_menu.addAction(act)
 
-        self.road_overlay_action = QAction("Show Road Overlay", self, checkable=True)
-        self.road_overlay_action.setChecked(True)
-        self.road_overlay_action.toggled.connect(self.set_road_overlay_visible)
-        view_menu.addAction(self.road_overlay_action)
-        self.foliage_overlay_action = QAction("Show Foliage Overlay", self, checkable=True)
-        self.foliage_overlay_action.setChecked(True)
-        self.foliage_overlay_action.toggled.connect(self.set_foliage_overlay_visible)
-        view_menu.addAction(self.foliage_overlay_action)
-        self.water_overlay_action = QAction("Show Water", self, checkable=True)
-        self.water_overlay_action.setChecked(True)
-        self.water_overlay_action.toggled.connect(self.set_water_overlay_visible)
-        view_menu.addAction(self.water_overlay_action)
-        self.roadside_overlay_action = QAction("Show Roadside Overlay", self, checkable=True)
-        self.roadside_overlay_action.setChecked(True)
-        self.roadside_overlay_action.toggled.connect(self.set_roadside_overlay_visible)
-        view_menu.addAction(self.roadside_overlay_action)
-
-        # -- Window Menu --
+        # -- Window --
         self.window_menu = menu_bar.addMenu("&Window")
-        self.update_window_menu()
         self.window_menu.aboutToShow.connect(self.update_window_menu)
-        
-        # -- Help Menu --
+
+        # -- Help --
         help_menu = menu_bar.addMenu("&Help")
-        about_action = QAction("&About", self)
-        about_action.triggered.connect(self.show_about)
-        help_menu.addAction(about_action)
+        help_menu.addAction(A("&Keyboard Shortcuts", "keyboard", self.show_shortcuts, "F1"))
+        help_menu.addAction(A("&About Terrano", "info", self.show_about))
+
+        # -- Main toolbar (same actions as the menus) --
+        tb = QToolBar("Main Toolbar", self)
+        tb.setObjectName("MainToolbar")
+        tb.setIconSize(QSize(18, 18))
+        groups = ((self.new_action, self.open_action, self.save_action),
+                  (self.undo_action, self.redo_action),
+                  (self.fit_action, self.road_overlay_action, self.foliage_overlay_action,
+                   self.water_overlay_action, self.roadside_overlay_action),
+                  (self.export_all_action, self.new_level_action))
+        for i, group in enumerate(groups):
+            if i:
+                tb.addSeparator()
+            for act in group:
+                tb.addAction(act)
+        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, tb)
+        self.main_toolbar = tb
+        self.update_window_menu()
+        self._update_tooltips()
+        self.undo_stack.indexChanged.connect(lambda _i: self._update_tooltips())
+
+    def _update_tooltips(self):
+        """Toolbar tooltips: the action's text (undo/redo name the edit) plus its shortcut."""
+        for act in self.main_toolbar.actions():
+            if act.isSeparator():
+                continue
+            keys = act.shortcut().toString(QKeySequence.SequenceFormat.NativeText)
+            text = act.text().replace("&", "")
+            act.setToolTip(f"{text} ({keys})" if keys else text)
+
+    def _docks(self):
+        return (self.dock_viewport_3d, self.dock_viewport_2d, self.dock_hierarchy, self.dock_inspector,
+                self.dock_export, self.dock_resources, self.dock_history, self.dock_assets)
 
     def update_window_menu(self):
         self.window_menu.clear()
-        
-        # 1. Dock Visibility Toggles
-        docks = [self.dock_viewport_3d, self.dock_viewport_2d, self.dock_hierarchy, self.dock_inspector,
-                 self.dock_assets]
-        for dock in docks:
-            action = dock.toggleViewAction()
-            self.window_menu.addAction(action)
-            
+        for dock in self._docks():
+            self.window_menu.addAction(dock.toggleViewAction())
+        tb = self.main_toolbar.toggleViewAction()
+        tb.setIcon(icons.icon("layout"))
+        self.window_menu.addAction(tb)
         self.window_menu.addSeparator()
-        
-        # 2. Layout Management Actions
-        save_layout_action = QAction("Save Layout As...", self)
-        save_layout_action.triggered.connect(self.save_layout_dialog)
-        self.window_menu.addAction(save_layout_action)
-        
-        manage_action = QAction("Manage Layouts...", self)
-        manage_action.triggered.connect(self.manage_layouts_dialog)
-        self.window_menu.addAction(manage_action)
-        
-        self.window_menu.addSeparator()
-        self.window_menu.addAction(QAction("Switch Layout:", self, enabled=False))
-        
-        # 3. List Existing Layouts
+        self.window_menu.addAction(self._action("Save Layout As...", "save", self.save_layout_dialog))
+        self.window_menu.addAction(self._action("Manage Layouts...", "settings", self.manage_layouts_dialog))
+        self.window_menu.addAction(self._action("Reset Layout", "reset", self.reset_layout,
+                                                tip="Restore the default panel arrangement"))
         layouts = self.settings.value("layouts/list", [], type=list)
-        # Ensure it's a list (QSettings can return different types if empty)
-        if not isinstance(layouts, list): layouts = []
-        
-        for name in layouts:
-            # We use a closure or partial to capture 'name'
-            action = QAction(name, self)
-            action.triggered.connect(lambda checked, n=name: self.load_layout(n))
-            self.window_menu.addAction(action)
+        if isinstance(layouts, list) and layouts:
+            self.window_menu.addSection("Layouts")
+            for name in layouts:
+                act = QAction(icons.icon("layout"), name, self)
+                act.triggered.connect(lambda checked, n=name: self.load_layout(n))
+                self.window_menu.addAction(act)
 
-        # Add Default Reset
-        self.window_menu.addSeparator()
-        reset_action = QAction("Reset to Default", self)
-        # We don't have a hardcoded default restore yet, but we could implement one.
-        # For now, maybe just "Restore Last Saved" logic? 
-        # Or better, just let users save their own.
-        
+    def reset_layout(self):
+        self.restoreState(self._default_state)
+        for dock in self._docks():
+            dock.show()
+        self.main_toolbar.show()
+        self.dock_hierarchy.raise_()
+        self.dock_inspector.raise_()
+        self.status_label.setText("Layout reset.")
+
     def save_layout_dialog(self):
         name, ok = QInputDialog.getText(self, "Save Layout", "Layout Name:")
         if ok and name:
             self.save_layout(name)
-            
+
     def save_layout(self, name):
         # 1. Update List
         layouts = self.settings.value("layouts/list", [], type=list)
         if not isinstance(layouts, list): layouts = []
-        
+
         if name not in layouts:
             layouts.append(name)
             self.settings.setValue("layouts/list", layouts)
-            
+
         # 2. Save State
         self.settings.setValue(f"layouts/{name}/state", self.saveState())
         self.settings.setValue(f"layouts/{name}/geometry", self.saveGeometry())
-        
+
         self.status_label.setText(f"Layout '{name}' saved.")
-        
+
     def load_layout(self, name):
         state = self.settings.value(f"layouts/{name}/state")
         geom = self.settings.value(f"layouts/{name}/geometry")
-        
+
         if state and geom:
             self.restoreState(state)
             self.restoreGeometry(geom)
@@ -448,30 +457,51 @@ class EditorWindow(QMainWindow):
         dialog = ManageLayoutsDialog(self.settings, self)
         dialog.exec()
         # Refresh menu handled by aboutToShow
-        
+
     def show_about(self):
-        QMessageBox.about(self, "About Terrano", "Terrano Editor\n\nA modern terrain generation tool.")
+        box = QMessageBox(self)
+        box.setWindowTitle("About Terrano")
+        box.setIconPixmap(icons.icon("terrain", icons.NODE_STYLES["ROOT"][1]).pixmap(48, 48))
+        box.setText("<b>Terrano</b><br>Procedural terrain, roads, water and foliage for BeamNG.drive.")
+        box.exec()
+
+    def show_shortcuts(self):
+        ShortcutsDialog(self).exec()
+
+    # --- Status bar cursor readout -----------------------------------------------------------
+
+    def _show_cursor(self, x, z, y=None):
+        s = float(self.render_data.scale) / 2.0
+        if not (-s <= x <= s and -s <= z <= s):
+            self.lbl_cursor.setText("")
+            return
+        if y is None:
+            y = float(self.viewport_3d.terrain_height([x], [z])[0])
+        self.lbl_cursor.setText(f"x {x:,.1f}   z {z:,.1f}   height {y:,.1f} m")
+
+    def _on_cursor_3d(self, hit):
+        if hit is None:
+            self.lbl_cursor.setText("")
+        else:
+            self._show_cursor(float(hit[0]), float(hit[2]), float(hit[1]))
+
+    def _on_cursor_2d(self, pos):
+        if pos is None or self.render_data is None or self.render_data.heightmap is None:
+            self.lbl_cursor.setText("")
+        else:
+            self._show_cursor(float(pos[0]), float(pos[1]))
 
     def update_mesh_stats(self, v_count, f_count):
         self.lbl_verts.setText(f"Verts: {v_count:,}")
         self.lbl_faces.setText(f"Faces: {f_count:,}")
 
-    def fit_to_view(self):
-        """Reset cameras to fit content"""
-        # Fit 3D
-        if self.viewport_3d:
-            self.viewport_3d.reset_camera()
-            
-        # Fit 2D
-        if self.viewport_2d:
-            self.viewport_2d.reset_camera()
 
     def fit_to_view(self):
         """Reset cameras to fit content"""
         # Fit 3D
         if self.viewport_3d:
             self.viewport_3d.reset_camera()
-            
+
         # Fit 2D
         if self.viewport_2d:
             self.viewport_2d.reset_camera()
@@ -487,20 +517,20 @@ class EditorWindow(QMainWindow):
             if hasattr(self, 'viewport_3d'):
                 self.viewport_3d.set_mask(None)
             return
-            
+
         item = items[0]
-        
+
         # The HierarchyPanel now stores IDs, not objects.
         # Use helper method to retrieve the entity.
         entity = self.hierarchy.get_entity_from_item(item)
-        if not entity: 
+        if not entity:
             self.inspector.set_entity(None)
             self.viewport_2d.set_mask(None)
             return
-        
+
         self.inspector.set_entity(entity)
         self.export_panel.set_entity(entity)
-        
+
         # We need to listen to changes on ANY selected entity to update the view
         try:
             entity.changed.disconnect(self.on_current_entity_changed)
@@ -510,11 +540,11 @@ class EditorWindow(QMainWindow):
                  entity.changed.disconnect(self.schedule_update)
              except:
                  pass
-            
+
         entity.changed.connect(self.on_current_entity_changed)
-        
+
         self.update_mask_view()
-        
+
     def on_current_entity_changed(self):
         """Handle changes from the currently selected entity"""
         # If drawing, we handle updates manually in on_paint to avoid lag
@@ -543,7 +573,7 @@ class EditorWindow(QMainWindow):
             # Resolution comes from root terrain
             res = int(self.root_terrain.get_property("Resolution"))
             size = self.root_terrain.get_property("Size")
-            
+
             # Pass heightmap for Feature masks
             if hasattr(self, 'render_data') and self.render_data.heightmap is not None:
                 heightmap = self.render_data.heightmap
@@ -559,10 +589,10 @@ class EditorWindow(QMainWindow):
             self.viewport_2d.set_mask(None)
             if hasattr(self, 'viewport_3d'):
                 self.viewport_3d.set_mask(None)
-    
+
     def schedule_update(self):
         """Debounce terrain updates - wait 300ms after last change"""
-        
+
         # Update Hierarchy Visuals
         if self.inspector.current_entity:
              ent = self.inspector.current_entity
@@ -581,6 +611,9 @@ class EditorWindow(QMainWindow):
 
     def reprocess_terrain(self):
         """Generate terrain in background thread"""
+        if self.export_lock:         # run once the export is done
+            self.pending_update = True
+            return
         # UI Feedback
         self.status_label.setText("Generating Terrain...")
         self.progress_indicator.startAnimation()
@@ -655,43 +688,43 @@ class EditorWindow(QMainWindow):
         ent = self.inspector.current_entity
         if ent.entity_type != EntityType.MASK or ent.get_property("Type") != "Draw":
             return
-            
+
         self.is_drawing_mode = True
         self.status_label.setText("DRAW MODE: Left Click to Paint. Stop to exit.")
-        
+
         # Sync Brush Size and Visibility
         if hasattr(self, 'viewport_3d'):
              self.viewport_3d.brush_radius = ent.get_property("Brush Size")
              self.viewport_3d.set_brush_visible(True)
-        
+
         # Lock UI
         self.dock_hierarchy.setDisabled(True)
         self.dock_resources.setDisabled(True)
-        
+
         # Refresh Inspector to show Stop button
         self.inspector.build_ui()
-        
+
     def stop_drawing(self):
         self.is_drawing_mode = False
         self.status_label.setText("Ready")
-        
+
         # Disable Brush Cursor
         if hasattr(self, 'viewport_3d'):
              self.viewport_3d.set_brush_visible(False)
              # Ensure final mask state is visible
              if hasattr(self.viewport_3d, 'force_mask_update'):
                  self.viewport_3d.force_mask_update()
-        
+
         self.dock_hierarchy.setDisabled(False)
         self.dock_resources.setDisabled(False)
-        
-        # Create Undo Command? 
+
+        # Create Undo Command?
         # Drawing operations modify the mask data directly.
         # We might want to snapshot the mask data before/after for undo?
         # For now, no undo for brush strokes (complex).
-        
+
         self.inspector.build_ui()
-        
+
         # Trigger terrain update
         self.schedule_update()
         # Force update
@@ -699,35 +732,35 @@ class EditorWindow(QMainWindow):
 
     def on_paint(self, world_x, world_z, radius):
         if not self.is_drawing_mode: return False
-        
+
         ent = self.inspector.current_entity
         if not ent: return False
-        
+
         # DEBUG
         # print(f"Paint Event: pos=({world_x:.2f}, {world_z:.2f}), radius={radius}")
-        
+
         # Get properties (Override radius with Brush Size)
         # Radius passed from viewport might be cursor size, but we trust the Property
         strength = ent.get_property("Brush Strength")
         opacity = ent.get_property("Brush Opacity")
         brush_size = ent.get_property("Brush Size")
         terrain_size = self.root_terrain.get_property("Size")
-        
+
         # Sync Brush Size
         if hasattr(self, 'viewport_3d'):
              self.viewport_3d.brush_radius = brush_size
-        
+
         ent.paint(world_x, world_z, brush_size, strength, opacity, terrain_size=terrain_size)
-        
+
         # Update Preview (Optimized)
         if hasattr(self, 'viewport_3d'):
              # Direct update with raw data to avoid overhead
              self.viewport_3d.set_mask(ent.mask_data)
-             
+
         # No need to call this explicitly; entity.changed signal triggers schedule_update -> update_mask_view
         # if hasattr(self, 'update_mask_view'):
         #    self.update_mask_view()
-            
+
         return True
 
 
@@ -984,18 +1017,50 @@ class EditorWindow(QMainWindow):
         if self.asset_service.scanned:
             options.catalog = self.asset_service.catalog
         size = self.root_terrain.get_property("Size")
-        ok, msg, _files = export_level(level_dir, self.render_data.heightmap, size,
-                                       self.road_entities(), options, self.foliage_entities(),
-                                       self.ground_cover_entities(), self.water_entities(),
-                                       self.roadside_entities())
-        if ok:
+        project_dir = self.project_manager.current_project_path
+
+        def job(progress):
             from src.exporters.beamng_level import install_project_assets
-            copied = install_project_assets(self.project_manager.current_project_path, level_dir)
-            if copied:
-                msg += f"\n\nCopied {copied} project asset files into art/terrano/."
-            QMessageBox.information(self, "BeamNG Export", msg)
+            options.progress = lambda f, label: progress(0.95 * f, label)
+            ok, msg, _files = export_level(level_dir, self.render_data.heightmap.copy(), size,
+                                           self.road_entities(), options, self.foliage_entities(),
+                                           self.ground_cover_entities(), self.water_entities(),
+                                           self.roadside_entities())
+            if ok:
+                progress(0.95, "Copying project assets")
+                copied = install_project_assets(project_dir, level_dir)
+                if copied:
+                    msg += f"\n\nCopied {copied} project asset files into art/terrano/."
+            return ok, msg
+
+        try:
+            ok, msg = self.run_export_job("Export to BeamNG", "export", job)
+        except Exception as e:
+            ok, msg = False, f"Export failed: {e}"
+        if ok:
+            show_done_dialog(self, "BeamNG Export", msg, level_dir)
         else:
             QMessageBox.critical(self, "BeamNG Export", msg)
+
+    def is_generation_idle(self):
+        return self.terrain_worker is None and not self.pending_update and not self.update_timer.isActive()
+
+    def run_export_job(self, title, icon_name, fn, parent=None):
+        """Run fn(progress) on a thread behind a modal progress dialog, once regeneration is idle (so the
+        export sees the latest terrain), holding regeneration off until it finishes. Re-raises errors."""
+        from src.ui.dialogs.export_progress import run_with_progress
+
+        def ready():
+            if self.is_generation_idle():
+                self.export_lock = True
+                return True
+            return False
+        try:
+            return run_with_progress(parent or self, title, icon_name, fn, ready)
+        finally:
+            self.export_lock = False
+            if self.pending_update and self.terrain_worker is None:
+                self.reprocess_terrain()
 
     def show_preferences(self):
         from src.ui.dialogs.preferences import PreferencesDialog
@@ -1014,7 +1079,7 @@ class EditorWindow(QMainWindow):
         if not self.check_unsaved_changes():
             event.ignore()
             return
-            
+
         # Don't destroy a running QThread
         if self.terrain_worker is not None and self.terrain_worker.isRunning():
             self.pending_update = False
@@ -1029,19 +1094,23 @@ class EditorWindow(QMainWindow):
         event.accept()
 
     # --- Project Management Slots ---
-    
+
     def update_title(self):
         dirty = "*" if self.project_manager.is_dirty else ""
         self.setWindowTitle(f"{self.project_manager.project_name}{dirty} - Terrano")
-        
+        if hasattr(self, "lbl_unsaved"):
+            self.lbl_unsaved.setText("\u25cf Unsaved changes" if self.project_manager.is_dirty else "")
+            if not self.project_manager.is_dirty:
+                self.undo_stack.setClean()
+
     def mark_dirty(self):
         if not self.project_manager.is_dirty:
             self.project_manager.is_dirty = True
             self.update_title()
-            
+
     def check_unsaved_changes(self):
         if self.project_manager.is_dirty:
-            reply = QMessageBox.question(self, "Unsaved Changes", 
+            reply = QMessageBox.question(self, "Unsaved Changes",
                                          "You have unsaved changes. Save before continuing?",
                                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel)
             if reply == QMessageBox.StandardButton.Cancel:
@@ -1052,35 +1121,35 @@ class EditorWindow(QMainWindow):
 
     def new_project(self):
         if not self.check_unsaved_changes(): return
-        
+
         self.project_manager.new_project()
-        
+
         # Reset Scene
         self.root_terrain = TerrainEntity()
         self.reload_scene(self.root_terrain)
         self.undo_stack.clear()
-        
+
         self.update_title()
         self.status_label.setText("New project created.")
 
     def save_project(self):
         if not self.project_manager.current_project_path:
             return self.save_project_as()
-            
+
         success, msg = self.project_manager.save_project(self.root_terrain, self.project_manager.current_project_path)
         if success:
              # Add file path to recent, not folder path
              project_name = self.project_manager.project_name
              fpath = os.path.join(self.project_manager.current_project_path, f"{project_name}.terrano")
              self.add_recent_project(fpath)
-             
+
         self.status_label.setText(msg)
         self.update_title()
         return success
-    
+
     def on_save_preset(self, entity, name):
         if not self.project_manager.resource_manager: return
-        
+
         success, msg = self.project_manager.resource_manager.save_preset(entity, name)
         self.status_label.setText(msg)
         if not success:
@@ -1090,10 +1159,10 @@ class EditorWindow(QMainWindow):
         # Prompt for FOLDER
         folder = QFileDialog.getExistingDirectory(self, "Select Project Folder")
         if not folder: return False
-        
+
         success, msg = self.project_manager.save_project(self.root_terrain, folder)
         if success:
-             # Folder is project path? Project manager saves a file. 
+             # Folder is project path? Project manager saves a file.
              # Wait, save_project ensures correct path in project_manager if successful.
              # but we need the exact file path.
              # Actually, project_manager tracks `current_project_path` as FOLDER.
@@ -1102,25 +1171,25 @@ class EditorWindow(QMainWindow):
              import os
              fpath = os.path.join(folder, f"{project_name}.terrano")
              self.add_recent_project(fpath)
-             
+
         self.status_label.setText(msg)
         self.update_title()
         return success
 
     def open_project_dialog(self):
         if not self.check_unsaved_changes(): return
-        
+
         # Select JSON file
         # Filter: JSON files
         fpath, _ = QFileDialog.getOpenFileName(self, "Open Project", "", "Terrano Project (*.terrano)")
         if not fpath: return
-        
+
         root, msg = self.project_manager.load_project(fpath)
         if root:
              # Manual Refresh after load? ProjectManager does it.
              # self.resources_panel.populate_tree() # listener should handle it
-             pass 
-        
+             pass
+
         if root:
             self.reload_scene(root)
             self.undo_stack.clear()
@@ -1129,28 +1198,28 @@ class EditorWindow(QMainWindow):
             self.add_recent_project(fpath)
         else:
             QMessageBox.critical(self, "Error", msg)
-            
+
     def reload_scene(self, new_root):
         """Apply new root entity to the application state"""
         self.stop_road_edit()
         self.root_terrain = new_root
-        
+
         # Reconnect Global Signals
         try:
              # Disconnect old if possible? Reference is lost anyway, but signals?
              pass
         except: pass
-        
+
         # Connect new
         self.root_terrain.structure_changed.connect(self.schedule_update)
         self.root_terrain.structure_changed.connect(self.mark_dirty)
         self.root_terrain.changed.connect(self.schedule_update)
         self.root_terrain.changed.connect(self.mark_dirty)
-        
+
         # Update Panels
         self.hierarchy.set_root(self.root_terrain)
         self.inspector.set_entity(None) # Deselect
-        
+
         # Reset Render Data
         # Read from new root properties
         size = self.root_terrain.get_property("Resolution")
@@ -1159,58 +1228,63 @@ class EditorWindow(QMainWindow):
             sz = int(size)
         except: sz = 512
         if not scale: scale = 1000.0
-        
+
         self.render_data = TerrainData(size=sz, scale=scale)
         self.viewport_3d.set_data(self.render_data)
         self.viewport_2d.set_data(self.render_data)
-        
+
         # Trigger Generation
         self.reprocess_terrain()
-        
+
         # Reset View (Feature request from before)
         self.fit_to_view()
 
     def add_recent_project(self, path):
         recents = self.settings.value("recent_projects", [], type=list)
         if not isinstance(recents, list): recents = []
-        
+
         # Remove if exists to move to top
         if path in recents:
             recents.remove(path)
-            
+
         recents.insert(0, path)
-        
+
         # Limit to 10
         if len(recents) > 10:
             recents = recents[:10]
-            
+
         self.settings.setValue("recent_projects", recents)
         self.update_recent_menu()
-        
+
     def update_recent_menu(self):
         self.recent_menu.clear()
         recents = self.settings.value("recent_projects", [], type=list)
         if not isinstance(recents, list): recents = []
-        
+
         # Filter out folder paths (keep only .terrano files)
         valid_recents = [p for p in recents if isinstance(p, str) and p.endswith('.terrano')]
         if len(valid_recents) != len(recents):
             recents = valid_recents
             self.settings.setValue("recent_projects", recents)
-        
+
         if not recents:
             action = QAction("No Recent Files", self)
             action.setEnabled(False)
             self.recent_menu.addAction(action)
             return
-            
-        for path in recents:
-             action = QAction(path, self)
-             action.triggered.connect(lambda checked, p=path: self.open_recent_project(p))
-             self.recent_menu.addAction(action)
-             
+
+        for i, path in enumerate(recents):
+            name = os.path.splitext(os.path.basename(path))[0]
+            folder = os.path.dirname(os.path.dirname(path))
+            label = f"&{i + 1}  {name}" if i < 9 else name
+            action = QAction(icons.icon("terrain"), f"{label}    \u2014  {folder}", self)
+            action.setToolTip(path)
+            action.setEnabled(os.path.exists(path))
+            action.triggered.connect(lambda checked, p=path: self.open_recent_project(p))
+            self.recent_menu.addAction(action)
+
         self.recent_menu.addSeparator()
-        clear_action = QAction("Clear Recent List", self)
+        clear_action = QAction(icons.icon("delete"), "Clear Recent List", self)
         clear_action.triggered.connect(self.clear_recent_projects)
         self.recent_menu.addAction(clear_action)
 
@@ -1220,7 +1294,7 @@ class EditorWindow(QMainWindow):
 
     def open_recent_project(self, path):
         if not self.check_unsaved_changes(): return
-        
+
         root, msg = self.project_manager.load_project(path)
         if root:
             self.reload_scene(root)
@@ -1233,18 +1307,18 @@ class EditorWindow(QMainWindow):
             QMessageBox.critical(self, "Error", msg)
             # Optionally remove from list if not found
             # self.remove_recent(path)
-    
+
     def get_current_heightmap(self):
         """Return current terrain heightmap for export."""
         if hasattr(self, 'render_data') and self.render_data.heightmap is not None:
             return self.render_data.heightmap
         return None
-    
+
     def export_all_dialog(self):
         """Show Export All dialog with progress tracking."""
         from PyQt6.QtWidgets import QProgressDialog
         from src.core.exporter import export_all
-        
+
         # Default to project_folder/output if project is saved
         default_folder = ""
         if self.project_manager.current_project_path:
@@ -1252,7 +1326,7 @@ class EditorWindow(QMainWindow):
                 self.project_manager.current_project_path,
                 "output"
             )
-        
+
         # Prompt for output folder
         folder = QFileDialog.getExistingDirectory(
             self,
@@ -1260,10 +1334,10 @@ class EditorWindow(QMainWindow):
             default_folder,
             QFileDialog.Option.ShowDirsOnly
         )
-        
+
         if not folder:
             return
-        
+
         # Count exportable entities
         def count_exportable(entity):
             count = 0
@@ -1272,29 +1346,29 @@ class EditorWindow(QMainWindow):
             for child in entity.get_children():
                 count += count_exportable(child)
             return count
-        
+
         total_count = count_exportable(self.root_terrain)
-        
+
         if total_count == 0:
             QMessageBox.information(self, "Export All", "No exportable entities found.")
             return
-        
+
         # Create progress dialog
         progress = QProgressDialog("Exporting...", "Cancel", 0, total_count, self)
         progress.setWindowModality(Qt.WindowModality.WindowModal)
         progress.setMinimumDuration(0)
         progress.setValue(0)
-        
+
         # Progress callback
         def update_progress(entity_name, current, total):
             progress.setLabelText(f"Exporting: {entity_name}")
             progress.setValue(current)
             QApplication.processEvents()  # Keep UI responsive
-            
+
             if progress.wasCanceled():
                 return False
             return True
-        
+
         # Perform export
         success, message, exported_files = export_all(
             self.root_terrain,
@@ -1302,14 +1376,14 @@ class EditorWindow(QMainWindow):
             folder,
             progress_callback=update_progress
         )
-        
+
         progress.close()
-        
+
         # Show result
         if success:
-            summary = f"Successfully exported {len(exported_files)} file(s) to:\n{folder}"
-            QMessageBox.information(self, "Export All Complete", summary)
             self.status_label.setText(f"Exported {len(exported_files)} file(s)")
+            show_done_dialog(self, "Export All Complete",
+                             f"Exported {len(exported_files)} file(s) to:\n{folder}", folder)
         else:
             QMessageBox.critical(self, "Export All Failed", message)
             self.status_label.setText("Export failed")
@@ -1320,81 +1394,165 @@ class ManageLayoutsDialog(QDialog):
         self.setWindowTitle("Manage Layouts")
         self.settings = settings
         self.resize(300, 250)
-        
+
         layout = QVBoxLayout()
-        
+
         self.list_widget = QListWidget()
         layout.addWidget(self.list_widget)
-        
+
         self.refresh_list()
-        
+
         # Buttons
         btn_rename = QPushButton("Rename")
         btn_rename.clicked.connect(self.rename_layout)
         layout.addWidget(btn_rename)
-        
+
         btn_delete = QPushButton("Delete")
         btn_delete.clicked.connect(self.delete_layout)
         layout.addWidget(btn_delete)
-        
+
         btn_close = QPushButton("Close")
         btn_close.clicked.connect(self.accept)
         layout.addWidget(btn_close)
-        
+
         self.setLayout(layout)
-        
+
     def refresh_list(self):
         self.list_widget.clear()
         layouts = self.settings.value("layouts/list", [], type=list)
         if not isinstance(layouts, list): layouts = []
         self.list_widget.addItems(layouts)
-        
+
     def delete_layout(self):
         item = self.list_widget.currentItem()
         if not item: return
-        
+
         name = item.text()
-        confirm = QMessageBox.question(self, "Confirm Delete", f"Delete layout '{name}'?", 
+        confirm = QMessageBox.question(self, "Confirm Delete", f"Delete layout '{name}'?",
                                        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-        
+
         if confirm == QMessageBox.StandardButton.Yes:
             # Remove from list
             layouts = self.settings.value("layouts/list", [], type=list)
             if not isinstance(layouts, list): layouts = []
-            
+
             if name in layouts:
                 layouts.remove(name)
                 self.settings.setValue("layouts/list", layouts)
-                
+
             # Remove keys (optional, but clean)
             self.settings.remove(f"layouts/{name}")
-            
+
             self.refresh_list()
 
     def rename_layout(self):
         item = self.list_widget.currentItem()
         if not item: return
-        
+
         old_name = item.text()
         new_name, ok = QInputDialog.getText(self, "Rename Layout", "New Name:", text=old_name)
-        
+
         if ok and new_name and new_name != old_name:
             # Update List
             layouts = self.settings.value("layouts/list", [], type=list)
             if not isinstance(layouts, list): layouts = []
-            
+
             if old_name in layouts:
                 idx = layouts.index(old_name)
                 layouts[idx] = new_name
                 self.settings.setValue("layouts/list", layouts)
-            
+
             # Move Data
             state = self.settings.value(f"layouts/{old_name}/state")
             geom = self.settings.value(f"layouts/{old_name}/geometry")
-            
+
             self.settings.setValue(f"layouts/{new_name}/state", state)
             self.settings.setValue(f"layouts/{new_name}/geometry", geom)
-            
+
             self.settings.remove(f"layouts/{old_name}")
-            
+
             self.refresh_list()
+
+
+def show_done_dialog(parent, title, text, folder):
+    """Information box with an Open Folder button."""
+    box = QMessageBox(parent)
+    box.setWindowTitle(title)
+    box.setIcon(QMessageBox.Icon.Information)
+    box.setText(text)
+    open_btn = box.addButton("Open Folder", QMessageBox.ButtonRole.ActionRole)
+    open_btn.setIcon(icons.icon("folder"))
+    box.addButton(QMessageBox.StandardButton.Ok)
+    box.exec()
+    if box.clickedButton() is open_btn and folder:
+        QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
+
+
+# Keys handled by widgets rather than QActions, listed in the shortcuts dialog
+EXTRA_SHORTCUTS = [
+    ("Component Browser", [("F2 / Double-click", "Rename node"), ("Drag", "Move or reparent node")]),
+    ("3D view", [("Left drag", "Orbit"), ("Right or middle drag", "Pan"), ("Wheel", "Zoom")]),
+    ("Road editing", [("Click", "Add a point or destination"), ("Right-click / Double-click / Enter", "Finish road"),
+                      ("Drag handle", "Move point"), ("Del", "Delete selected handle"),
+                      ("Backspace", "Remove last point")]),
+    ("Properties", [("Ctrl+F", "Search properties"), ("Right-click label", "Reset to default, copy or paste value"),
+                    ("Ctrl+Double-click label", "Reset to default"), ("Wheel", "Changes a value only when focused")]),
+]
+
+
+class ShortcutsDialog(QDialog):
+    def __init__(self, window):
+        super().__init__(window)
+        self.setWindowTitle("Keyboard Shortcuts")
+        self.setWindowIcon(icons.icon("keyboard"))
+        self.resize(560, 640)
+        lay = QVBoxLayout(self)
+        tree = QTreeWidget()
+        tree.setColumnCount(2)
+        tree.setHeaderLabels(["Action", "Shortcut"])
+        tree.setRootIsDecorated(False)
+        tree.setAlternatingRowColors(True)
+        for menu_action in window.menuBar().actions():
+            menu = menu_action.menu()
+            if menu is None:
+                continue
+            rows = []
+            for a in menu.actions():
+                if a.isSeparator() or a.shortcut().isEmpty():
+                    continue
+                keys = ", ".join(k.toString(QKeySequence.SequenceFormat.NativeText) for k in a.shortcuts())
+                text = a.text().replace("&", "")
+                if a is self.hierarchy_toggle_action(window):
+                    text = "Enable / Disable"
+                elif text.split(" ")[0] in ("Undo", "Redo"):
+                    text = text.split(" ")[0]
+                rows.append((a.icon(), text, keys))
+            if rows:
+                self._section(tree, menu_action.text().replace("&", ""))
+                for ic, text, keys in rows:
+                    item = QTreeWidgetItem([text, keys])
+                    item.setIcon(0, ic)
+                    tree.addTopLevelItem(item)
+        for title, rows in EXTRA_SHORTCUTS:
+            self._section(tree, title)
+            for keys, text in rows:
+                tree.addTopLevelItem(QTreeWidgetItem([text, keys]))
+        tree.resizeColumnToContents(0)
+        lay.addWidget(tree)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(self.reject)
+        lay.addWidget(buttons)
+
+    @staticmethod
+    def hierarchy_toggle_action(window):
+        return window.hierarchy.toggle_action
+
+    @staticmethod
+    def _section(tree, title):
+        item = QTreeWidgetItem([title, ""])
+        f = item.font(0)
+        f.setBold(True)
+        item.setFont(0, f)
+        tree.addTopLevelItem(item)
+        item.setFirstColumnSpanned(True)
+

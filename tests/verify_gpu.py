@@ -45,7 +45,8 @@ def verify_gpu():
     erosion = FilterEntity("Hydro")
     erosion.set_parent(root)
     erosion.set_property("Type", "Erosion")
-    erosion.set_property("H-Iterations", 5) # Small number for quick test
+    erosion.set_property("Valley Iterations", 4)  # small numbers for a quick test
+    erosion.set_property("Droplet Lifetime", 16)
     
     # Mask
     mask = MaskEntity("Circle Mask")

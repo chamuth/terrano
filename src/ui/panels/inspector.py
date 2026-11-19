@@ -1,67 +1,175 @@
-
-from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QFormLayout, QLineEdit, QSpinBox, 
-                             QDoubleSpinBox, QCheckBox, QLabel, QScrollArea, QToolButton,
-                             QHBoxLayout, QPushButton, QFileDialog, QComboBox)
-from PyQt6.QtCore import Qt, QSize
-import shutil
+"""Properties panel: edits the selected node's properties through undoable commands."""
 import os
-from PyQt6.QtGui import QAction, QUndoStack, QKeySequence, QIcon
+import shutil
 
-class CollapsibleGroup(QWidget):
-    def __init__(self, title, parent=None):
-        super().__init__(parent)
-        self.layout = QVBoxLayout()
-        self.layout.setContentsMargins(0, 0, 0, 0)
-        self.layout.setSpacing(0)
-        self.setLayout(self.layout)
+from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QFormLayout, QLineEdit, QCheckBox, QLabel, QScrollArea,
+                             QToolButton, QHBoxLayout, QPushButton, QFileDialog, QComboBox, QMenu, QApplication,
+                             QButtonGroup, QAbstractSpinBox, QAbstractSlider, QSizePolicy)
+from PyQt6.QtCore import Qt, QSize, QObject, QEvent, QSettings, QCoreApplication
+from PyQt6.QtGui import QKeySequence, QShortcut, QAction
 
-        # Toggle Button
-        self.toggle_button = QToolButton()
-        self.toggle_button.setText(title)
-        self.toggle_button.setCheckable(True)
-        self.toggle_button.setChecked(True)
-        # Style: Dark background, bold text
-        self.toggle_button.setStyleSheet("""
-            QToolButton { 
-                border: none; 
-                font-weight: bold; 
-                text-align: left; 
-                background-color: #353535; 
-                color: #e0e0e0;
-                padding: 6px; 
-                border-radius: 4px;
-                margin-bottom: 4px;
-            } 
-            QToolButton:hover { background-color: #404040; }
-            QToolButton:checked { background-color: #454545; }
-        """)
-        self.toggle_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.toggle_button.setArrowType(Qt.ArrowType.DownArrow)
-        self.toggle_button.clicked.connect(self.on_toggle_click) # use clicked to toggle state manually if needed, but checkable works
-        self.toggle_button.toggled.connect(self.on_toggle)
-        self.toggle_button.setSizePolicy(self.toggle_button.sizePolicy().Policy.Expanding, self.toggle_button.sizePolicy().Policy.Fixed)
-
-        self.content_area = QWidget()
-        self.content_layout = QFormLayout()
-        self.content_layout.setContentsMargins(8, 4, 4, 8) # Indent content
-        self.content_area.setLayout(self.content_layout)
-        
-        self.layout.addWidget(self.toggle_button)
-        self.layout.addWidget(self.content_area)
-        
-    def on_toggle_click(self):
-        # QToolButton with ArrowType automatically handles checking if checkable
-        pass
-
-    def on_toggle(self, checked):
-        self.toggle_button.setArrowType(Qt.ArrowType.DownArrow if checked else Qt.ArrowType.RightArrow)
-        # Animation could be added here
-        self.content_area.setVisible(checked)
-        
-    def add_row(self, label, widget):
-        self.content_layout.addRow(label, widget)
 from src.core.commands import PropertyChangeCommand, RenameEntityCommand, ApplyPresetCommand
 from src.core.scene import EntityType
+from src.ui import icons
+from src.ui.theme import set_role, MODIFIED
+
+SETTINGS = ("SleekSoft", "TerranoEditor")
+_DEFAULTS = {}
+
+
+def default_values(entity):
+    """Property defaults of the entity's class (from a fresh instance; cached per class)."""
+    cls = type(entity)
+    if cls not in _DEFAULTS:
+        try:
+            fresh = cls()
+            _DEFAULTS[cls] = {k: d["value"] for k, d in fresh.properties.items()}
+        except Exception:
+            _DEFAULTS[cls] = {}
+    return _DEFAULTS[cls]
+
+
+def same_value(a, b):
+    if isinstance(a, float) or isinstance(b, float):
+        try:
+            return abs(float(a) - float(b)) <= 1e-9 * max(1.0, abs(float(a)))
+        except (TypeError, ValueError):
+            return False
+    return a == b
+
+
+def format_value(v):
+    if isinstance(v, bool):
+        return "on" if v else "off"
+    if isinstance(v, float):
+        return f"{v:g}"
+    return str(v) if str(v) != "" else "(empty)"
+
+
+class WheelGuard(QObject):
+    """Unfocused spin boxes, sliders and combos pass the wheel to the scroll area instead of changing."""
+
+    def __init__(self, scroll_area):
+        super().__init__(scroll_area)
+        self.scroll_area = scroll_area
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.Wheel and not obj.hasFocus():
+            QCoreApplication.sendEvent(self.scroll_area.verticalScrollBar(), event)
+            return True
+        return False
+
+    def install(self, widget):
+        targets = [widget] + widget.findChildren(QWidget)
+        for w in targets:
+            if isinstance(w, (QAbstractSpinBox, QAbstractSlider, QComboBox)):
+                w.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+                w.installEventFilter(self)
+
+
+class CollapsibleGroup(QWidget):
+    def __init__(self, title, expanded=True, on_toggle=None, parent=None):
+        super().__init__(parent)
+        self.title = title
+        self._on_toggle = on_toggle
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+
+        self.toggle_button = QToolButton()
+        self.toggle_button.setObjectName("groupHeader")
+        self.toggle_button.setText(title)
+        self.toggle_button.setCheckable(True)
+        self.toggle_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.toggle_button.setIconSize(QSize(14, 14))
+        self.toggle_button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+        self.content_area = QWidget()
+        self.content_layout = QFormLayout(self.content_area)
+        self.content_layout.setContentsMargins(8, 4, 4, 8)
+        self.content_layout.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        layout.addWidget(self.toggle_button)
+        layout.addWidget(self.content_area)
+        self.rows = []   # (property name, row index)
+
+        self.toggle_button.setChecked(expanded)
+        self.on_toggle(expanded, notify=False)
+        self.toggle_button.toggled.connect(self.on_toggle)   # after the initial state: only user toggles persist
+
+    def on_toggle(self, checked, notify=True):
+        self.toggle_button.setIcon(icons.icon("chevron_down" if checked else "chevron_right"))
+        self.content_area.setVisible(checked)
+        if notify and self._on_toggle is not None:
+            self._on_toggle(self.title, checked)
+
+    def set_expanded(self, expanded, notify=True):
+        if self.toggle_button.isChecked() != expanded:
+            self.toggle_button.blockSignals(True)
+            self.toggle_button.setChecked(expanded)
+            self.toggle_button.blockSignals(False)
+        self.on_toggle(expanded, notify)
+
+    def is_expanded(self):
+        return self.toggle_button.isChecked()
+
+    def add_row(self, label, widget, prop_name=None):
+        self.content_layout.addRow(label, widget)
+        self.rows.append((prop_name, self.content_layout.rowCount() - 1))
+
+    def apply_filter(self, text):
+        """Show rows whose name contains `text` (all rows when the group name matches). Returns any shown."""
+        if not text:
+            for _name, row in self.rows:
+                self.content_layout.setRowVisible(row, True)
+            return True
+        whole = text in self.title.lower()
+        shown = False
+        for name, row in self.rows:
+            ok = whole or (name is not None and text in name.lower())
+            self.content_layout.setRowVisible(row, ok)
+            shown |= ok
+        return shown
+
+
+class PropertyLabel(QLabel):
+    """Row label: highlights values changed from the default; right-click to reset or copy/paste."""
+
+    def __init__(self, inspector, prop_name, text):
+        super().__init__(text)
+        self.inspector = inspector
+        self.prop_name = prop_name
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._menu)
+
+    def set_modified(self, modified):
+        self.setStyleSheet(f"color: {MODIFIED};" if modified else "")
+        f = self.font()
+        f.setBold(modified)
+        self.setFont(f)
+
+    def mouseDoubleClickEvent(self, event):
+        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            self.inspector.reset_property(self.prop_name)
+
+    def _menu(self, pos):
+        ins = self.inspector
+        menu = QMenu(self)
+        default = ins.default_of(self.prop_name)
+        reset = menu.addAction(icons.icon("reset"), f"Reset to Default ({format_value(default)})")
+        reset.setEnabled(ins.is_modified(self.prop_name))
+        reset.triggered.connect(lambda: ins.reset_property(self.prop_name))
+        menu.addSeparator()
+        copy = menu.addAction(icons.icon("copy"), "Copy Value")
+        copy.triggered.connect(lambda: QApplication.clipboard().setText(
+            str(ins.current_entity.get_property(self.prop_name))))
+        paste = menu.addAction(icons.icon("paste"), "Paste Value")
+        paste.setEnabled(bool(QApplication.clipboard().text()))
+        paste.triggered.connect(lambda: ins.update_prop(self.prop_name, QApplication.clipboard().text().strip(),
+                                                        merge=False))
+        menu.addSeparator()
+        reset_group = menu.addAction(icons.icon("reset"), "Reset Group to Defaults")
+        reset_group.triggered.connect(lambda: ins.reset_group(self.prop_name))
+        menu.exec(self.mapToGlobal(pos))
 
 
 class InspectorPanel(QWidget):
@@ -72,424 +180,491 @@ class InspectorPanel(QWidget):
         self.editor_window = editor_window
         self.current_entity = None
         self.save_preset_callback = None
-        
-        self.main_layout = QVBoxLayout()
-        self.main_layout.setContentsMargins(0,0,0,0)
-        self.main_layout.setSpacing(0)
-        
-        # --- Presets Header ---
+        self.property_widgets = {}
+        self.property_labels = {}
+        self.groups = {}
+        self.settings = QSettings(*SETTINGS)
+
+        main = QVBoxLayout(self)
+        main.setContentsMargins(0, 0, 0, 0)
+        main.setSpacing(0)
+
+        # --- Header: icon, name, type, enabled, presets -------------------------------------------
         self.header_widget = QWidget()
-        self.header_widget.setStyleSheet("background-color: #2b2b2b; border-bottom: 1px solid #3a3a3a;")
-        header_layout = QHBoxLayout()
-        header_layout.setContentsMargins(8, 4, 8, 4)
-        self.header_widget.setLayout(header_layout)
-        
-        header_layout.addWidget(QLabel("Preset:"))
-        
+        self.header_widget.setObjectName("panelHeader")
+        hv = QVBoxLayout(self.header_widget)
+        hv.setContentsMargins(8, 6, 8, 6)
+        hv.setSpacing(4)
+
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        self.icon_label = QLabel()
+        self.icon_label.setFixedSize(24, 24)
+        self.name_edit = QLineEdit()
+        self.name_edit.setPlaceholderText("Name")
+        self.name_edit.editingFinished.connect(lambda: self.push_rename(self.name_edit.text()))
+        self.enabled_button = QToolButton()
+        self.enabled_button.setCheckable(True)
+        self.enabled_button.setToolTip("Enabled: disabled nodes are skipped")
+        self.enabled_button.clicked.connect(self._toggle_enabled)
+        row.addWidget(self.icon_label)
+        row.addWidget(self.name_edit, 1)
+        row.addWidget(self.enabled_button)
+        hv.addLayout(row)
+
+        self.type_label = QLabel()
+        self.type_label.setObjectName("hint")
+        hv.addWidget(self.type_label)
+
+        prow = QHBoxLayout()
+        prow.setSpacing(4)
         self.preset_combo = QComboBox()
-        self.preset_combo.setSizePolicy(self.preset_combo.sizePolicy().Policy.Expanding, self.preset_combo.sizePolicy().Policy.Fixed)
-        self.preset_combo.setPlaceholderText("Select...")
-        # Style needed for dark mode visibility of combo
+        self.preset_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.preset_combo.setPlaceholderText("Apply preset...")
+        self.preset_combo.setToolTip("Apply a saved preset to this node")
         self.preset_combo.activated.connect(self.on_preset_selected)
-        header_layout.addWidget(self.preset_combo)
-        
-        btn_save = QToolButton()
-        btn_save.setText("Save new preset") # Or icon
-        btn_save.clicked.connect(self.on_save_preset)
-        header_layout.addWidget(btn_save)
-        
-        self.main_layout.addWidget(self.header_widget)
-        # ----------------------
-        
+        self.save_preset_button = QToolButton()
+        self.save_preset_button.setIcon(icons.icon("preset"))
+        self.save_preset_button.setToolTip("Save these settings as a new preset")
+        self.save_preset_button.clicked.connect(self.on_save_preset)
+        preset_icon = QLabel()
+        preset_icon.setPixmap(icons.pixmap("preset", 16, icons.DISABLED))
+        prow.addWidget(preset_icon)
+        prow.addWidget(self.preset_combo, 1)
+        prow.addWidget(self.save_preset_button)
+        hv.addLayout(prow)
+
+        # --- Filter row -----------------------------------------------------------------------------
+        frow = QHBoxLayout()
+        frow.setSpacing(2)
+        self.filter_edit = QLineEdit()
+        self.filter_edit.setPlaceholderText("Search properties (Ctrl+F)")
+        self.filter_edit.setClearButtonEnabled(True)
+        self.filter_edit.addAction(icons.icon("search"), QLineEdit.ActionPosition.LeadingPosition)
+        self.filter_edit.textChanged.connect(self.apply_filter)
+        collapse = QToolButton()
+        collapse.setIcon(icons.icon("collapse_all"))
+        collapse.setToolTip("Collapse all groups")
+        collapse.clicked.connect(lambda: self.set_all_expanded(False))
+        expand = QToolButton()
+        expand.setIcon(icons.icon("expand_all"))
+        expand.setToolTip("Expand all groups")
+        expand.clicked.connect(lambda: self.set_all_expanded(True))
+        frow.addWidget(self.filter_edit, 1)
+        frow.addWidget(collapse)
+        frow.addWidget(expand)
+        hv.addLayout(frow)
+        main.addWidget(self.header_widget)
+
+        find = QShortcut(QKeySequence.StandardKey.Find, self)
+        find.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        find.activated.connect(lambda: (self.filter_edit.setFocus(), self.filter_edit.selectAll()))
+
+        # --- Properties ---------------------------------------------------------------------------
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.content_widget = QWidget()
-        # Main layout for content is now VBox to stack groups
-        self.scroll_layout = QVBoxLayout()
+        self.scroll_layout = QVBoxLayout(self.content_widget)
         self.scroll_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self.content_widget.setLayout(self.scroll_layout)
+        self.scroll_layout.setContentsMargins(6, 4, 6, 6)
         self.scroll.setWidget(self.content_widget)
-        
-        self.main_layout.addWidget(self.scroll)
-        self.setLayout(self.main_layout)
+        main.addWidget(self.scroll)
+        self.wheel_guard = WheelGuard(self.scroll)
+
+        self.header_widget.hide()
+
+    # ------------------------------------------------------------------------------------------
+    # Selection
+    # ------------------------------------------------------------------------------------------
+    def set_entity(self, entity):
+        if self.current_entity is not None:
+            for sig, slot in ((self.current_entity.changed, self.on_entity_changed),
+                              (self.current_entity.renamed, self._refresh_header)):
+                try:
+                    sig.disconnect(slot)
+                except (TypeError, RuntimeError):
+                    pass
+        self.current_entity = entity
+
+        self.preset_combo.clear()
+        if entity is not None and self.resource_manager:
+            for p in self.resource_manager.get_presets(entity.entity_type.name):
+                self.preset_combo.addItem(icons.icon("preset"), p["name"], p)
+        self.preset_combo.setCurrentIndex(-1)
+        self.preset_combo.setEnabled(self.preset_combo.count() > 0)
+        self.header_widget.setVisible(entity is not None)
+
+        if entity is not None:
+            entity.changed.connect(self.on_entity_changed)
+            entity.renamed.connect(self._refresh_header)
+        self.build_ui()
+
+    def _refresh_header(self):
+        ent = self.current_entity
+        if ent is None:
+            return
+        self.icon_label.setPixmap(icons.node_icon_for_type(ent.entity_type).pixmap(24, 24))
+        if not self.name_edit.hasFocus():
+            self.name_edit.setText(ent.name)
+        self.type_label.setText(icons.node_description(ent))
+        is_root = ent.entity_type == EntityType.ROOT
+        self.enabled_button.setVisible(not is_root)
+        on = bool(ent.get_property("Enabled"))
+        self.enabled_button.setChecked(on)
+        self.enabled_button.setIcon(icons.icon("eye" if on else "eye_off"))
+        self.enabled_button.setToolTip("Enabled (click to disable)" if on else "Disabled (click to enable)")
+
+    def _toggle_enabled(self):
+        ent = self.current_entity
+        if ent is not None:
+            self.undo_stack.push(PropertyChangeCommand(ent, "Enabled", not ent.get_property("Enabled"), merge=False))
 
     def on_preset_selected(self, index):
-        if index < 0 or not self.current_entity or not self.resource_manager: return
-        
-        item_data = self.preset_combo.itemData(index)
-        # Skip "Select Preset..." which has None data
-        if not item_data: return
-        
-        preset_name = item_data.get("name", "Unknown Preset")
-        
-        # Read Data
-        properties, msg = self.resource_manager.read_preset_data(self.current_entity, item_data["path"])
-        
-        if properties is None:
-            # Error
-            print(msg)
-            # Maybe show dialog?
+        if index < 0 or not self.current_entity or not self.resource_manager:
             return
-            
-        # Push Command
-        cmd = ApplyPresetCommand(self.current_entity, preset_name, properties)
-        self.undo_stack.push(cmd)
-        
-        # Reset combo to placeholder? 
-        # self.preset_combo.setCurrentIndex(0)
-        # Or keep selection? Keep selection is fine.
+        item_data = self.preset_combo.itemData(index)
+        if not item_data:
+            return
+        properties, msg = self.resource_manager.read_preset_data(self.current_entity, item_data["path"])
+        if properties is None:
+            print(msg)
+            return
+        self.undo_stack.push(ApplyPresetCommand(self.current_entity, item_data.get("name", "Preset"), properties))
 
-    def set_entity(self, entity):
-        if self.current_entity:
-             try:
-                 self.current_entity.changed.disconnect(self.on_entity_changed)
-             except:
-                 pass
-        
-        self.current_entity = entity
-        
-        # Refresh Presets Header
-        self.preset_combo.clear()
-        if self.current_entity and self.resource_manager:
-            self.header_widget.show()
-            self.preset_combo.addItem("Select Preset...", None)
-            
-            presets = self.resource_manager.get_presets(self.current_entity.entity_type.name)
-            for p in presets:
-                self.preset_combo.addItem(p["name"], p)
-        else:
-            self.preset_combo.clear()
-            # self.header_widget.hide() # Keep visible or hide? User wants it in top right.
-            # Maybe hide if no entity?
-            if not self.current_entity:
-                self.header_widget.hide()
-            else:
-                self.header_widget.show()
-        
-        if self.current_entity:
-            self.current_entity.changed.connect(self.on_entity_changed)
-            
-        self.build_ui()
-    
     def on_entity_changed(self):
-        # When entity changes (externally or via Undo), refresh UI
-        # Check if structure changed (keys mismatch)
         if not self.current_entity:
-             self.build_ui()
-             return
-
-        current_props = set()
-        for pname, pdata in self.current_entity.properties.items():
-             if pdata.get("visible", True):
-                 current_props.add(pname)
-                 
-        existing_props = set(self.property_widgets.keys())
-        
-        # If structure matches, just update values (preserves focus)
-        if current_props == existing_props:
+            self.build_ui()
+            return
+        visible = {n for n, d in self.current_entity.properties.items() if d.get("visible", True)}
+        if visible == set(self.property_widgets.keys()):
             self.refresh_values()
         else:
             self.build_ui()
+        self._refresh_header()
 
     def refresh_values(self):
-        if not self.current_entity: return
-        
-        # Block signals to prevent feedback loops during update
+        if not self.current_entity:
+            return
         for prop_name, widget in self.property_widgets.items():
-             if prop_name not in self.current_entity.properties: continue
-             
-             data = self.current_entity.properties[prop_name]
-             val = data["value"]
-             
-             # Check type to access widget correctly
-             # We need a standardized interface or isinstance checks
-             # For now, let's assume we can set/get value generically or check types
-             
-             # Check if value actually changed (avoid resetting cursor/focus)
-             current_widget_val = None
-             
-             # NumericSlider logic is consistent, but standard widgets vary
-             if hasattr(widget, "value"): 
-                 current_widget_val = widget.value()
-             elif hasattr(widget, "text"):
-                 current_widget_val = widget.text()
-             elif hasattr(widget, "isChecked"):
-                 current_widget_val = widget.isChecked()
-             elif hasattr(widget, "currentText"): # ComboBox
-                 current_widget_val = widget.currentText()
-                 
-             # Equality check (loose for string/numbers)
-             if str(current_widget_val) == str(val):
-                 continue
-                 
-             # Update
-             try:
-                 # block signals individually
-                 was_blocked = widget.signalsBlocked()
-                 widget.blockSignals(True)
-                 
-                 if hasattr(widget, "setValue"):
-                     widget.setValue(val)
-                 elif hasattr(widget, "setText"):
-                     widget.setText(str(val))
-                 elif hasattr(widget, "setChecked"):
-                     widget.setChecked(val)
-                 elif hasattr(widget, "setCurrentText"):
-                     # ComboBox
-                     # widget.setCurrentText(str(val)) # might not exist in old Qt?
-                     # find index
-                     idx = widget.findText(str(val))
-                     if idx >= 0: widget.setCurrentIndex(idx)
-                     
-                 widget.blockSignals(was_blocked)
-             except:
-                 pass
+            if prop_name not in self.current_entity.properties:
+                continue
+            val = self.current_entity.properties[prop_name]["value"]
+            if hasattr(widget, "value"):
+                current = widget.value()
+            elif hasattr(widget, "isChecked"):
+                current = widget.isChecked()
+            elif hasattr(widget, "currentText"):
+                current = widget.currentText()
+            elif hasattr(widget, "text"):
+                current = widget.text()
+            else:
+                current = None
+            if str(current) != str(val):
+                was = widget.signalsBlocked()
+                widget.blockSignals(True)
+                try:
+                    if hasattr(widget, "setValue"):
+                        widget.setValue(val)
+                    elif hasattr(widget, "setChecked"):
+                        widget.setChecked(bool(val))
+                    elif hasattr(widget, "findText"):
+                        idx = widget.findText(str(val))
+                        if idx >= 0:
+                            widget.setCurrentIndex(idx)
+                    elif hasattr(widget, "setText"):
+                        widget.setText(str(val))
+                except Exception:
+                    pass
+                widget.blockSignals(was)
+            self._update_label(prop_name)
+
+    # ------------------------------------------------------------------------------------------
+    # Building
+    # ------------------------------------------------------------------------------------------
+    def _collapsed_key(self):
+        return f"inspector/collapsed/{self.current_entity.entity_type.name}"
+
+    def _collapsed_groups(self):
+        v = self.settings.value(self._collapsed_key())
+        if v is None:
+            return None
+        return set(v if isinstance(v, list) else [v] if v else [])
+
+    def _on_group_toggled(self, title, expanded):
+        if self.filter_edit.text():
+            return   # temporary expansion while searching
+        collapsed = {t for t, g in self.groups.items() if not g.is_expanded()}
+        self.settings.setValue(self._collapsed_key(), sorted(collapsed))
+
+    @staticmethod
+    def _default_collapsed(title):
+        return (title.startswith("Layer ") and title != "Layer 1") or title == "Export Settings"
 
     def build_ui(self):
-        # Clear existing
-        self.property_widgets = {} # Reset map
-        
-        # Clear main layout
+        self.property_widgets = {}
+        self.property_labels = {}
+        self.groups = {}
         while self.scroll_layout.count():
             child = self.scroll_layout.takeAt(0)
             if child.widget():
+                child.widget().hide()   # deleteLater runs later: don't let the old rows draw meanwhile
                 child.widget().deleteLater()
-                
-        if not self.current_entity:
-            self.scroll_layout.addWidget(QLabel("No Selection"))
+
+        ent = self.current_entity
+        if not ent:
+            empty = QLabel("Select a node in the Component Browser to edit it.")
+            empty.setObjectName("hint")
+            empty.setWordWrap(True)
+            empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.scroll_layout.addWidget(empty)
             return
-            
-        # 1. Identification (Name) - Always active
-        # Create a "General" group or Just put at top
-        
-        # Identity Container
-        identity_group = QWidget()
-        identity_layout = QFormLayout()
-        identity_layout.setContentsMargins(4,4,4,10)
-        identity_group.setLayout(identity_layout)
-        
-        # Name
-        name_edit = QLineEdit(self.current_entity.name)
-        # Use editingFinished to avoid spamming undo stack on every character
-        name_edit.editingFinished.connect(lambda: self.push_rename(name_edit.text()))
-        identity_layout.addRow("Name", name_edit)
-        
-        self.scroll_layout.addWidget(identity_group)
-        
-        # 1b. Drawing Controls (Special)
-        if self.current_entity and self.current_entity.entity_type == EntityType.MASK:
-             type_prop = self.current_entity.get_property("Type")
-             if type_prop == "Draw":
-                 draw_container = QWidget()
-                 draw_layout = QHBoxLayout()
-                 draw_layout.setContentsMargins(4,4,4,10)
-                 draw_container.setLayout(draw_layout)
-                 
-                 is_drawing = False
-                 if self.editor_window and getattr(self.editor_window, 'is_drawing_mode', False):
-                     is_drawing = True
-                     
-                 btn = QPushButton("Stop Drawing" if is_drawing else "Start Drawing (Locks UI)")
-                 # Make it very visible
-                 if is_drawing:
-                     btn.setStyleSheet("background-color: #d9534f; color: white; font-weight: bold; padding: 8px; border-radius: 4px;")
-                     if self.editor_window:
-                         btn.clicked.connect(self.editor_window.stop_drawing)
-                 else:
-                     btn.setStyleSheet("background-color: #5cb85c; color: white; font-weight: bold; padding: 8px; border-radius: 4px;")
-                     if self.editor_window:
-                         btn.clicked.connect(self.editor_window.start_drawing)
-                         
-                 draw_layout.addWidget(btn)
-                 self.scroll_layout.addWidget(draw_container)
+        self._refresh_header()
 
-        # 1c. Road editing controls
-        if self.current_entity and self.current_entity.entity_type == EntityType.ROAD and self.editor_window:
-             self.scroll_layout.addWidget(self._build_road_edit_controls())
+        if ent.entity_type == EntityType.MASK and ent.get_property("Type") == "Draw":
+            self.scroll_layout.addWidget(self._build_draw_controls())
+        if ent.entity_type == EntityType.ROAD and self.editor_window:
+            self.scroll_layout.addWidget(self._build_road_edit_controls())
 
-        # 2. Group Properties
-        groups = {} # "GroupName" -> CollapsibleGroup
-        
-        # Pre-define order of common groups
-        # Properties without group go to "Misc" or "General"? 
-        # We defined default as "General"
-        
-        # Collect properties
-        prop_list = []
-        for prop_name, prop_data in self.current_entity.properties.items():
-            if not prop_data.get("visible", True):
+        collapsed = self._collapsed_groups()
+        defaults = default_values(ent)
+        for prop_name, prop_data in ent.properties.items():
+            if not prop_data.get("visible", True) or prop_name == "Enabled":
+                if prop_name == "Enabled" and prop_data.get("visible", True):
+                    self.property_widgets[prop_name] = self.enabled_button  # header toggle
                 continue
-            prop_list.append((prop_name, prop_data))
-            
-        # We might want to sort properties? Or keep insertion order?
-        # Dictionary is insertion ordered in Py3.7+
-        
-        for prop_name, prop_data in prop_list:
             group_name = prop_data.get("group", "General")
-            
-            # Create group if missing
-            if group_name not in groups:
-                 groups[group_name] = CollapsibleGroup(group_name)
-            
-            dtype = prop_data["type"]
-            val = prop_data["value"]
-            options = prop_data.get("options")
-            
-            widget = None
-            
-            # ... Widget Creation Logic (Simplified Copy) ...
-            
-            # Dropdown Support
-            if options is not None:
-                from PyQt6.QtWidgets import QComboBox
-                widget = QComboBox()
-                widget.addItems([str(opt) for opt in options])
-                
-                # Find current index
-                current_text = str(val)
-                index = widget.findText(current_text)
-                if index >= 0:
-                    widget.setCurrentIndex(index)
-                    
-                widget.currentTextChanged.connect(lambda v, p=prop_name: self.update_prop(p, v))
-                
-            elif dtype == int:
-                from src.ui.widgets.numeric_slider import NumericSlider
-                min_v = prop_data.get("min", -999999)
-                max_v = prop_data.get("max", 999999)
-                widget = NumericSlider(value=val, min_val=min_v, max_val=max_v, is_float=False)
-                widget.valueChanged.connect(lambda v, p=prop_name: self.update_prop(p, v))
-                
-            elif dtype == float:
-                from src.ui.widgets.numeric_slider import NumericSlider
-                min_v = prop_data.get("min", -999999.0)
-                max_v = prop_data.get("max", 999999.0)
-                widget = NumericSlider(value=val, min_val=min_v, max_val=max_v, is_float=True)
-                widget.valueChanged.connect(lambda v, p=prop_name: self.update_prop(p, v))
-                
-            elif dtype == bool:
-                widget = QCheckBox()
-                widget.setChecked(val)
-                widget.toggled.connect(lambda v, p=prop_name: self.update_prop(p, v))
-                
-            elif dtype == str and prop_data.get("resource") and self._asset_service() is not None:
-                from src.ui.widgets.resource_field import ResourceField
-                widget = ResourceField(self._asset_service(), prop_data["resource"],
-                                       prop_data.get("multi", False), val)
-                widget.valueEdited.connect(lambda v, p=prop_name: self.update_prop(p, v))
+            if group_name not in self.groups:
+                expanded = (group_name not in collapsed) if collapsed is not None \
+                    else not self._default_collapsed(group_name)
+                self.groups[group_name] = CollapsibleGroup(group_name, expanded, self._on_group_toggled)
+            widget = self._make_widget(prop_name, prop_data)
+            if widget is None:
+                continue
+            label = PropertyLabel(self, prop_name, prop_name)
+            tip = self._tooltip(prop_name, prop_data, defaults.get(prop_name))
+            label.setToolTip(tip)
+            widget.setToolTip(tip)
+            self.groups[group_name].add_row(label, widget, prop_name)
+            self.property_widgets[prop_name] = widget
+            self.property_labels[prop_name] = label
+            self._update_label(prop_name)
+            self.wheel_guard.install(widget)
 
-            elif dtype == str:
-                 if prop_name == "Image Path":
-                     # File Picker Widget
-                     widget = QWidget()
-                     h_layout = QHBoxLayout()
-                     h_layout.setContentsMargins(0,0,0,0)
-                     widget.setLayout(h_layout)
-                     
-                     line_edit = QLineEdit(str(val))
-                     line_edit.textChanged.connect(lambda v, p=prop_name: self.update_prop(p, v))
-                     
-                     btn_browse = QToolButton()
-                     btn_browse.setText("...")
-                     btn_browse.clicked.connect(lambda _, le=line_edit, p=prop_name: self.browse_image(le, p))
-                     
-                     h_layout.addWidget(line_edit)
-                     h_layout.addWidget(btn_browse)
-                 else:
-                     widget = QLineEdit(str(val))
-                     widget.textChanged.connect(lambda v, p=prop_name: self.update_prop(p, v))
-
-            if widget:
-                # Add to Group
-                groups[group_name].add_row(prop_name, widget)
-                # Register for in-place updates
-                self.property_widgets[prop_name] = widget
-
-        # 3. Add Groups to Layout in specific order
-        # "General" first, then others sorted
-        sorted_keys = sorted(groups.keys(), key=lambda k: (0 if k == "General" else 1, k))
-        
-        for key in sorted_keys:
-            self.scroll_layout.addWidget(groups[key])
-            
-        # Add Stretch to push everything up
+        for key in sorted(self.groups, key=lambda k: (0 if k == "General" else 1, k)):
+            self.scroll_layout.addWidget(self.groups[key])
         self.scroll_layout.addStretch()
+        self.apply_filter(self.filter_edit.text())
 
+    def _make_widget(self, prop_name, prop_data):
+        dtype, val, options = prop_data["type"], prop_data["value"], prop_data.get("options")
+        if options is not None:
+            w = QComboBox()
+            w.addItems([str(o) for o in options])
+            idx = w.findText(str(val))
+            if idx >= 0:
+                w.setCurrentIndex(idx)
+            w.currentTextChanged.connect(lambda v, p=prop_name: self.update_prop(p, v, merge=False))
+            return w
+        if dtype in (int, float):
+            from src.ui.widgets.numeric_slider import NumericSlider
+            is_float = dtype == float
+            lo = prop_data.get("min")
+            hi = prop_data.get("max")
+            w = NumericSlider(value=val, min_val=lo if lo is not None else (-999999.0 if is_float else -999999),
+                              max_val=hi if hi is not None else (999999.0 if is_float else 999999),
+                              is_float=is_float)
+            w.valueChanged.connect(lambda v, p=prop_name: self.update_prop(p, v))
+            return w
+        if dtype == bool:
+            w = QCheckBox()
+            w.setChecked(bool(val))
+            w.toggled.connect(lambda v, p=prop_name: self.update_prop(p, v, merge=False))
+            return w
+        if dtype == str and prop_data.get("resource") and self._asset_service() is not None:
+            from src.ui.widgets.resource_field import ResourceField
+            w = ResourceField(self._asset_service(), prop_data["resource"], prop_data.get("multi", False), val)
+            w.valueEdited.connect(lambda v, p=prop_name: self.update_prop(p, v, merge=False))
+            return w
+        if dtype == str and prop_name == "Image Path":
+            w = QWidget()
+            h = QHBoxLayout(w)
+            h.setContentsMargins(0, 0, 0, 0)
+            h.setSpacing(2)
+            edit = QLineEdit(str(val))
+            edit.textChanged.connect(lambda v, p=prop_name: self.update_prop(p, v))
+            browse = QToolButton()
+            browse.setIcon(icons.icon("folder"))
+            browse.setToolTip("Choose an image")
+            browse.clicked.connect(lambda _c=False, le=edit, p=prop_name: self.browse_image(le, p))
+            h.addWidget(edit)
+            h.addWidget(browse)
+            # refresh_values protocol
+            w.text = edit.text
+            w.setText = edit.setText
+            return w
+        if dtype == str:
+            w = QLineEdit(str(val))
+            w.textChanged.connect(lambda v, p=prop_name: self.update_prop(p, v))
+            return w
+        return None
+
+    @staticmethod
+    def _tooltip(name, data, default):
+        parts = [f"<b>{name}</b>"]
+        lo, hi = data.get("min"), data.get("max")
+        if data["type"] in (int, float) and lo is not None and hi is not None:
+            parts.append(f"Range {format_value(lo)} – {format_value(hi)}")
+        if default is not None:
+            parts.append(f"Default: {format_value(default)}")
+        if not data.get("affects_output", True):
+            parts.append("<i>Export only: doesn't regenerate the terrain</i>")
+        parts.append("<span style='color:#9a9a9a'>Right-click the label to reset or copy</span>")
+        return "<br>".join(parts)
+
+    # ------------------------------------------------------------------------------------------
+    # Defaults, filter, groups
+    # ------------------------------------------------------------------------------------------
+    def default_of(self, prop_name):
+        return default_values(self.current_entity).get(prop_name) if self.current_entity else None
+
+    def is_modified(self, prop_name):
+        ent = self.current_entity
+        if ent is None or prop_name not in ent.properties:
+            return False
+        d = default_values(ent)
+        return prop_name in d and not same_value(ent.get_property(prop_name), d[prop_name])
+
+    def _update_label(self, prop_name):
+        label = self.property_labels.get(prop_name)
+        if label is not None:
+            label.set_modified(self.is_modified(prop_name))
+
+    def reset_property(self, prop_name):
+        if self.is_modified(prop_name):
+            self.undo_stack.push(PropertyChangeCommand(self.current_entity, prop_name, self.default_of(prop_name),
+                                                       merge=False))
+
+    def reset_group(self, prop_name):
+        ent = self.current_entity
+        group = ent.properties[prop_name].get("group", "General")
+        names = [n for n, d in ent.properties.items() if d.get("group", "General") == group and self.is_modified(n)]
+        if not names:
+            return
+        self.undo_stack.beginMacro(f"Reset {group}")
+        for n in names:
+            self.undo_stack.push(PropertyChangeCommand(ent, n, self.default_of(n), merge=False))
+        self.undo_stack.endMacro()
+
+    def apply_filter(self, text):
+        text = (text or "").strip().lower()
+        for group in self.groups.values():
+            shown = group.apply_filter(text)
+            group.setVisible(shown)
+            if text and shown:
+                group.set_expanded(True, notify=False)
+        if not text:
+            collapsed = self._collapsed_groups() if self.current_entity else None
+            for title, group in self.groups.items():
+                exp = (title not in collapsed) if collapsed is not None else not self._default_collapsed(title)
+                group.set_expanded(exp, notify=False)
+
+    def set_all_expanded(self, expanded):
+        for g in self.groups.values():
+            g.set_expanded(expanded, notify=False)
+        if self.current_entity is not None and not self.filter_edit.text():
+            self.settings.setValue(self._collapsed_key(), [] if expanded else sorted(self.groups))
+
+    # ------------------------------------------------------------------------------------------
+    # Editing
+    # ------------------------------------------------------------------------------------------
     def _asset_service(self):
         from src.ui.asset_service import AssetService
         return AssetService.instance()
 
     def browse_image(self, line_edit, prop_name):
         file_path, _ = QFileDialog.getOpenFileName(self, "Select Image", "", "Images (*.png *.jpg *.jpeg *.bmp)")
-        if file_path:
-            # Logic: Copy to 'assets' folder in project root
-            # Assume project root is CWD for now (where main.py is)
-            project_root = os.getcwd()
-            assets_dir = os.path.join(project_root, "assets")
-            
-            if not os.path.exists(assets_dir):
-                os.makedirs(assets_dir)
-                
-            filename = os.path.basename(file_path)
-            dest_path = os.path.join(assets_dir, filename)
-            
-            try:
-                shutil.copy2(file_path, dest_path)
-                # Store relative path
-                rel_path = os.path.join("assets", filename)
-                
-                line_edit.setText(rel_path)
-                self.update_prop(prop_name, rel_path)
-            except Exception as e:
-                print(f"Error copying image: {e}")
-                # Fallback to absolute
-                line_edit.setText(file_path)
-                self.update_prop(prop_name, file_path)
+        if not file_path:
+            return
+        assets_dir = os.path.join(os.getcwd(), "assets")
+        os.makedirs(assets_dir, exist_ok=True)
+        dest = os.path.join(assets_dir, os.path.basename(file_path))
+        try:
+            shutil.copy2(file_path, dest)
+            value = os.path.join("assets", os.path.basename(file_path))
+        except Exception as e:
+            print(f"Error copying image: {e}")
+            value = file_path
+        line_edit.setText(value)
+        self.update_prop(prop_name, value, merge=False)
 
-    def update_prop(self, name, value):
-        if self.current_entity:
-            # Need strict typing based on definition
-            dtype = self.current_entity.properties[name]["type"]
-            
-            # Cast if necessary (especially for string inputs or combo box)
-            try:
-                if dtype == int:
-                    value = int(value)
-                elif dtype == float:
-                    value = float(value)
-            except:
-                pass
-
-            # self.current_entity.set_property(name, value)
-            
-            # Undo Logic
-            old_val = self.current_entity.get_property(name)
-            if old_val != value:
-                cmd = PropertyChangeCommand(self.current_entity, name, value)
-                self.undo_stack.push(cmd)
-            
-            # If the property change affects the structure or available properties (like Type change),
-            # we might need to rebuild UI.
-            # Simple heuristic: rebuild if "Type" changed
-            if name == "Type":
-                self.build_ui()
+    def update_prop(self, name, value, merge=True):
+        ent = self.current_entity
+        if not ent or name not in ent.properties:
+            return
+        data = ent.properties[name]
+        dtype = data["type"]
+        try:
+            if dtype == bool and isinstance(value, str):
+                value = value.strip().lower() in ("1", "true", "on", "yes")
+            elif dtype == int:
+                value = int(round(float(value)))
+            elif dtype == float:
+                value = float(value)
+        except (TypeError, ValueError):
+            return
+        if dtype in (int, float):
+            if data.get("min") is not None:
+                value = max(data["min"], value)
+            if data.get("max") is not None:
+                value = min(data["max"], value)
+        if data.get("options") is not None and str(value) not in [str(o) for o in data["options"]]:
+            return
+        if ent.get_property(name) != value:
+            self.undo_stack.push(PropertyChangeCommand(ent, name, value, merge=merge))
+        if name == "Type":
+            self.build_ui()
 
     def on_save_preset(self):
-        if not self.current_entity: return
-        # Check callback
-        if not self.save_preset_callback:
-            print("No preset callback registered.")
+        if not self.current_entity or not self.save_preset_callback:
             return
-
         from PyQt6.QtWidgets import QInputDialog
-        name, ok = QInputDialog.getText(self, "Save Preset", "Preset Name:", text=self.current_entity.name)
+        name, ok = QInputDialog.getText(self, "Save Preset", "Preset name:", text=self.current_entity.name)
         if ok and name:
             self.save_preset_callback(self.current_entity, name)
 
     def push_rename(self, new_name):
-        if self.current_entity and self.current_entity.name != new_name:
-            cmd = RenameEntityCommand(self.current_entity, new_name)
-            self.undo_stack.push(cmd)
+        new_name = new_name.strip()
+        if self.current_entity and new_name and self.current_entity.name != new_name:
+            self.undo_stack.push(RenameEntityCommand(self.current_entity, new_name))
+        elif self.current_entity:
+            self.name_edit.setText(self.current_entity.name)
+
+    # ------------------------------------------------------------------------------------------
+    # Mode controls (mask drawing, road editing)
+    # ------------------------------------------------------------------------------------------
+    def _mode_button(self, active, start_text, stop_text, glyph, start, stop):
+        btn = QPushButton(stop_text if active else start_text)
+        btn.setIcon(icons.icon("stop" if active else glyph, "#ffffff"))
+        set_role(btn, "danger" if active else "success")
+        btn.clicked.connect(stop if active else start)
+        return btn
+
+    def _build_draw_controls(self):
+        ew = self.editor_window
+        box = QWidget()
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(0, 2, 0, 6)
+        if ew is not None:
+            drawing = getattr(ew, "is_drawing_mode", False)
+            lay.addWidget(self._mode_button(drawing, "Start Drawing", "Stop Drawing", "brush",
+                                            ew.start_drawing, ew.stop_drawing))
+            hint = QLabel("Paint the mask in the 3D view with the left mouse button. Other panels are "
+                          "locked while drawing." if drawing else
+                          "Paint this mask by hand in the 3D view. Brush settings are below.")
+            hint.setObjectName("hint")
+            hint.setWordWrap(True)
+            lay.addWidget(hint)
+        return box
 
     def _build_road_edit_controls(self):
         """Edit toggle + tool/class pickers for hand-placed roads (RoadNetworkEntity)."""
@@ -497,56 +672,58 @@ class InspectorPanel(QWidget):
         ew = self.editor_window
         editing = getattr(ew, "is_road_edit_mode", False)
         box = QWidget()
-        layout = QVBoxLayout()
-        layout.setContentsMargins(4, 4, 4, 10)
-        box.setLayout(layout)
-
-        btn = QPushButton("Stop Editing Roads" if editing else "Edit Roads (Locks UI)")
-        color = "#d9534f" if editing else "#5cb85c"
-        btn.setStyleSheet(f"background-color: {color}; color: white; font-weight: bold; padding: 8px; border-radius: 4px;")
-        btn.clicked.connect(ew.stop_road_edit if editing else ew.start_road_edit)
-        layout.addWidget(btn)
-
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(0, 2, 0, 6)
+        layout.addWidget(self._mode_button(editing, "Edit Roads", "Stop Editing Roads", "edit_road",
+                                           ew.start_road_edit, ew.stop_road_edit))
         manual = self.current_entity.manual
-        summary = QLabel(f"Manual: {len(manual['roads'])} roads, {len(manual['destinations'])} destinations")
-        summary.setStyleSheet("color: #a0a0a0;")
+        summary = QLabel(f"Hand-placed: {len(manual['roads'])} roads, {len(manual['destinations'])} destinations")
+        summary.setObjectName("hint")
         layout.addWidget(summary)
 
         if editing:
             editor = ew.road_editor
-            row = QWidget()
-            row_layout = QHBoxLayout()
-            row_layout.setContentsMargins(0, 0, 0, 0)
-            row.setLayout(row_layout)
-            tool = QComboBox()
-            tool.addItems(TOOLS)
-            tool.setCurrentText(editor.tool)
-            tool.currentTextChanged.connect(editor.set_tool)
+            row = QHBoxLayout()
+            row.setSpacing(2)
+            group = QButtonGroup(box)
+            group.setExclusive(True)
+            tool_icons = {"Draw Road": "edit_road", "Place Destination": "destination", "Select / Move": "select"}
+            for t in TOOLS:
+                b = QToolButton()
+                b.setIcon(icons.icon(tool_icons.get(t, "select")))
+                b.setText(t)
+                b.setToolTip(t)
+                b.setCheckable(True)
+                b.setChecked(t == editor.tool)
+                b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+                b.clicked.connect(lambda _c=False, tool=t: editor.set_tool(tool))
+                group.addButton(b)
+                row.addWidget(b)
+            row.addStretch()
+            layout.addLayout(row)
+
+            crow = QHBoxLayout()
             cls = QComboBox()
             cls.addItems(["A", "B", "C"])
             cls.setCurrentText(editor.road_class)
             cls.currentTextChanged.connect(editor.set_class)
-            row_layout.addWidget(tool, 3)
-            row_layout.addWidget(QLabel("Class"))
-            row_layout.addWidget(cls, 1)
-            layout.addWidget(row)
+            crow.addWidget(QLabel("Road class"))
+            crow.addWidget(cls, 1)
+            layout.addLayout(crow)
 
-            hint = QLabel("Click terrain to add points/destinations. Right-click, double-click or Enter "
+            hint = QLabel("Click the terrain to add points or destinations. Right-click, double-click or Enter "
                           "finishes a road. Drag a handle to move it; Del deletes the selected handle; "
-                          "Backspace removes the last point. Procedural roads connect to manual ones.")
+                          "Backspace removes the last point. Procedural roads connect to hand-placed ones.")
             hint.setWordWrap(True)
-            hint.setStyleSheet("color: #a0a0a0; font-size: 11px;")
+            hint.setObjectName("hint")
             layout.addWidget(hint)
 
-            buttons = QWidget()
-            b_layout = QHBoxLayout()
-            b_layout.setContentsMargins(0, 0, 0, 0)
-            buttons.setLayout(b_layout)
-            finish = QPushButton("Finish Road")
+            brow = QHBoxLayout()
+            finish = QPushButton(icons.icon("finish"), "Finish Road")
             finish.clicked.connect(editor.finish_road)
-            clear = QPushButton("Clear Manual")
+            clear = QPushButton(icons.icon("delete"), "Clear Hand-placed")
             clear.clicked.connect(editor.clear_all)
-            b_layout.addWidget(finish)
-            b_layout.addWidget(clear)
-            layout.addWidget(buttons)
+            brow.addWidget(finish)
+            brow.addWidget(clear)
+            layout.addLayout(brow)
         return box

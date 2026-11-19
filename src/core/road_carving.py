@@ -29,6 +29,10 @@ from scipy.spatial import cKDTree
 from src.core.roads import ROAD_CLASSES, world_to_pixel, road_params
 
 TILE = 32
+# Pixels whose bilinear footprint reaches the road surface hold road height: a car on the surface
+# interpolates between the 4 posts around it, so the flat strip must reach ~1.5 pixels past the
+# edge. Narrower, a road crossing the grid diagonally rides a sawtooth of road and bank posts.
+FLAT_PIXELS = 1.5
 _CLASS_ORDER = {"C": 0, "B": 1, "A": 2}
 
 
@@ -109,6 +113,7 @@ def carve_roads(heightmap, size, network, classes, earthworks):
     out = np.array(heightmap, dtype=np.float32, copy=True)
     n = out.shape[0]
     masks = {c: np.zeros((n, n), dtype=np.uint8) for c in ROAD_CLASSES}
+    surface = np.zeros((n, n), dtype=bool)      # road surface + flat strip of roads stamped so far
     px = size / (n - 1)  # metres per pixel
 
     order = sorted(
@@ -118,7 +123,8 @@ def carve_roads(heightmap, size, network, classes, earthworks):
     for i in order:
         road = network.roads[i]
         p = road_params(road, classes)
-        hw, edge, dd = p.width / 2.0, p.width / 2.0 + p.shoulder, p.ditch_depth
+        hw, dd = p.width / 2.0, p.ditch_depth
+        edge = max(hw + p.shoulder, hw + FLAT_PIXELS * px)
         reach = edge + earthworks.max_width
 
         pts = world_to_pixel(road.points, size, n)
@@ -154,7 +160,12 @@ def carve_roads(heightmap, size, network, classes, earthworks):
         # Fade back to the current terrain approaching the earthwork limit
         fade = _smoothstep((e - 0.75 * earthworks.max_width) / max(0.25 * earthworks.max_width, 1e-6))
         new_h = new_h * (1.0 - fade) + current * fade
+        # Earthworks never cut into or bury a road stamped earlier (a road running beside a
+        # bigger one); only this road's own surface and shoulder take precedence
+        paved = surface[rows, cols]
+        new_h = np.where(paved & (d > edge), current, new_h)
         out[rows, cols] = new_h.astype(np.float32)
+        surface[rows, cols] |= d <= edge
 
         cover = np.rint(np.clip((hw + 0.5 * px - d) / px, 0.0, 1.0) * 255).astype(np.uint8)
         m = masks[road.cls]

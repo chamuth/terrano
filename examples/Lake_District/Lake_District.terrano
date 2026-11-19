@@ -1,5 +1,5 @@
 {
-    "id": "811e5278-82bd-4e45-a77d-675d94c419e5",
+    "id": "d16cafc5-d883-4277-b035-7809bd96d61a",
     "type": "ROOT",
     "name": "Terrain",
     "properties": {
@@ -14,7 +14,7 @@
     },
     "children": [
         {
-            "id": "f4336683-0f00-47b7-ab96-cd867c571fac",
+            "id": "6d0f561a-2a44-497c-a1ff-7d10667e25ca",
             "type": "GENERATOR",
             "name": "Hills",
             "properties": {
@@ -49,7 +49,7 @@
             "children": []
         },
         {
-            "id": "4bb7d832-56ca-4ba0-8873-23920dd1f53a",
+            "id": "1963f89a-a1fe-4e70-b26e-9436e7ceacce",
             "type": "GENERATOR",
             "name": "Basins",
             "properties": {
@@ -84,7 +84,7 @@
             "children": []
         },
         {
-            "id": "e0399693-a1dc-4430-9596-175175f62f92",
+            "id": "1e5d990c-109f-42b9-90f0-a7153c866d35",
             "type": "GENERATOR",
             "name": "Detail",
             "properties": {
@@ -119,21 +119,37 @@
             "children": []
         },
         {
-            "id": "eb7ce209-5eae-4612-bdc6-5deb1ad7fb89",
+            "id": "7cdd4d47-25b8-4934-8925-a12e3f0ac5e1",
             "type": "FILTER",
             "name": "Erosion",
             "properties": {
                 "Enabled": true,
                 "Type": "Erosion",
-                "H-Iterations": 50,
-                "H-Rain Amount": 0.01,
-                "H-Sediment Capacity": 0.05,
-                "H-Erosion Rate": 0.01,
-                "H-Deposition Rate": 0.01,
-                "H-Evaporation Rate": 0.02,
-                "T-Iterations": 10,
-                "T-Strength": 0.5,
-                "T-Talus Angle": 45.0,
+                "Erosion Strength": 1.0,
+                "Erosion Seed": 1,
+                "Valleys": true,
+                "Valley Strength": 1.0,
+                "Drainage Exponent": 0.5,
+                "Valley Max Depth": 150.0,
+                "Sediment Fill": 20.0,
+                "Hillslope Softening": 0.1,
+                "Valley Iterations": 12,
+                "Valley Resolution": "256",
+                "Talus": true,
+                "Talus Angle": 35.0,
+                "Debris Depth": 4.0,
+                "Thermal Strength": 0.5,
+                "Thermal Iterations": 40,
+                "Gullies": true,
+                "Rain": 1.0,
+                "Droplet Lifetime": 64,
+                "Inertia": 0.3,
+                "Sediment Capacity": 0.3,
+                "Erosion Rate": 0.3,
+                "Deposition Rate": 0.1,
+                "Evaporation": 0.02,
+                "Brush Radius": 2.0,
+                "Gully Resolution": "1024",
                 "Smooth Sigma": 2.0,
                 "Sharpen Sigma": 2.0,
                 "Sharpen Strength": 1.0,
@@ -156,7 +172,7 @@
             "children": []
         },
         {
-            "id": "1e91152d-f520-4c88-88e0-812c2b6e9e43",
+            "id": "fe5d89f2-e942-49e3-89d7-cbf7e158b0bd",
             "type": "WATER",
             "name": "Lakes & Rivers",
             "properties": {
@@ -180,9 +196,9 @@
                 "Sea": false,
                 "Sea Level": 0.0,
                 "Swamps": true,
-                "Swamp Wetness": 0.55,
-                "Swamp Max Slope": 6.0,
-                "Swamp Coverage %": 50.0,
+                "Swamp Wetness": 0.7,
+                "Swamp Max Slope": 3.0,
+                "Swamp Coverage %": 30.0,
                 "Swamp Scale": 120.0,
                 "Swamp Depth": 0.4,
                 "Block Tile": 32.0
@@ -190,7 +206,7 @@
             "children": []
         },
         {
-            "id": "dd6daf85-5aa8-45a1-b959-d2c759fa96a7",
+            "id": "0ffe4159-0708-43f5-9414-72c3409aa9f2",
             "type": "ROAD",
             "name": "Roads",
             "properties": {
@@ -208,7 +224,7 @@
                 "A Shoulder": 1.5,
                 "A Max Grade %": 6.0,
                 "A Straightness": 0.9,
-                "A Profile Smoothing": 40.0,
+                "A Profile Smoothing": 80.0,
                 "A Ditch Depth": 0.6,
                 "A Decal Material": "road_asphalt_2lane_west_coast_usa",
                 "A Overlay Material": "AsphaltRoad_variation_two_way",
@@ -227,7 +243,7 @@
                 "B Shoulder": 0.75,
                 "B Max Grade %": 10.0,
                 "B Straightness": 0.5,
-                "B Profile Smoothing": 20.0,
+                "B Profile Smoothing": 50.0,
                 "B Ditch Depth": 0.4,
                 "B Decal Material": "road_asphalt_light",
                 "B Overlay Material": "AsphaltRoad_variation_01",
@@ -286,7 +302,7 @@
             }
         },
         {
-            "id": "5cf0dec1-e7c2-4bb9-a141-d34029626865",
+            "id": "8c450fc4-6067-4cd9-8d57-f5db3ce3d499",
             "type": "FOLIAGE",
             "name": "Forests",
             "properties": {
@@ -379,7 +395,7 @@
             "children": []
         },
         {
-            "id": "6b0ecf8e-d5a6-4d89-89a5-3d21ae42f495",
+            "id": "bcc21a82-2c41-4d9c-9bbc-bf576e1dd03f",
             "type": "GROUND_COVER",
             "name": "Ground Cover",
             "properties": {
@@ -548,7 +564,7 @@
             "children": []
         },
         {
-            "id": "8674e841-dd80-448b-809a-e47df04d157c",
+            "id": "19e9d61c-6d51-4abd-9376-ebf5a6db5e9d",
             "type": "ROADSIDE",
             "name": "Roadside",
             "properties": {

@@ -16,12 +16,12 @@ CLASS_DEFAULTS = {
     # Surface decals are full-coverage textures; the overlays add lane wear / tyre tracks on top
     # (AsphaltRoad_variation_* alone are ~10% opaque overlays meant for terrain-painted asphalt).
     "A": dict(count=4, through=2, width=8.0, width_var=15.0, shoulder=1.5, grade=6.0, straightness=0.9,
-              smoothing=40.0, ditch=0.6, decal="road_asphalt_2lane_west_coast_usa",
+              smoothing=80.0, ditch=0.6, decal="road_asphalt_2lane_west_coast_usa",
               overlay="AsphaltRoad_variation_two_way", grass_edge="ECA_road_edge_grass",
               dirt_edge="ECA_road_edge_dirt", edge_width=2.0, unpaved=False,
               terrain="Asphalt", lanes=2, centre="Double", edges=True),
     "B": dict(count=8, through=0, width=5.5, width_var=15.0, shoulder=0.75, grade=10.0, straightness=0.5,
-              smoothing=20.0, ditch=0.4, decal="road_asphalt_light", overlay="AsphaltRoad_variation_01",
+              smoothing=50.0, ditch=0.4, decal="road_asphalt_light", overlay="AsphaltRoad_variation_01",
               grass_edge="ECA_road_edge_grass", dirt_edge="ECA_road_edge_dirt", edge_width=1.6, unpaved=False,
               terrain="asphalt2", lanes=2, centre="Dashed", edges=True),
     "C": dict(count=10, through=0, width=3.0, width_var=20.0, shoulder=0.3, grade=18.0, straightness=0.15,

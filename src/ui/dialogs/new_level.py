@@ -1,13 +1,12 @@
 """File > Create BeamNG Level: build a complete level (skeleton + terrain + content + definitions)."""
 import os
 
-from PyQt6.QtCore import Qt, QUrl
-from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (QDialog, QFormLayout, QLineEdit, QPlainTextEdit, QComboBox, QCheckBox, QWidget,
                              QHBoxLayout, QToolButton, QFileDialog, QDialogButtonBox, QLabel, QMessageBox,
-                             QApplication, QVBoxLayout, QGroupBox)
+                             QVBoxLayout, QGroupBox)
 
 from src.exporters.beamng_level import SKY_PRESETS, slugify
+from src.ui import icons
 
 
 class NewLevelDialog(QDialog):
@@ -24,7 +23,7 @@ class NewLevelDialog(QDialog):
                        "cover and roadside objects, with sky, sun and a spawn point. Game and mod assets are "
                        "referenced (not copied); your project's assets/ folder is copied into the level.")
         intro.setWordWrap(True)
-        intro.setStyleSheet("color: #a0a0a0;")
+        intro.setObjectName("hint")
         lay.addWidget(intro)
 
         info = QGroupBox("Level")
@@ -56,7 +55,7 @@ class NewLevelDialog(QDialog):
         self.levels_dir = self._path_row(oform, "Levels folder", st.value("beamng/new_levels_dir", "")
                                          or default_levels, directory=True)
         self.target = QLabel()
-        self.target.setStyleSheet("color: #a0a0a0;")
+        self.target.setObjectName("hint")
         oform.addRow("", self.target)
         self.zip = QCheckBox("Also write a mod zip (to share or install in mods/)")
         self.zip.setChecked(st.value("beamng/new_zip", "false") == "true")
@@ -67,7 +66,7 @@ class NewLevelDialog(QDialog):
         note = QLabel("Don't put the zip in mods/ while the unpacked level is in levels/: the game would find "
                       "the level twice.")
         note.setWordWrap(True)
-        note.setStyleSheet("color: #a0a0a0; font-size: 11px;")
+        note.setObjectName("hint")
         oform.addRow(note)
         lay.addWidget(out)
 
@@ -114,7 +113,8 @@ class NewLevelDialog(QDialog):
         h.setContentsMargins(0, 0, 0, 0)
         edit = QLineEdit(value)
         btn = QToolButton()
-        btn.setText("...")
+        btn.setIcon(icons.icon("folder"))
+        btn.setToolTip("Browse")
 
         def browse():
             if directory:
@@ -195,23 +195,22 @@ class NewLevelDialog(QDialog):
                                description=self.description.toPlainText().strip(), authors=self.authors.text(),
                                levels_dir=levels_dir, zip_path=zip_path, sky=self.sky.currentText(),
                                overwrite=overwrite, project_dir=ed.project_manager.current_project_path)
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        catalog, size = self.service.catalog, ed.root_terrain.get_property("Size")
+
+        def job(progress):
+            return create_level(catalog, opts, ed.render_data.heightmap.copy(), size, ed.root_terrain,
+                                ed.road_entities(), eo, ed.foliage_entities(), ed.ground_cover_entities(),
+                                ed.water_entities(), ed.roadside_entities(), progress=progress)
+
+        self.hide()      # the progress dialog takes the focus
         try:
-            ok, msg, level_dir = create_level(
-                self.service.catalog, opts, ed.render_data.heightmap, ed.root_terrain.get_property("Size"),
-                ed.root_terrain, ed.road_entities(), eo, ed.foliage_entities(), ed.ground_cover_entities(),
-                ed.water_entities(), ed.roadside_entities())
+            ok, msg, level_dir = ed.run_export_job(f"Creating '{opts.title or lid}'", "package", job, parent=ed)
         except Exception as e:
             ok, msg, level_dir = False, f"Level creation failed: {e}", None
-        finally:
-            QApplication.restoreOverrideCursor()
         if not ok:
+            self.show()
             QMessageBox.critical(self, "Create Level", msg)
             return
-        box = QMessageBox(QMessageBox.Icon.Information, "Create Level", msg, parent=self)
-        open_btn = box.addButton("Open Folder", QMessageBox.ButtonRole.ActionRole)
-        box.addButton(QMessageBox.StandardButton.Ok)
-        box.exec()
-        if box.clickedButton() is open_btn and level_dir:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(level_dir))
+        from src.ui.editor_window import show_done_dialog
+        show_done_dialog(ed, "Create Level", msg, level_dir)
         self.accept()

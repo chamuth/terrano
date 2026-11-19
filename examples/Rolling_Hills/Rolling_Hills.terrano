@@ -1,5 +1,5 @@
 {
-    "id": "042c1696-b201-4339-95fe-752c0f4af00f",
+    "id": "061df3a7-b54b-4438-8557-79f7d54353c7",
     "type": "ROOT",
     "name": "Terrain",
     "properties": {
@@ -14,7 +14,7 @@
     },
     "children": [
         {
-            "id": "3371241a-4756-4196-b15d-933ae5534237",
+            "id": "5f495a95-8ee2-453d-adc9-033f4b887731",
             "type": "GENERATOR",
             "name": "Broad Hills",
             "properties": {
@@ -49,7 +49,7 @@
             "children": []
         },
         {
-            "id": "a65e6d01-8c25-4da7-99cf-46ee0adc878b",
+            "id": "20f9fbc6-11af-4693-b003-63b98b37dabe",
             "type": "GENERATOR",
             "name": "Detail",
             "properties": {
@@ -84,21 +84,37 @@
             "children": []
         },
         {
-            "id": "b4d3da96-3282-4af6-9993-64eb1f4d04bc",
+            "id": "51d19b69-881a-433f-ab6f-c2f31c918098",
             "type": "FILTER",
             "name": "Smooth",
             "properties": {
                 "Enabled": true,
                 "Type": "Smooth",
-                "H-Iterations": 50,
-                "H-Rain Amount": 0.01,
-                "H-Sediment Capacity": 0.05,
-                "H-Erosion Rate": 0.01,
-                "H-Deposition Rate": 0.01,
-                "H-Evaporation Rate": 0.02,
-                "T-Iterations": 10,
-                "T-Strength": 0.5,
-                "T-Talus Angle": 45.0,
+                "Erosion Strength": 1.0,
+                "Erosion Seed": 1,
+                "Valleys": true,
+                "Valley Strength": 1.0,
+                "Drainage Exponent": 0.5,
+                "Valley Max Depth": 150.0,
+                "Sediment Fill": 20.0,
+                "Hillslope Softening": 0.1,
+                "Valley Iterations": 12,
+                "Valley Resolution": "256",
+                "Talus": true,
+                "Talus Angle": 35.0,
+                "Debris Depth": 4.0,
+                "Thermal Strength": 0.5,
+                "Thermal Iterations": 40,
+                "Gullies": true,
+                "Rain": 1.0,
+                "Droplet Lifetime": 64,
+                "Inertia": 0.3,
+                "Sediment Capacity": 0.3,
+                "Erosion Rate": 0.3,
+                "Deposition Rate": 0.1,
+                "Evaporation": 0.02,
+                "Brush Radius": 2.0,
+                "Gully Resolution": "1024",
                 "Smooth Sigma": 2.5,
                 "Sharpen Sigma": 2.0,
                 "Sharpen Strength": 1.0,

@@ -1,5 +1,5 @@
 {
-    "id": "7d0977a0-678c-40cc-b4c9-fd6effc0e5cb",
+    "id": "4943a423-4715-44d9-9679-418cdab2332c",
     "type": "ROOT",
     "name": "Terrain",
     "properties": {
@@ -14,7 +14,7 @@
     },
     "children": [
         {
-            "id": "745075c3-c045-47c7-938b-cc1e646730cc",
+            "id": "2b66c1e2-28b7-4f4b-a74f-c11a94246556",
             "type": "GENERATOR",
             "name": "Hills",
             "properties": {
@@ -49,7 +49,7 @@
             "children": []
         },
         {
-            "id": "4e255130-f5aa-4b26-96b1-fd9b99ef7690",
+            "id": "12139ac9-53ee-4438-9768-d43476be9d82",
             "type": "GENERATOR",
             "name": "Ridges",
             "properties": {
@@ -84,21 +84,37 @@
             "children": []
         },
         {
-            "id": "8405601c-c924-40c3-8286-e7539d2538ec",
+            "id": "f59ea4c6-7d4b-4a18-9d31-03d835189542",
             "type": "FILTER",
             "name": "Soften",
             "properties": {
                 "Enabled": true,
                 "Type": "Smooth",
-                "H-Iterations": 50,
-                "H-Rain Amount": 0.01,
-                "H-Sediment Capacity": 0.05,
-                "H-Erosion Rate": 0.01,
-                "H-Deposition Rate": 0.01,
-                "H-Evaporation Rate": 0.02,
-                "T-Iterations": 10,
-                "T-Strength": 0.5,
-                "T-Talus Angle": 45.0,
+                "Erosion Strength": 1.0,
+                "Erosion Seed": 1,
+                "Valleys": true,
+                "Valley Strength": 1.0,
+                "Drainage Exponent": 0.5,
+                "Valley Max Depth": 150.0,
+                "Sediment Fill": 20.0,
+                "Hillslope Softening": 0.1,
+                "Valley Iterations": 12,
+                "Valley Resolution": "256",
+                "Talus": true,
+                "Talus Angle": 35.0,
+                "Debris Depth": 4.0,
+                "Thermal Strength": 0.5,
+                "Thermal Iterations": 40,
+                "Gullies": true,
+                "Rain": 1.0,
+                "Droplet Lifetime": 64,
+                "Inertia": 0.3,
+                "Sediment Capacity": 0.3,
+                "Erosion Rate": 0.3,
+                "Deposition Rate": 0.1,
+                "Evaporation": 0.02,
+                "Brush Radius": 2.0,
+                "Gully Resolution": "1024",
                 "Smooth Sigma": 1.2,
                 "Sharpen Sigma": 2.0,
                 "Sharpen Strength": 1.0,
@@ -121,7 +137,7 @@
             "children": []
         },
         {
-            "id": "7f8975f4-dcb0-4c7a-8e61-2314b39b06c7",
+            "id": "624cd078-aa17-43da-ae0f-3ccc560dfa6a",
             "type": "WATER",
             "name": "Creeks",
             "properties": {
@@ -155,7 +171,7 @@
             "children": []
         },
         {
-            "id": "281803e4-4309-4cdc-afd6-94d769a7c26f",
+            "id": "1d2120a0-c3e0-4146-80c7-af91bb2b60c0",
             "type": "ROAD",
             "name": "Stage Roads",
             "properties": {
@@ -173,7 +189,7 @@
                 "A Shoulder": 1.5,
                 "A Max Grade %": 6.0,
                 "A Straightness": 0.9,
-                "A Profile Smoothing": 40.0,
+                "A Profile Smoothing": 80.0,
                 "A Ditch Depth": 0.6,
                 "A Decal Material": "road_asphalt_2lane_west_coast_usa",
                 "A Overlay Material": "AsphaltRoad_variation_two_way",
@@ -192,7 +208,7 @@
                 "B Shoulder": 0.75,
                 "B Max Grade %": 12.0,
                 "B Straightness": 0.3,
-                "B Profile Smoothing": 20.0,
+                "B Profile Smoothing": 50.0,
                 "B Ditch Depth": 0.4,
                 "B Decal Material": "road_asphalt_light",
                 "B Overlay Material": "AsphaltRoad_variation_01",
@@ -251,7 +267,7 @@
             }
         },
         {
-            "id": "33bf1c8a-da2f-4068-a3b7-24f75835cf79",
+            "id": "b5b208d7-0b0d-402d-82ce-bc35a0091c7a",
             "type": "FOLIAGE",
             "name": "Dense Woods",
             "properties": {
@@ -344,7 +360,7 @@
             "children": []
         },
         {
-            "id": "c8b5817c-76ef-4eb8-93b8-95ab6566a071",
+            "id": "3dfcbc37-b337-4175-8d7f-bf18abf9169f",
             "type": "GROUND_COVER",
             "name": "Woodland Floor",
             "properties": {
@@ -513,7 +529,7 @@
             "children": []
         },
         {
-            "id": "0a35d823-8326-4509-91cc-48ed0206a62d",
+            "id": "066b37ed-1a61-4481-ac2a-ab6e2b23984c",
             "type": "ROADSIDE",
             "name": "Stage Furniture",
             "properties": {
