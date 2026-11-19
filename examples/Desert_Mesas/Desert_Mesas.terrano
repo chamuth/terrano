@@ -1,5 +1,5 @@
 {
-    "id": "77f86e68-c33c-4b42-b756-e0da094ff4b6",
+    "id": "7a4dde2e-645c-4dba-a91c-bbc018f2d4f5",
     "type": "ROOT",
     "name": "Terrain",
     "custom_name": false,
@@ -15,7 +15,7 @@
     },
     "children": [
         {
-            "id": "61ccfada-e948-4159-99cd-552ce4543ac0",
+            "id": "c5482004-d180-4786-bd2d-0df5264a3152",
             "type": "GENERATOR",
             "name": "Plateaus",
             "custom_name": true,
@@ -51,7 +51,7 @@
             "children": []
         },
         {
-            "id": "75792640-d8a6-4042-8a45-dab0b5415a33",
+            "id": "5ce391d7-9db6-4690-a4c2-b6a6869e20f6",
             "type": "FILTER",
             "name": "Terraces",
             "custom_name": true,
@@ -105,7 +105,7 @@
             "children": []
         },
         {
-            "id": "d222f140-3ea1-467a-9542-9fc44f66b36e",
+            "id": "e6d1819f-a510-4607-9121-befa8835a823",
             "type": "FILTER",
             "name": "Wind Wear",
             "custom_name": true,
@@ -159,7 +159,7 @@
             "children": []
         },
         {
-            "id": "7594229e-5751-4059-b201-f1d3c3ef80ce",
+            "id": "f5f3b886-8dbd-4935-aef8-23af4313d31f",
             "type": "GENERATOR",
             "name": "Dunes",
             "custom_name": true,
@@ -195,7 +195,7 @@
             "children": []
         },
         {
-            "id": "dd8bb855-f1dd-4ffb-94b6-cd8fee108726",
+            "id": "ed68e9bf-c85f-4a7a-8be0-24ac3f5ceb12",
             "type": "ROAD",
             "name": "Desert Roads",
             "custom_name": true,
@@ -316,7 +316,7 @@
             }
         },
         {
-            "id": "5063c97f-ba0c-4833-b3d8-6fff8bc5e2b6",
+            "id": "3a393d18-bc33-412d-8831-206c7e05484a",
             "type": "FOLIAGE",
             "name": "Desert Scrub",
             "custom_name": true,
@@ -332,6 +332,7 @@
                 "Moisture Influence": 0.2,
                 "Water Clearance": 2.0,
                 "Sun Azimuth": 200.0,
+                "Lock Placement": false,
                 "Canopy Enabled": false,
                 "Canopy Density /ha": 250.0,
                 "Canopy Spacing": 4.0,
@@ -345,6 +346,8 @@
                 "Canopy Moisture Preference": 0.3,
                 "Canopy Treeline Effect": 1.0,
                 "Canopy Aspect Preference": -0.3,
+                "Canopy Ground Materials": "",
+                "Canopy Types by Material": "",
                 "Canopy Item Types": "tree_douglasfir_large_a, tree_douglasfir_large_b, tree_douglasfir_large_c, tree_douglasfir_large_d",
                 "Small Trees Enabled": false,
                 "Small Trees Density /ha": 150.0,
@@ -359,6 +362,8 @@
                 "Small Trees Moisture Preference": 0.2,
                 "Small Trees Treeline Effect": 1.0,
                 "Small Trees Aspect Preference": 0.0,
+                "Small Trees Ground Materials": "",
+                "Small Trees Types by Material": "",
                 "Small Trees Seeding": 0.5,
                 "Small Trees Seed Radius": 12.0,
                 "Small Trees Item Types": "tree_douglasfir_small_a, tree_douglasfir_small_b, tree_douglasfir_small_c, tree_douglasfir_small_d",
@@ -375,6 +380,8 @@
                 "Shrubs Moisture Preference": 0.0,
                 "Shrubs Treeline Effect": 0.5,
                 "Shrubs Aspect Preference": -0.4,
+                "Shrubs Ground Materials": "",
+                "Shrubs Types by Material": "",
                 "Shrubs Seeding": 0.6,
                 "Shrubs Seed Radius": 8.0,
                 "Shrubs Item Types": "Juniper_bush_small_dry_01, Juniper_bush_small_dry_02, Juniper_bush_small_dry_03, Juniper_bush_medium_01, Juniper_bush_large_dry_01",
@@ -391,6 +398,8 @@
                 "Rocks Moisture Preference": 0.0,
                 "Rocks Treeline Effect": 0.0,
                 "Rocks Aspect Preference": 0.0,
+                "Rocks Ground Materials": "",
+                "Rocks Types by Material": "",
                 "Rocks Item Types": "desert_rocks_medium_01, desert_rocks_medium_02, desert_rocks_medium_03, desert_rocks_small_01, desert_rocks_small_02, desert_rocks_small_03, desert_rocks_small_04",
                 "Rocks Boulder %": 30.0,
                 "Rocks Boulder Spacing": 10.0,
@@ -415,6 +424,8 @@
                 "Clutter Moisture Preference": -0.3,
                 "Clutter Treeline Effect": 0.5,
                 "Clutter Aspect Preference": 0.0,
+                "Clutter Ground Materials": "",
+                "Clutter Types by Material": "",
                 "Clutter Seeding": 0.4,
                 "Clutter Seed Radius": 6.0,
                 "Clutter Item Types": "Juniper_dead_branch_01, Juniper_bush_small_dry_01, Juniper_bush_small_02"
@@ -422,7 +433,7 @@
             "children": []
         },
         {
-            "id": "27c2c2ef-c804-4239-818b-c9cdb642d6f2",
+            "id": "48e6e661-4ef3-4a58-8ef1-4bf18562daef",
             "type": "GROUND_COVER",
             "name": "Desert Ground",
             "custom_name": true,
@@ -649,13 +660,14 @@
             "children": []
         },
         {
-            "id": "368238a3-107b-40ce-a223-9b059d80fe7c",
+            "id": "cc246c9d-21b0-4b5c-84af-20b2b2899b78",
             "type": "ROADSIDE",
             "name": "Roadside",
             "custom_name": false,
             "properties": {
                 "Enabled": true,
                 "Seed": 1,
+                "Lock Placement": false,
                 "Guardrails Enabled": true,
                 "Guardrail Classes": "A,B",
                 "Guardrail Offset": 0.3,
