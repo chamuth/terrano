@@ -282,3 +282,106 @@ class TestExportProgress(unittest.TestCase):
             raise ValueError("boom")
         with self.assertRaises(ValueError):
             run_with_progress(None, "Test", "package", job)
+
+
+class _StubService:
+    """Just enough of AssetService for NewLevelDialog (no BeamNG install)."""
+    def __init__(self):
+        from PyQt6.QtCore import QObject, pyqtSignal
+
+        class Signals(QObject):
+            catalog_changed = pyqtSignal()
+            thumbnail_ready = pyqtSignal(str)
+        self._signals = Signals()
+        self.catalog_changed = self._signals.catalog_changed
+        self.thumbnail_ready = self._signals.thumbnail_ready
+        self.user_dir = ""
+        self.install_dir = ""
+        self.scanned = True
+        self.catalog = None
+
+    def check_list(self, spec, text, multi):
+        return []
+
+
+class _StubEditor(__import__("PyQt6.QtWidgets", fromlist=["QWidget"]).QWidget):
+    def __init__(self, root):
+        from PyQt6.QtCore import QSettings
+        super().__init__()
+        self.asset_service = _StubService()
+        self.settings = QSettings("TerranoTests", "NewLevel")
+        self.root_terrain = root
+        self.dirty = 0
+
+        class PM:
+            project_name = "Test_Project"
+            current_project_path = ""
+        self.project_manager = PM()
+
+    def mark_dirty(self):
+        self.dirty += 1
+
+    def road_entities(self):
+        return [object()]
+
+    def water_entities(self):
+        return []
+
+    def roadside_entities(self):
+        return []
+
+    def foliage_entities(self):
+        return []
+
+
+class TestNewLevelSettings(unittest.TestCase):
+    """File > Create BeamNG Level remembers its fields in the project."""
+
+    def tearDown(self):
+        _StubEditor(None).settings.clear()
+
+    def test_fields_saved_with_project_and_restored(self):
+        from src.ui.dialogs.new_level import NewLevelDialog
+        root = TerrainEntity()
+        ed = _StubEditor(root)
+        dlg = NewLevelDialog(ed)
+        dlg.title.setText("Alpine Pass")
+        dlg.level_id.setText("alpine_pass_v2")
+        dlg.level_id.textEdited.emit("alpine_pass_v2")
+        dlg.description.setPlainText("Twisty mountain roads")
+        dlg.authors.setText("Me")
+        dlg.sky.setCurrentIndex(dlg.sky.count() - 1)
+        dlg.levels_dir.setText("C:/levels")
+        dlg.zip.setChecked(True)
+        dlg.zip_path.setText("C:/out/alpine.zip")
+        dlg.base.edit.setText("Rock")
+        dlg.res.setCurrentText("2048")
+        dlg.boxes["markings"].setChecked(False)
+        dlg._save_to_project("C:/levels")
+        self.assertEqual(ed.dirty, 1)
+        dlg._save_to_project("C:/levels")
+        self.assertEqual(ed.dirty, 1, "unchanged values don't dirty the project again")
+
+        # Through the project file
+        loaded = SceneSerializer.deserialize_tree(SceneSerializer.serialize_tree(root))
+        self.assertEqual(loaded.beamng_level, root.beamng_level)
+        self.assertEqual(loaded.beamng_level["content"]["markings"], False)
+
+        dlg2 = NewLevelDialog(_StubEditor(loaded))
+        self.assertEqual(dlg2.title.text(), "Alpine Pass")
+        self.assertEqual(dlg2.level_id.text(), "alpine_pass_v2")
+        self.assertTrue(dlg2._id_edited, "a hand-typed id survives title edits")
+        self.assertEqual(dlg2.description.toPlainText(), "Twisty mountain roads")
+        self.assertEqual(dlg2.authors.text(), "Me")
+        self.assertEqual(dlg2.sky.currentText(), dlg.sky.currentText())
+        self.assertEqual(dlg2.levels_dir.text(), "C:/levels")
+        self.assertTrue(dlg2.zip.isChecked())
+        self.assertEqual(dlg2.zip_path.text(), "C:/out/alpine.zip")
+        self.assertEqual(dlg2.base.text(), "Rock")
+        self.assertEqual(dlg2.res.currentText(), "2048")
+        self.assertFalse(dlg2.boxes["markings"].isChecked())
+        self.assertTrue(dlg2.boxes["bridges"].isChecked())
+
+    def test_projects_without_settings_stay_clean(self):
+        root = TerrainEntity()
+        self.assertNotIn("data", SceneSerializer.serialize_tree(root))

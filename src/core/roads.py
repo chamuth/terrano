@@ -42,6 +42,7 @@ class RoadClassParams:
     decal_material: str = ""
     terrain_material: str = ""
     lanes: int = 2
+    speed_limit: float = 0.0       # export: km/h on the AI road network (0 = let the game decide)
     centre_line: str = "None"      # export: None | Solid | Dashed | Double
     edge_lines: bool = False       # export: white lines along both edges
     # Export-only decals (BeamNG DecalRoads)
@@ -74,6 +75,27 @@ class EarthworkParams:
     max_width: float = 30.0        # max earthwork extent beyond the shoulder (m)
     camber: float = 0.02           # crown cross-fall (rise/run)
     max_depth: float = 8.0         # max cut/fill of the road profile vs. terrain (m)
+
+
+@dataclass
+class RoadDetailParams:
+    """Export-only road wear decals (src/exporters/road_details.py)."""
+    enabled: bool = True
+    wear: dict = field(default_factory=lambda: {"A": 0.4, "B": 1.0, "C": 1.0})   # per class, x the rates
+    tyre_material: str = "AsphaltRoad_track_skidmarks"
+    tyre_share: float = 0.35         # fraction of the lanes through tight bends that get marks
+    tyre_radius: float = 40.0        # m: bends tighter than this
+    crack_material: str = "m_asphalt_cracks_02"
+    cracks_per_km: float = 10.0
+    patch_decal: str = "m_asphalt_patches_01_decal"
+    patches_per_km: float = 6.0
+    patch_size: float = 2.5          # m
+    pothole_decal: str = "Road_01_damage01"
+    potholes_per_km: float = 3.0
+    pothole_size: float = 1.2
+    spill_decal: str = "road_01_tracks_large_decal_01d"
+    spill_count: int = 3             # dirt traces per turning path at an unpaved junction
+    spill_size: float = 5.0
 
 
 @dataclass

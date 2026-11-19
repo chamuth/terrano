@@ -63,6 +63,7 @@ class NewLevelOptions:
     spawn: tuple = None                  # world (x, z) or None = automatic
     overwrite: bool = False
     project_dir: str = None              # for copying <project>/assets
+    color_map: bool = True               # terrain-wide base colour map with variation (else flat per material)
     warnings: list = field(default_factory=list)
     dependencies: dict = field(default_factory=dict)   # mod label -> [asset names]
 
@@ -368,16 +369,16 @@ class _Resolver:
             self.shape(shape, name)
 
 
-def _namespace(level_dir, level_id, res, objs, group_file, terrain_name):
+def _namespace(level_dir, level_id, res, objs, group_file, terrain_name, decal_data=None):
     """
     Give the definitions this level writes names of its own: '<level>_<name>' for terrain materials
     and for the copied road / bridge / grass materials, and fresh persistentIds for every copied
     definition. BeamNG loads the materials of every installed mod level at startup into one global
     namespace and keeps the first definition of a name (or persistentId), so a level reusing
     'Grass' or 'AsphaltRoad_variation_two_way' silently gets another level's version, which may
-    point at textures that don't exist. Rewrites the .ter, .terrain.json and mission objects to
-    match. Returns {old terrain material name: new}. Shape materials keep their names (models bind
-    them by name).
+    point at textures that don't exist. Rewrites the .ter, .terrain.json, mission objects and
+    `decal_data` (DecalData definitions, in place) to match. Returns {old terrain material name: new}.
+    Shape materials keep their names (models bind them by name).
     """
     from src.exporters.beamng import read_ter, write_ter
     prefix = f"{level_id}_"
@@ -400,6 +401,9 @@ def _namespace(level_dir, level_id, res, objs, group_file, terrain_name):
             used.add(o["material"])
         elif cls == "MeshRoad":
             used.update(o.get(k) for k in ("topMaterial", "bottomMaterial", "sideMaterial") if o.get(k))
+    for obj in (decal_data or {}).values():         # DecalData (main.decals.json instances)
+        if isinstance(obj, dict) and obj.get("material"):
+            used.add(obj["material"])
     mmap = {}
     materials = {}
     for key, obj in res.materials.items():
@@ -417,6 +421,9 @@ def _namespace(level_dir, level_id, res, objs, group_file, terrain_name):
             res.forest[k] = dict(obj, persistentId=_pid())
 
     # Rewrite what references them
+    for obj in (decal_data or {}).values():
+        if isinstance(obj, dict) and obj.get("material") in mmap:
+            obj["material"] = mmap[obj["material"]]
     for o in objs:
         cls = o.get("class")
         for k in ("material", "topMaterial", "bottomMaterial", "sideMaterial"):
@@ -466,46 +473,43 @@ def _shared_base_maps(catalog, levels):
     return counts
 
 
-def _terrain_textures(catalog, level_dir, level_id, terrain_defs, terrain_size, warnings, layer_colors=None,
-                      source_levels=None):
+def ground_layer_colors(ground_entities, rename=None):
+    """{terrain material: (r, g, b) 0..1}: Ground Cover layers' preview colours (first layer wins);
+    `rename` maps material names (the level's namespaced names)."""
+    from src.core.ground_cover import parse_color
+    out = {}
+    for ent in ground_entities:
+        for lp in ent.layer_params() if hasattr(ent, "layer_params") else ():
+            if lp.enabled and lp.material:
+                name = (rename or {}).get(lp.material, lp.material)
+                out.setdefault(name, tuple(parse_color(lp.color, None) or ()) or None)
+    return {k: v for k, v in out.items() if v}
+
+
+def material_base_colors(catalog, terrain_defs, layer_colors=None, source_levels=None, skip_prefix=None):
     """
-    Make the terrain materials loadable together: write per-level base textures (one flat colour per
-    material, BASE_TEX_PX square) and point every *BaseTex at them, then check that detail and macro
-    maps share one size. Returns the TerrainMaterialTextureSet sizes.
+    {material name lower: (rgb 0..255, roughness 0..1)}: the colour and roughness each terrain
+    material shows in game, used for the generated base maps and by the Real preview.
 
     In BeamNG's terrain shader the colour comes from the base map (detail maps are neutral grey
     overlays), so the colour is the average of the material's own base map. Levels like italy share
     one photographic base map between all materials; there the Ground Cover layer's preview colour
     (layer_colors: material -> (r, g, b) 0..1) is used when the material is painted by a layer.
+    Textures under `skip_prefix` (the level being written) are ignored.
     """
-    from PIL import Image
     from src.assets.textures import average_color
-    out_dir = os.path.join(level_dir, *BASE_TEX_DIR.split("/"))
-    os.makedirs(out_dir, exist_ok=True)
-    vpath = f"/levels/{level_id}/{BASE_TEX_DIR}"
-    px = BASE_TEX_PX
-
-    def solid(name, color, mode="RGB"):
-        path = os.path.join(out_dir, name)
-        if not os.path.exists(path):
-            Image.new(mode, (px, px), color).save(path)
-        return f"{vpath}/{name}"
-
-    flat = {"normal": solid("flat_nm.png", (128, 128, 255)), "ao": solid("flat_ao.png", 255, "L"),
-            "height": solid("flat_h.png", 128, "L")}
-    sizes = {"detail": {}, "macro": {}}
+    from src.assets.vfs import level_of
     layer_colors = {str(k).lower(): v for k, v in (layer_colors or {}).items()}
     shared = _shared_base_maps(catalog, set(source_levels or ())) if source_levels else {}
-    from src.assets.vfs import level_of
 
     def avg(tex):
-        if isinstance(tex, str) and tex and not tex.startswith(f"/levels/{level_id}/"):
+        if isinstance(tex, str) and tex and not (skip_prefix and tex.startswith(skip_prefix)):
             return average_color(catalog.vfs, tex.lstrip("/"))
         return None
 
+    out = {}
     for key, obj in terrain_defs.items():
         name = str(obj.get("internalName") or key)
-        safe = re.sub(r"[^a-z0-9_]+", "_", name.lower()).strip("_") or "material"
         base = obj.get("baseColorBaseTex")
         own = avg(base)
         is_shared = False
@@ -526,11 +530,53 @@ def _terrain_textures(catalog, level_dir, level_id, terrain_defs, terrain_size, 
         rgb = tuple(int(round(c * 255)) for c in (col or (0.42, 0.40, 0.33, 1.0))[:3])
         rough = None
         tex = obj.get("roughnessBaseTex") if avg(obj.get("roughnessBaseTex")) is not None else obj.get("roughnessDetailTex")
-        if isinstance(tex, str) and tex and not tex.startswith(f"/levels/{level_id}/"):
-            rc = average_color(catalog.vfs, tex.lstrip("/"))
-            rough = rc[0] if rc else None
-        obj["baseColorBaseTex"] = solid(f"{safe}_b.png", rgb)
-        obj["roughnessBaseTex"] = solid(f"{safe}_r.png", int(round((rough if rough is not None else 0.8) * 255)), "L")
+        rc = avg(tex)
+        if rc:
+            rough = rc[0]
+        out[name.lower()] = (rgb, rough if rough is not None else 0.8)
+    return out
+
+
+def _terrain_textures(catalog, level_dir, level_id, terrain_defs, terrain_size, warnings, layer_colors=None,
+                      source_levels=None, ter=None, heightmap=None, color_map=True):
+    """
+    Make the terrain materials loadable together: write the level's base textures and point every
+    *BaseTex at them, then check that detail and macro maps share one size. Returns the
+    TerrainMaterialTextureSet sizes.
+
+    With `ter` (read_ter() of the exported terrain) and color_map, every material shares terrain-wide
+    colour and roughness maps painted from the layer map with natural variation, like stock levels
+    (src/exporters/terrain_maps.py). Otherwise each material gets one flat colour, BASE_TEX_PX square.
+    Colours: material_base_colors().
+    """
+    from PIL import Image
+    out_dir = os.path.join(level_dir, *BASE_TEX_DIR.split("/"))
+    os.makedirs(out_dir, exist_ok=True)
+    vpath = f"/levels/{level_id}/{BASE_TEX_DIR}"
+    from src.exporters.terrain_maps import base_map_px, terrain_base_maps
+    whole = bool(color_map and ter is not None and len(ter.get("materials") or ()))
+    px = base_map_px(ter["size"]) if whole else BASE_TEX_PX
+
+    def solid(name, color, mode="RGB"):
+        path = os.path.join(out_dir, name)
+        if not os.path.exists(path):
+            Image.new(mode, (px, px), color).save(path)
+        return f"{vpath}/{name}"
+
+    # Every base map of the set must have the same size, flat ones included
+    flat = {"normal": solid("flat_nm.png", (128, 128, 255)), "ao": solid("flat_ao.png", 255, "L"),
+            "height": solid("flat_h.png", 128, "L")}
+    # material name lower -> (rgb 0..255, roughness 0..1)
+    picked = material_base_colors(catalog, terrain_defs, layer_colors, source_levels,
+                                  skip_prefix=f"/levels/{level_id}/")
+    sizes = {"detail": {}, "macro": {}}
+    for key, obj in terrain_defs.items():
+        name = str(obj.get("internalName") or key)
+        safe = re.sub(r"[^a-z0-9_]+", "_", name.lower()).strip("_") or "material"
+        rgb, rough = picked[name.lower()]
+        if not whole:
+            obj["baseColorBaseTex"] = solid(f"{safe}_b.png", rgb)
+            obj["roughnessBaseTex"] = solid(f"{safe}_r.png", int(round(rough * 255)), "L")
         for slot, path in flat.items():
             obj[f"{slot}BaseTex"] = path
         for slot in TERRAIN_SLOTS:
@@ -542,6 +588,16 @@ def _terrain_textures(catalog, level_dir, level_id, terrain_defs, terrain_size, 
                     size = _image_size(catalog.vfs, tex)
                     if size:
                         sizes[kind].setdefault(size, set()).add(name)
+    if whole:
+        default = ((107, 102, 84), 0.8)
+        mats = [picked.get(str(m).lower(), default) for m in ter["materials"]]
+        b, r = terrain_base_maps(ter["layers"], [c for c, _ in mats], [k for _, k in mats], terrain_size,
+                                 heightmap=heightmap, px=px)
+        b.save(os.path.join(out_dir, "terrain_base_b.png"))
+        r.save(os.path.join(out_dir, "terrain_base_r.png"))
+        for obj in terrain_defs.values():
+            obj["baseColorBaseTex"] = f"{vpath}/terrain_base_b.png"
+            obj["roughnessBaseTex"] = f"{vpath}/terrain_base_r.png"
     tset = {"baseTexSize": [px, px]}
     for kind in ("detail", "macro"):
         found = sizes[kind]
@@ -688,7 +744,9 @@ def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entitie
                                    water_entities, roadside_entities)
     if not ok:
         return False, msg, level_dir
-    opts.warnings += [w for w in eo.warnings if "own forest items were removed" not in w]
+    from src.exporters.beamng import DECAL_MATERIAL_WARNING
+    opts.warnings += [w for w in eo.warnings if "own forest items were removed" not in w
+                      and not w.startswith(DECAL_MATERIAL_WARNING)]      # the definitions are copied below
 
     # -- what did the export use? ------------------------------------------------------------------
     step(0.7, "Resolving asset definitions")
@@ -715,6 +773,13 @@ def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entitie
             for t in o.get("Types") or []:
                 if isinstance(t, dict) and t.get("shapeFilename"):
                     res.shape(t["shapeFilename"])
+    # Decal instance types (written by the export): their materials, like DecalRoads', get own names
+    from src.exporters.road_details import level_decal_data
+    decal_data = level_decal_data(level_dir)
+    for name, obj in decal_data.items():
+        if isinstance(obj, dict) and obj.get("material"):
+            a = catalog.find("decal", obj.get("name") or name)
+            res.material(obj["material"], a.level if a is not None else None, own=True)
     forest_dir = os.path.join(level_dir, "forest")
     if os.path.isdir(forest_dir):
         for f in os.listdir(forest_dir):
@@ -723,21 +788,21 @@ def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entitie
 
     # -- own names -------------------------------------------------------------------------------
     step(0.76, "Renaming materials into the level's namespace")
-    tmap = _namespace(level_dir, level_id, res, objs, group, eo.terrain_name)
+    tmap = _namespace(level_dir, level_id, res, objs, group, eo.terrain_name, decal_data)
+    if decal_data:
+        with open(os.path.join(level_dir, "art", "decals", "managedDecalData.json"), "w", encoding="utf-8") as f:
+            json.dump(decal_data, f, indent=2)
 
     # -- write definitions -------------------------------------------------------------------------
     terrain_defs = dict(res.terrain)
-    from src.core.ground_cover import parse_color
-    layer_colors = {}
-    for ent in ground_entities:
-        for lp in ent.layer_params() if hasattr(ent, "layer_params") else ():
-            if lp.enabled and lp.material:
-                layer_colors.setdefault(tmap.get(lp.material, lp.material),
-                                        tuple(parse_color(lp.color, None) or ()) or None)
-    layer_colors = {k: v for k, v in layer_colors.items() if v}
+    layer_colors = ground_layer_colors(ground_entities, tmap)
     step(0.8, "Generating terrain base textures")
+    from src.exporters.beamng import read_ter
+    ter_file = os.path.join(level_dir, f"{eo.terrain_name}.ter")
+    ter = read_ter(ter_file) if opts.color_map and os.path.exists(ter_file) else None
     tset = _terrain_textures(catalog, level_dir, level_id, terrain_defs, size, opts.warnings, layer_colors,
-                             {l for l in res.terrain_levels if l})
+                             {l for l in res.terrain_levels if l}, ter=ter, heightmap=hm,
+                             color_map=opts.color_map)
     terrain_defs[eo.texture_set] = dict({"name": eo.texture_set, "class": "TerrainMaterialTextureSet",
                                          "persistentId": _pid()}, **tset)
     os.makedirs(os.path.join(level_dir, "art", "terrains"), exist_ok=True)
@@ -826,7 +891,7 @@ def zip_level(level_dir, level_id, zip_path):
             for f in files:
                 p = os.path.join(root, f)
                 rel = os.path.relpath(p, level_dir).replace("\\", "/")
-                if rel.startswith("forest.terrano_backup/"):
+                if rel.startswith("forest.terrano_backup/") or rel == "main.decals.terrano_backup.json":
                     continue
                 zf.write(p, f"levels/{level_id}/{rel}")
                 n += 1

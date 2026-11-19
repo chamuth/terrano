@@ -5,8 +5,8 @@ import numpy as np
 
 from src.core.backend import to_cpu, to_device
 from src.core.scene import Entity, EntityType
-from src.core.roads import (ROAD_CLASSES, RoadClassParams, EarthworkParams, BridgeParams, RoadNetwork, Road,
-                            assign_widths)
+from src.core.roads import (ROAD_CLASSES, RoadClassParams, EarthworkParams, BridgeParams, RoadDetailParams,
+                            RoadNetwork, Road, assign_widths)
 from src.core.road_generation import generate_layout, compute_profiles
 from src.core.road_carving import carve_roads
 
@@ -19,15 +19,15 @@ CLASS_DEFAULTS = {
               smoothing=80.0, ditch=0.6, decal="road_asphalt_2lane_west_coast_usa",
               overlay="AsphaltRoad_variation_two_way", grass_edge="ECA_road_edge_grass",
               dirt_edge="ECA_road_edge_dirt", edge_width=2.0, unpaved=False,
-              terrain="Asphalt", lanes=2, centre="Double", edges=True),
+              terrain="Asphalt", lanes=2, centre="Double", edges=True, speed=80.0, wear=0.4),
     "B": dict(count=8, through=0, width=5.5, width_var=15.0, shoulder=0.75, grade=10.0, straightness=0.5,
               smoothing=50.0, ditch=0.4, decal="road_asphalt_light", overlay="AsphaltRoad_variation_01",
               grass_edge="ECA_road_edge_grass", dirt_edge="ECA_road_edge_dirt", edge_width=1.6, unpaved=False,
-              terrain="asphalt2", lanes=2, centre="Dashed", edges=True),
+              terrain="asphalt2", lanes=2, centre="Dashed", edges=True, speed=60.0, wear=1.0),
     "C": dict(count=10, through=0, width=3.0, width_var=20.0, shoulder=0.3, grade=18.0, straightness=0.15,
               smoothing=4.0, ditch=0.0, decal="m_dirt_variation_04_east_coast_usa", overlay="dirt_tiretracks",
               grass_edge="dirt_road_edge_grassy_d", dirt_edge="", edge_width=1.2, unpaved=True,
-              terrain="Dirt", lanes=0, centre="None", edges=False),
+              terrain="Dirt", lanes=0, centre="None", edges=False, speed=30.0, wear=1.0),
 }
 
 CENTRE_LINES = ["None", "Solid", "Dashed", "Double"]
@@ -88,9 +88,12 @@ class RoadNetworkEntity(Entity):
             self.define_property(f"{c} Terrain Material", str, d["terrain"], group=g, affects_output=False,
                                  resource="terrain_material")
             self.define_property(f"{c} Lanes", int, d["lanes"], 0, 8, group=g, affects_output=False)
+            self.define_property(f"{c} Speed Limit", float, d["speed"], 0.0, 200.0, group=g, affects_output=False)
             self.define_property(f"{c} Centre Line", str, d["centre"], options=CENTRE_LINES, group=g,
                                  affects_output=False)
             self.define_property(f"{c} Edge Lines", bool, d["edges"], group=g, affects_output=False)
+            # Scales the Road Detail cracks, patches and potholes on this class's paved roads
+            self.define_property(f"{c} Wear", float, d["wear"], 0.0, 5.0, group=g, affects_output=False)
 
         self.define_property("Fill Slope", float, 0.5, 0.1, 3.0, group="Earthworks")
         self.define_property("Cut Slope", float, 1.0, 0.1, 5.0, group="Earthworks")
@@ -127,6 +130,30 @@ class RoadNetworkEntity(Entity):
                              resource="decal_material")
         self.define_property("Junction Dirt Length", float, 25.0, 0.0, 200.0, group=g, affects_output=False)
 
+        # Export-only (BeamNG): wear generated from the network (src/exporters/road_details.py)
+        g, dp = "Road Detail", RoadDetailParams()
+        self.define_property("Road Detail", bool, dp.enabled, group=g, affects_output=False)
+        self.define_property("Tyre Mark Material", str, dp.tyre_material, group=g, affects_output=False,
+                             resource="decal_material")
+        self.define_property("Tyre Marks %", float, dp.tyre_share * 100.0, 0.0, 100.0, group=g,
+                             affects_output=False)
+        self.define_property("Tyre Mark Bend Radius", float, dp.tyre_radius, 10.0, 300.0, group=g,
+                             affects_output=False)
+        self.define_property("Crack Material", str, dp.crack_material, group=g, affects_output=False,
+                             resource="decal_material")
+        self.define_property("Cracks /km", float, dp.cracks_per_km, 0.0, 200.0, group=g, affects_output=False)
+        self.define_property("Patch Decal", str, dp.patch_decal, group=g, affects_output=False, resource="decal")
+        self.define_property("Patches /km", float, dp.patches_per_km, 0.0, 200.0, group=g, affects_output=False)
+        self.define_property("Patch Size", float, dp.patch_size, 0.3, 10.0, group=g, affects_output=False)
+        self.define_property("Pothole Decal", str, dp.pothole_decal, group=g, affects_output=False,
+                             resource="decal")
+        self.define_property("Potholes /km", float, dp.potholes_per_km, 0.0, 200.0, group=g, affects_output=False)
+        self.define_property("Pothole Size", float, dp.pothole_size, 0.2, 5.0, group=g, affects_output=False)
+        self.define_property("Dirt Spill Decal", str, dp.spill_decal, group=g, affects_output=False,
+                             resource="decal")
+        self.define_property("Dirt Spills", int, dp.spill_count, 0, 20, group=g, affects_output=False)
+        self.define_property("Dirt Spill Size", float, dp.spill_size, 0.5, 20.0, group=g, affects_output=False)
+
         # Hand-placed data: control points in world x/z
         self.manual = {"roads": [], "destinations": []}
         self._manual_revision = 0
@@ -151,7 +178,7 @@ class RoadNetworkEntity(Entity):
                 max_grade=float(p("Max Grade %")) / 100.0, straightness=float(p("Straightness")),
                 profile_smoothing=float(p("Profile Smoothing")), ditch_depth=float(p("Ditch Depth")),
                 decal_material=str(p("Decal Material")), terrain_material=str(p("Terrain Material")),
-                lanes=int(p("Lanes")), centre_line=str(p("Centre Line")), edge_lines=bool(p("Edge Lines")),
+                lanes=int(p("Lanes")), speed_limit=float(p("Speed Limit")), centre_line=str(p("Centre Line")), edge_lines=bool(p("Edge Lines")),
                 unpaved=bool(p("Unpaved")), overlay_material=str(p("Overlay Material")),
                 grass_edge_material=str(p("Grass Edge Material")), dirt_edge_material=str(p("Dirt Edge Material")),
                 edge_width=float(p("Edge Decal Width")))
@@ -173,6 +200,20 @@ class RoadNetworkEntity(Entity):
                 "edge": str(g("Edge Line Material")), "width": float(g("Line Width")),
                 "junction_dirt": str(g("Junction Dirt Material")),
                 "junction_dirt_length": float(g("Junction Dirt Length"))}
+
+    def detail_params(self):
+        g = self.get_property
+        return RoadDetailParams(
+            enabled=bool(g("Road Detail")), wear={c: float(g(f"{c} Wear")) for c in ROAD_CLASSES},
+            tyre_material=str(g("Tyre Mark Material")), tyre_share=float(g("Tyre Marks %")) / 100.0,
+            tyre_radius=float(g("Tyre Mark Bend Radius")),
+            crack_material=str(g("Crack Material")), cracks_per_km=float(g("Cracks /km")),
+            patch_decal=str(g("Patch Decal")), patches_per_km=float(g("Patches /km")),
+            patch_size=float(g("Patch Size")),
+            pothole_decal=str(g("Pothole Decal")), potholes_per_km=float(g("Potholes /km")),
+            pothole_size=float(g("Pothole Size")),
+            spill_decal=str(g("Dirt Spill Decal")), spill_count=int(g("Dirt Spills")),
+            spill_size=float(g("Dirt Spill Size")))
 
     def earthwork_params(self):
         return EarthworkParams(fill_slope=float(self.get_property("Fill Slope")),

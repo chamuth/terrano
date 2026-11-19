@@ -92,7 +92,7 @@ class AssetPreview(QWidget):
         if asset is None:
             return
         cat = self.service.catalog
-        if asset.kind in ("material", "terrain_material", "groundcover"):
+        if asset.kind in ("material", "terrain_material", "groundcover", "decal"):
             self._show_texture(asset)
             return
         if asset.kind == "texture_set":
@@ -186,6 +186,10 @@ class AssetPreview(QWidget):
             if m.get("layers"):
                 lines.append("grows on (in its level): " + ", ".join(m["layers"]))
             lines.append("Assign it to a Ground Cover layer's Grass field; it is placed on that layer.")
+        if asset.kind == "decal":
+            m = asset.meta
+            lines.append(f"DecalData: material {m.get('material', '')}, {m.get('rects', 1)} texture rectangle(s)")
+            lines.append("Assign it to a Road Network's Road Detail decal fields.")
         if tex_path:
             lines.append("texture: /" + tex_path.lstrip("/"))
         if asset.kind == "terrain_material" and asset.meta.get("groundmodel"):
