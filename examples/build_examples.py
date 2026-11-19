@@ -123,7 +123,8 @@ def Rolling_Hills():
          ["Water comes before Foliage, so trees keep out of rivers and lakes (Water Clearance).",
           "Foliage > Treeline (Height %) and each tier's Treeline Effect shape the tree line.",
           "Foliage > Rocks: Min Slope, Cliff Reach and Clustering decide where boulders and stones pile up.",
-          "Ground Cover layers 7-8 paint rock by slope; raise their Slope Min for less rock texture."])
+          "Ground Cover layer 7 paints rocky dirt on the Erosion's talus debris (Erosion Map: Debris), "
+          "layer 8 rock on cliffs by slope; layer 3's dry grass grows only on sun-facing slopes (Aspect)."])
 def Alpine_Lakes():
     root = terrain(4000)
     root.add_child(gen("Massif", {"Type": "Perlin Noise", "Scale": 1000.0, "Amplitude": 140.0, "Octaves": 3,
@@ -139,7 +140,10 @@ def Alpine_Lakes():
                      {"Forest Coverage %": 55.0, "Patch Scale": 500.0, "Treeline (Height %)": 70.0,
                       "Treeline Fade %": 8.0, "Moisture Influence": 0.7,
                       "Rocks Density /ha": 50.0, "Rocks Min Slope": 18.0, "Rocks Boulder %": 25.0}))
-    root.add_child(named(GroundCoverEntity(), "Alpine Ground"))
+    gc = named(GroundCoverEntity(), "Alpine Ground")
+    P(gc, {"L7 Erosion Map": "Debris", "L7 Erosion Min": 0.3, "L7 Slope Min": 0.0,      # scree aprons
+           "L3 Aspect": "Sun-facing Slopes"})
+    root.add_child(gc)
     return root
 
 
@@ -214,7 +218,9 @@ def Forest_Rally_Stage():
          ["The Terrace filter's Step Count and Smoothness shape the mesa ledges.",
           "Foliage: Canopy and Small Trees are disabled; Shrubs and Clutter use the 'Open' habitat.",
           "Foliage > Rocks uses the Johnson Valley desert rocks; Boulder % sets the share of big ones.",
-          "Ground Cover: layer materials and preview colours are free to change (export-only)."])
+          "Ground Cover: layer materials and preview colours are free to change (export-only). Layer 7 "
+          "paints rocky dirt on the debris the Thermal filter piles below the ledges (Erosion Map: Debris).",
+          "Shrubs prefer shaded slopes (Aspect Preference); Clutter seeds around them (Seeding)."])
 def Desert_Mesas():
     root = terrain(3000)
     root.add_child(gen("Plateaus", {"Type": "Perlin Noise", "Perlin Style": "Plateau", "Scale": 700.0,
@@ -244,7 +250,7 @@ def Desert_Mesas():
             "Rocks Item Types": "desert_rocks_medium_01, desert_rocks_medium_02, desert_rocks_medium_03, "
                                 "desert_rocks_small_01, desert_rocks_small_02, desert_rocks_small_03, "
                                 "desert_rocks_small_04",
-            "Moisture Influence": 0.2})
+            "Moisture Influence": 0.2, "Shrubs Aspect Preference": -0.4})
     root.add_child(fol)
     gc = named(GroundCoverEntity(), "Desert Ground")
     colors = ["#d6b98c", "#cfa77a", "#e0c79a", "#b08a5a", "#a58358", "#8a6a4a", "#b57a52", "#9c6448"]
@@ -254,7 +260,9 @@ def Desert_Mesas():
            "L4 Enabled": False, "L6 Enabled": False, "L7 Material": "RockyDirt", "L8 Material": "rock",
            # sparse dry desert plants (Utah / Johnson Valley GroundCover presets)
            "L1 Grass": "utah/Dry_grass_clump", "L1 Grass Density": 0.5, "L2 Grass": "utah/Weed",
-           "L2 Grass Density": 0.5, "L3 Grass": "", "L7 Grass": "johnson_valley/dirt_bush_dry"})
+           "L2 Grass Density": 0.5, "L3 Grass": "", "L7 Grass": "johnson_valley/dirt_bush_dry",
+           # debris aprons below the mesa ledges (Wind Wear's talus)
+           "L7 Erosion Map": "Debris", "L7 Erosion Min": 0.05, "L7 Slope Min": 0.0})
     root.add_child(gc)
     root.add_child(P(named(RoadsideEntity(), "Roadside"), {"Junction Lamps Enabled": False}))
     return root
@@ -265,7 +273,9 @@ def Desert_Mesas():
          "highland conifers, and a circular mask adds a volcano-like peak only in the middle.",
          ["Nodes inside a Mask only affect the masked area (soft edges blend).",
           "Feature masks (Height / Slope / Curvature) follow the terrain above them in the stack.",
-          "Each Foliage node has its own tiers and item types, so biomes can use different trees."])
+          "Each Foliage node has its own tiers and item types, so biomes can use different trees.",
+          "Ground Cover layer 6 paints mud on the silt the Erosion deposits in the valleys "
+          "(Erosion Map: Deposition)."])
 def Masked_Biomes():
     root = terrain(3000)
     root.add_child(gen("Base Hills", {"Type": "Perlin Noise", "Scale": 650.0, "Amplitude": 80.0, "Seed": 1001}))
@@ -290,7 +300,10 @@ def Masked_Biomes():
                                      "Max Val": 60.0, "Ramp": 0.3}, [lowland]))
     root.add_child(mask("Highlands", {"Type": "Feature", "Feature Type": "Height", "Min Val": 60.0,
                                       "Max Val": 1000.0, "Ramp": 0.3}, [highland]))
-    root.add_child(named(GroundCoverEntity(), "Ground"))
+    gc = named(GroundCoverEntity(), "Ground")
+    P(gc, {"L6 Erosion Map": "Deposition", "L6 Erosion Min": 0.45, "L6 Moisture Min": 0.0,   # silt flats
+           "L6 Curvature": "Any"})
+    root.add_child(gc)
     return root
 
 
@@ -303,6 +316,8 @@ def Masked_Biomes():
           "Each road gets its own width within the class's Width Variation %. In BeamNG, roads get edge "
           "blends (grass or dirt from the ground beside them), wear overlays, and dirt tracked onto the "
           "asphalt where trails join.",
+          "Ground Cover: rocky dirt where the Erosion wore the soil away (layer 7, Erosion Map: Wear), dry "
+          "grass on sun-facing slopes (layer 3, Aspect), and leaves, mud and gravel decals per layer.",
           "File > Create BeamNG Level builds a complete level from it; asset fields use official game "
           "content, so it loads with no extra mods."])
 def Lake_District():
@@ -317,13 +332,17 @@ def Lake_District():
                       "Swamps": True, "Swamp Wetness": 0.7, "Swamp Max Slope": 3.0, "Swamp Coverage %": 30.0}))
     root.add_child(P(named(RoadNetworkEntity(), "Roads"),
                      {"A Count": 4, "A Through Roads": 2, "B Count": 8, "C Count": 8, "Seed": 3,
-                      "Water Crossing Cost": 15.0, "Bridge Max Span": 300.0}))
+                      "Water Crossing Cost": 15.0, "Bridge Max Span": 300.0, "A Centre Line": "Dashed",
+                      "Junction Dirt Material": "road_dirt_tracks", "Junction Dirt Length": 10.0,
+                      "Cracks /km": 102.8, "Potholes /km": 15.0}))
     root.add_child(P(named(FoliageEntity(), "Forests"),
                      {"Forest Coverage %": 50.0, "Patch Scale": 400.0, "Moisture Influence": 0.6}))
     gc = named(GroundCoverEntity(), "Ground Cover")
-    P(gc, {"L6 Water": "Shore", "L6 Moisture Min": 0.5, "L6 Curvature": "Any", "Shore Width": 6.0})
+    P(gc, {"L6 Water": "Shore", "L6 Moisture Min": 0.5, "L6 Curvature": "Any", "Shore Width": 6.0,
+           "L7 Erosion Map": "Wear", "L7 Erosion Min": 0.45, "L7 Slope Min": 20.0,
+           "L3 Aspect": "Sun-facing Slopes"})
     root.add_child(gc)
-    root.add_child(named(RoadsideEntity(), "Roadside"))
+    root.add_child(P(named(RoadsideEntity(), "Roadside"), {"Guardrail Height Offset": -0.05}))
     return root
 
 
