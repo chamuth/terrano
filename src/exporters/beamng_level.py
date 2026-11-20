@@ -131,8 +131,11 @@ def write_skeleton(level_dir, opts, size, spawn_xyz, spawn_rot, centre_z):
     _write_ndjson(os.path.join(lo, "sky_and_sun", "items.level.json"), _sky_objects(opts.sky))
     _write_ndjson(os.path.join(lo, "vegetation", "items.level.json"), [
         {"name": "theForest", "class": "Forest", "persistentId": _pid(), "__parent": "vegetation"},
-        {"class": "ForestWindEmitter", "persistentId": _pid(), "__parent": "vegetation",
-         "position": [size / 2, size / 2, centre_z + 50]},
+        # Like the stock levels whose trees sway (east_coast_usa, italy, small_island): they all store
+        # hasMount "0" and a strength; template's bare emitter (defaults only) left forests still.
+        {"name": "forest_wind", "class": "ForestWindEmitter", "persistentId": _pid(), "__parent": "vegetation",
+         "position": [size / 2, size / 2, centre_z + 50], "hasMount": "0", "strength": 0.4,
+         "gustYawFrequency": 0.1, "windEnabled": True},
     ])
     for g in ("terrain", "Water"):
         _write_ndjson(os.path.join(lo, g, "items.level.json"), [])
@@ -337,6 +340,7 @@ class _Resolver:
             return
         self._shapes_done.add(key)
         if key.startswith(PROJECT_PREFIX):
+            self._project_shape_textures(path)
             return
         sh = self.cat.shape(path)
         if sh is None:
@@ -356,6 +360,21 @@ class _Resolver:
             names = []
         for m in names:
             self.material(m, sh.level)
+
+    def _project_shape_textures(self, path):
+        """Project shapes (and their materials) are copied with the project's assets, but their textures
+        may live in a mod (Tree Editor slots using a library material): report it like other textures."""
+        from src.assets.collada import material_names
+        try:
+            names = material_names(self.cat.vfs.read(norm(path)))
+        except Exception:
+            return
+        for m in names:
+            a = self._find("material", m)
+            if a is not None and a.source is not None and a.source.kind == "project":
+                obj = self.cat.definition(a)
+                if obj is not None:
+                    self._check_textures(obj, m)
 
     def forest_item(self, name):
         a = self._find("forest_item", name)
@@ -671,7 +690,8 @@ def _copy_project_assets(project_dir, level_dir, merged_elsewhere=True):
     dst = os.path.join(level_dir, *PROJECT_DIR.split("/"))
     n = 0
     for root, dirs, files in os.walk(src):
-        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        dirs[:] = [d for d in dirs if not d.startswith(".") and
+                   not (root == src and d == "trees")]     # tree definitions (sources of shapes/terrano_trees)
         for f in files:
             if f.lower() == "manageditemdata.json":       # merged into art/forest/managedItemData.json
                 continue
@@ -683,6 +703,11 @@ def _copy_project_assets(project_dir, level_dir, merged_elsewhere=True):
             shutil.copy2(os.path.join(root, f), out)
             n += 1
     return n
+
+
+def _is_project_tree(item):
+    shape = str(item.get("shapeFile", "")).replace("\\", "/").lower() if isinstance(item, dict) else ""
+    return "/shapes/terrano_trees/" in shape and (PROJECT_PREFIX in shape or f"/{PROJECT_DIR}/" in shape)
 
 
 def install_project_assets(project_dir, level_dir):
@@ -706,7 +731,8 @@ def install_project_assets(project_dir, level_dir):
         if os.path.exists(path):
             with open(path, encoding="utf-8-sig") as fh:
                 data = json.load(fh)
-        added = {k: v for k, v in items.items() if k not in data}
+        # Built project trees are ours: rebuilding one updates its entries (wind, radius, variants)
+        added = {k: v for k, v in items.items() if k not in data or _is_project_tree(data[k])}
         if added:
             data.update(added)
             os.makedirs(os.path.dirname(path), exist_ok=True)

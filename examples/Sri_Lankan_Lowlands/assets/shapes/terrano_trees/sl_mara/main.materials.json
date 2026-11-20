@@ -1,0 +1,92 @@
+{
+  "trn_sl_mara_sld031_bark": {
+    "name": "trn_sl_mara_sld031_bark",
+    "mapTo": "trn_sl_mara_sld031_bark",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_b.color.png",
+        "normalMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_nm.normal.png",
+        "roughnessMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_r.data.png",
+        "ambientOcclusionMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_ao.data.png",
+        "baseColorFactor": [
+          0.4784,
+          0.4314,
+          0.4,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "annotation": "NATURE",
+    "groundType": "WOOD",
+    "version": 1.5,
+    "persistentId": "04b11c42-022f-5b95-bf37-e7864a023487"
+  },
+  "trn_sl_mara_sld031_flowers": {
+    "name": "trn_sl_mara_sld031_flowers",
+    "mapTo": "trn_sl_mara_sld031_flowers",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/sl_mara/flowers_b.color.png",
+        "opacityMap": "/terrano_project/textures/terrano_trees/sl_mara/flowers_o.data.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/sl_mara/flowers_nm.normal.png",
+        "baseColorFactor": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 110,
+    "alphaTest": true,
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "translucentBlendOp": "None",
+    "annotation": "NATURE",
+    "groundType": "LEAVES_THIN",
+    "version": 1.5,
+    "persistentId": "6784f6d7-2acf-5f5e-993d-39d1e3154805"
+  },
+  "trn_sl_mara_sld031_leaves": {
+    "name": "trn_sl_mara_sld031_leaves",
+    "mapTo": "trn_sl_mara_sld031_leaves",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/sl_mara/leaves_b.color.png",
+        "opacityMap": "/terrano_project/textures/terrano_trees/sl_mara/leaves_o.data.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/sl_mara/leaves_nm.normal.png",
+        "baseColorFactor": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 110,
+    "alphaTest": true,
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "translucentBlendOp": "None",
+    "annotation": "NATURE",
+    "groundType": "LEAVES_THIN",
+    "version": 1.5,
+    "persistentId": "4675ee79-6324-5b50-b0f6-30a712b2b209"
+  }
+}

@@ -1,0 +1,106 @@
+{
+  "trn_sl_puwak_sl203a_bark": {
+    "name": "trn_sl_puwak_sl203a_bark",
+    "mapTo": "trn_sl_puwak_sl203a_bark",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/sl_puwak/bark_b.color.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/sl_puwak/bark_nm.normal.png",
+        "baseColorFactor": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "annotation": "NATURE",
+    "groundType": "WOOD",
+    "version": 1.5,
+    "persistentId": "7b7a486d-1ac4-5a19-8b44-9c37ab44d89e"
+  },
+  "trn_sl_puwak_sl203a_crownshaft": {
+    "name": "trn_sl_puwak_sl203a_crownshaft",
+    "mapTo": "trn_sl_puwak_sl203a_crownshaft",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/sl_puwak/crownshaft_b.color.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/sl_puwak/crownshaft_nm.normal.png",
+        "baseColorFactor": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "annotation": "NATURE",
+    "groundType": "WOOD",
+    "version": 1.5,
+    "persistentId": "1f8cfdcc-dd81-5bae-8a52-d04f628be21a"
+  },
+  "trn_sl_puwak_sl203a_fronds": {
+    "name": "trn_sl_puwak_sl203a_fronds",
+    "mapTo": "trn_sl_puwak_sl203a_fronds",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/sl_puwak/fronds_b.color.png",
+        "opacityMap": "/terrano_project/textures/terrano_trees/sl_puwak/fronds_o.data.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/sl_puwak/fronds_nm.normal.png",
+        "baseColorFactor": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 110,
+    "alphaTest": true,
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "translucentBlendOp": "None",
+    "annotation": "NATURE",
+    "groundType": "LEAVES_THIN",
+    "version": 1.5,
+    "persistentId": "4f3b04a6-71cf-5c8a-b07f-3b069d567cca"
+  },
+  "trn_sl_puwak_sl203a_fruit": {
+    "name": "trn_sl_puwak_sl203a_fruit",
+    "mapTo": "trn_sl_puwak_sl203a_fruit",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/sl_puwak/fruit_b.color.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/sl_puwak/fruit_nm.normal.png",
+        "baseColorFactor": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "annotation": "NATURE",
+    "groundType": "LEAVES_THIN",
+    "version": 1.5,
+    "persistentId": "b358f32a-1ca5-5bad-a666-22af93b56ea4"
+  }
+}

@@ -1,0 +1,116 @@
+{
+  "trn_sl_kaha_mara_sl3afd_bark": {
+    "name": "trn_sl_kaha_mara_sl3afd_bark",
+    "mapTo": "trn_sl_kaha_mara_sl3afd_bark",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_b.color.png",
+        "normalMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_nm.normal.png",
+        "roughnessMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_r.data.png",
+        "ambientOcclusionMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_ao.data.png",
+        "baseColorFactor": [
+          0.4314,
+          0.3843,
+          0.3529,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "annotation": "NATURE",
+    "groundType": "WOOD",
+    "version": 1.5,
+    "persistentId": "39d6487b-2697-5b93-a1e4-3940d612010b"
+  },
+  "trn_sl_kaha_mara_sl3afd_flowers": {
+    "name": "trn_sl_kaha_mara_sl3afd_flowers",
+    "mapTo": "trn_sl_kaha_mara_sl3afd_flowers",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/sl_kaha_mara/flowers_b.color.png",
+        "opacityMap": "/terrano_project/textures/terrano_trees/sl_kaha_mara/flowers_o.data.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/sl_kaha_mara/flowers_nm.normal.png",
+        "baseColorFactor": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 110,
+    "alphaTest": true,
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "translucentBlendOp": "None",
+    "annotation": "NATURE",
+    "groundType": "LEAVES_THIN",
+    "version": 1.5,
+    "persistentId": "cba9551e-10c3-5605-9880-6f1801d2fae5"
+  },
+  "trn_sl_kaha_mara_sl3afd_fruit": {
+    "name": "trn_sl_kaha_mara_sl3afd_fruit",
+    "mapTo": "trn_sl_kaha_mara_sl3afd_fruit",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/sl_kaha_mara/fruit_b.color.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/sl_kaha_mara/fruit_nm.normal.png",
+        "baseColorFactor": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "annotation": "NATURE",
+    "groundType": "LEAVES_THIN",
+    "version": 1.5,
+    "persistentId": "81f2cb9f-6ebd-570d-a956-9fc3930bb12b"
+  },
+  "trn_sl_kaha_mara_sl3afd_leaves": {
+    "name": "trn_sl_kaha_mara_sl3afd_leaves",
+    "mapTo": "trn_sl_kaha_mara_sl3afd_leaves",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/sl_kaha_mara/leaves_b.color.png",
+        "opacityMap": "/terrano_project/textures/terrano_trees/sl_kaha_mara/leaves_o.data.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/sl_kaha_mara/leaves_nm.normal.png",
+        "baseColorFactor": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 110,
+    "alphaTest": true,
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "translucentBlendOp": "None",
+    "annotation": "NATURE",
+    "groundType": "LEAVES_THIN",
+    "version": 1.5,
+    "persistentId": "b0ff47d9-16bf-54c4-b087-3f2af916c4e4"
+  }
+}

@@ -17,6 +17,27 @@ void alpha_test() {
 """
 
 
+MAX_ATTRIBS = 16
+
+
+class SafeSceneCanvas(scene.SceneCanvas):
+    """SceneCanvas that disables every vertex attribute array before drawing the scene.
+
+    vispy enables each program's attributes but never disables them, and attribute slots are shared
+    between programs: after a textured mesh is replaced, its texcoord slot stayed enabled pointing at
+    the freed buffer, and the next program not using that slot made the driver read through it
+    (access violation in glDrawArrays, also from the picking render on mouse presses)."""
+
+    def _draw_scene(self, bgcolor=None):
+        try:
+            from vispy.gloo import gl
+            for i in range(MAX_ATTRIBS):
+                gl.glDisableVertexAttribArray(i)
+        except Exception:
+            pass
+        super()._draw_scene(bgcolor=bgcolor)
+
+
 class AlphaTestFilter(Filter):
     """Cut-out transparency for foliage textures (runs after the texture filter)."""
 
@@ -45,7 +66,7 @@ class AssetPreview(QWidget):
         layout.setSpacing(2)
 
         self.stack = QStackedWidget()
-        self.canvas = scene.SceneCanvas(keys=None, bgcolor="#2b2b2b", show=False)
+        self.canvas = SafeSceneCanvas(keys=None, bgcolor="#2b2b2b", show=False)
         self.view = self.canvas.central_widget.add_view()
         self.view.camera = scene.TurntableCamera(fov=35, elevation=20, azimuth=35)
         self.canvas.native.setMinimumSize(160, 160)

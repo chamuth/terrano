@@ -57,6 +57,12 @@ def _parse_types(text):
     return tuple(t.strip() for t in str(text).replace(";", ",").split(",") if t.strip())
 
 
+def _item_types(text):
+    """Forest item names; a project tree's name stands for all its variants (src/trees/library.py)."""
+    from src.trees.library import expand_types
+    return expand_types(_parse_types(text))
+
+
 def parse_material_types(text):
     """'forest_floor: tree_a, tree_b; Grass: tree_c' -> {'forest_floor': ('tree_a', 'tree_b'), 'Grass': ('tree_c',)}."""
     out = {}
@@ -64,7 +70,7 @@ def parse_material_types(text):
         if ":" not in part:
             continue
         mat, types = part.split(":", 1)
-        types = tuple(t.strip() for t in types.split(",") if t.strip())
+        types = _item_types(types)
         if mat.strip() and types:
             out[mat.strip()] = types
     return out
@@ -153,7 +159,7 @@ class FoliageEntity(Entity):
                 scale_min=min(smin, smax), scale_max=max(smin, smax), habitat=str(p("Habitat")),
                 max_slope=float(p("Max Slope")), min_height=float(p("Min Height %")),
                 max_height=float(p("Max Height %")), moisture_preference=float(p("Moisture Preference")),
-                treeline=float(p("Treeline Effect")), item_types=_parse_types(p("Item Types")),
+                treeline=float(p("Treeline Effect")), item_types=_item_types(p("Item Types")),
                 aspect_preference=float(p("Aspect Preference")),
                 ground_materials=_parse_types(p("Ground Materials")),
                 material_types=parse_material_types(p("Types by Material")))
@@ -164,7 +170,7 @@ class FoliageEntity(Entity):
                 for label, (attr, *_rest) in ROCK_FIELDS.items():
                     v = float(p(label))
                     setattr(tp, attr, v / 100.0 if label.endswith("%") else v)
-                tp.boulder_types = _parse_types(p("Boulder Types"))
+                tp.boulder_types = _item_types(p("Boulder Types"))
         return out
 
     def params(self):
