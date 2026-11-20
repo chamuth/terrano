@@ -299,6 +299,43 @@ class TestNewLevel(unittest.TestCase):
         self.assertEqual(info["spawnPoints"][0]["preview"], "nogl_preview0.jpg")
         self.assertTrue(any("top-down" in w for w in opts.warnings), opts.warnings)
 
+    def test_project_tree_with_library_and_imported_textures(self):
+        """A Tree Editor tree whose leaves use a mod's material and whose bark uses imported images: the
+        images go into the level, the mod is reported as a dependency."""
+        from src.trees import library as lib, materials as tm
+        src = os.path.join(self.tmp, "incoming_tex")
+        os.makedirs(src)
+        Image.new("RGBA", (16, 16), (110, 80, 50, 255)).save(os.path.join(src, "bark.png"))
+        t = lib.new_tree("modtree", "oak", variants=1, seed=1)
+        t["materials"]["bark"] = dict(tm.import_images(self.project, "modtree", "bark",
+                                                       {"baseColorMap": os.path.join(src, "bark.png")}, "bark"))
+        slot = tm.from_catalog(self.cat, "sign_mat", "leaf")
+        self.assertTrue(slot["mod"])
+        self.assertFalse(tm.is_common(slot))
+        t["materials"]["leaves"] = slot
+        lib.build_tree(self.project, t)
+        lib.register_project(self.project)
+        try:
+            cat = AssetCatalog.from_folders(self.install, self.user, self.project).scan()
+            root, hm, roads, fol, gc, rs = self.scene()
+            fol.set_property("Canopy Item Types", "modtree")
+            levels = os.path.join(self.tmp, "levels_tree")
+            opts = NewLevelOptions(level_id="treelvl", levels_dir=levels, project_dir=self.project)
+            from unittest import mock
+            with mock.patch("src.preview.snapshot.render_shots", side_effect=RuntimeError("no GL")):
+                ok, msg, d = create_level(cat, opts, hm, SIZE, root, [roads], None, [fol], [gc], [], [rs])
+            self.assertTrue(ok, msg)
+            deps = load(d, "info.json")["terrano_dependencies"]
+            mod_deps = [v for k, v in deps.items() if "signmod" in k.lower()]
+            self.assertTrue(mod_deps and any(lib.material_names(t)["leaves"] in v for v in mod_deps), deps)
+            self.assertTrue(os.path.exists(os.path.join(d, "art", "terrano", "textures", "terrano_trees",
+                                                        "modtree", "bark_b.color.png")))
+            mats = load(d, "art", "terrano", "shapes", "terrano_trees", "modtree", "main.materials.json")
+            bark = mats[lib.material_names(t)["bark"]]["Stages"][0]["baseColorMap"]
+            self.assertEqual(bark, "/levels/treelvl/art/terrano/textures/terrano_trees/modtree/bark_b.color.png")
+        finally:
+            lib.register_project(None)
+
     def test_project_assets_into_existing_level(self):
         from src.exporters.beamng_level import install_project_assets
         level = os.path.join(self.tmp, "levels", "old_level")

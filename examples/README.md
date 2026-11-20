@@ -163,3 +163,22 @@ Things to try:
 - Place Sites on a Settlement node to put a village exactly where you want it.
 - Farmland is a Mask feature: the Fields ground cover paints crops only on the farms' fields.
 - Look at it in the Real view, or File > Create BeamNG Level to drive through it.
+
+## Sri Lankan Lowlands (custom trees)
+
+![Sri Lankan Lowlands (custom trees)](Sri_Lankan_Lowlands/preview.png)
+
+Wet-zone lowland hills with a river, coconut groves on the low ground, village home gardens of mango, breadfruit, neem and Na trees, Kumbuk along the river banks, and flowering trees (rain tree, golden shower, yellow-flame, pink tabebuia, asoka) scattered through them. All twelve trees are made with the Tree Editor at their real dimensions (checked against reference photos) and saved in the project. Their leaf, flower and frond textures are rendered from 3D sprays at true size by `examples/plant_painter.py`, which also paints the palm bark and fruit skins. Coconuts, mangoes, breadfruit and pods are Fruit generator meshes, and the broadleaf bark reuses the game's own tree bark, tinted per species.
+
+`Sri_Lankan_Lowlands/Sri_Lankan_Lowlands.terrano`: 2 km map at 512x512, heights -40 to 29 m.
+
+Generates: 14 river segments, 0 lakes, 0 swamp pools; 10 roads (A 3.3 km, B 2.8 km, C 1.5 km), 0 bridges; road widths A 8.25-8.25 m, B 5.25-6 m, C 2.75-3.5 m; 56,580 trees, shrubs and plants.
+
+Things to try:
+
+- File > Tree Editor lists the twelve trees (sl_pol, sl_puwak, sl_na, ...): pick 'Human (1.9 m)' in the toolbar to see them at scale, select a generator, change it and press Build to update every Foliage node that names the tree.
+- Foliage Item Types name a tree (sl_amba), which stands for all its variants (sl_amba_v0..v2).
+- Fruits are Fruit generators (shape, length, bunch size, stalk, hang) with their own material slot; flowers are Leaf generators on their own slots: disable Racemes in Ehela to see it out of bloom.
+- Golden shower racemes and the limp young leaves of Na, mango and asoka are leaf cards with Hang.
+- The palms are a Trunk with Frond generators at its tip (Mode: Tip); Frond Droop hangs the leaflets from each rachis, and a second Frond generator adds the dead fronds.
+- Kumbuk grows only on the river banks: its Foliage node sits under a Water feature mask.

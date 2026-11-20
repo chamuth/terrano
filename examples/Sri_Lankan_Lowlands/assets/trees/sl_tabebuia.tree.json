@@ -1,0 +1,652 @@
+{
+  "name": "sl_tabebuia",
+  "label": "Pink tabebuia",
+  "species": "oak",
+  "variants": 3,
+  "seed": 7,
+  "uid": "sl98d5",
+  "generator": 2,
+  "format": 2,
+  "generators": [
+    {
+      "id": "g00",
+      "type": "Tree",
+      "name": "Tree",
+      "parent": null,
+      "enabled": true,
+      "seed": 0,
+      "props": {}
+    },
+    {
+      "id": "g01",
+      "type": "Branch",
+      "name": "Trunk",
+      "parent": "g00",
+      "enabled": true,
+      "seed": 1,
+      "props": {
+        "Mode": "Parent",
+        "Count": 1.0,
+        "Azimuth": "Random",
+        "Rotation Jitter": 0.0,
+        "Length": {
+          "v": 4.2,
+          "var": 0.42000000000000004
+        },
+        "Start Angle": {
+          "v": 3.0,
+          "var": 1.5
+        },
+        "Gravity": 0.0,
+        "Rise": {
+          "v": 0.02,
+          "curve": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        "Noise": 0.15,
+        "Radius": {
+          "v": 0.36,
+          "var": 0.0288
+        },
+        "Radius %": 0.0,
+        "Radius By Length": 0.0,
+        "Taper": 0.35,
+        "Flare": 0.5,
+        "Flare Height": 0.8,
+        "Wind Weight": 0.0,
+        "Sides": 12,
+        "Mid Sides": 8,
+        "Far Sides": 5,
+        "Segments": 16,
+        "Mid Segments": 8,
+        "Far Segments": 4
+      }
+    },
+    {
+      "id": "g02",
+      "type": "Branch",
+      "name": "Limbs",
+      "parent": "g01",
+      "enabled": true,
+      "seed": 2,
+      "props": {
+        "Mode": "Tip",
+        "Count": {
+          "v": 4.0,
+          "var": 0.6
+        },
+        "Azimuth": "Even",
+        "Rotation Jitter": 25.0,
+        "Position Jitter": 0.5,
+        "Length": {
+          "v": 9.0,
+          "var": 1.6199999999999999
+        },
+        "Start Angle": {
+          "v": 33.0,
+          "var": 10.0
+        },
+        "Gravity": {
+          "v": 0.08,
+          "var": 0.024
+        },
+        "Rise": 0.06,
+        "Noise": 0.35,
+        "Radius %": 72.0,
+        "Radius By Length": 0.4,
+        "Taper": 0.75,
+        "Wind Weight": 0.1,
+        "Sides": 9,
+        "Mid Sides": 6,
+        "Far Sides": 4,
+        "Segments": 10,
+        "Mid Segments": 5,
+        "Far Segments": 3
+      }
+    },
+    {
+      "id": "g03",
+      "type": "Branch",
+      "name": "Boughs",
+      "parent": "g02",
+      "enabled": true,
+      "seed": 3,
+      "props": {
+        "Count": {
+          "v": 9.0,
+          "var": 1.08
+        },
+        "First %": 25.0,
+        "Last %": 97.0,
+        "Rotation Jitter": 18.0,
+        "Position Jitter": 0.7,
+        "Length": 0.0,
+        "Length %": {
+          "v": 45.0,
+          "var": 8.1,
+          "curve": [
+            [
+              0.0,
+              0.75
+            ],
+            [
+              0.25,
+              1.0
+            ],
+            [
+              0.6,
+              0.85
+            ],
+            [
+              0.85,
+              0.55
+            ],
+            [
+              1.0,
+              0.25
+            ]
+          ]
+        },
+        "Start Angle": {
+          "v": 52.0,
+          "var": 10.0,
+          "curve": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              0.8
+            ]
+          ]
+        },
+        "Gravity": {
+          "v": 0.25,
+          "var": 0.075
+        },
+        "Rise": 0.05,
+        "Noise": 0.35,
+        "Radius By Length": 0.7,
+        "Wind Weight": 0.35,
+        "Segments": 6,
+        "Mid Segments": 3,
+        "Far Segments": 2,
+        "Mid Keep %": 55.0,
+        "Far Keep %": 20.0
+      }
+    },
+    {
+      "id": "g04",
+      "type": "Branch",
+      "name": "Twigs",
+      "parent": "g03",
+      "enabled": true,
+      "seed": 4,
+      "props": {
+        "Mode": "Proportional",
+        "Count": {
+          "v": 6.0,
+          "var": 1.2000000000000002
+        },
+        "First %": 25.0,
+        "Last %": 96.0,
+        "Azimuth": "Alternate",
+        "Rotation Jitter": 30.0,
+        "Position Jitter": 0.8,
+        "Length": {
+          "v": 0.6,
+          "var": 0.18
+        },
+        "Length %": {
+          "v": 10.0,
+          "curve": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              0.4
+            ]
+          ]
+        },
+        "Start Angle": {
+          "v": 45.0,
+          "var": 10.0
+        },
+        "Gravity": {
+          "v": 0.2,
+          "curve": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        "Rise": 0.04,
+        "Noise": 0.35,
+        "Radius %": 45.0,
+        "Radius By Length": 0.0,
+        "Taper": 0.8,
+        "Wind Weight": 0.3,
+        "Sides": 3,
+        "Mid Sides": 3,
+        "Segments": 2,
+        "Mid Segments": 1,
+        "Min Radius": 0.008,
+        "Mid Keep %": 0.0,
+        "Far Keep %": 0.0
+      }
+    },
+    {
+      "id": "g05",
+      "type": "Cap",
+      "name": "Caps",
+      "parent": "g02",
+      "enabled": true,
+      "seed": 5,
+      "props": {}
+    },
+    {
+      "id": "g06",
+      "type": "Leaf",
+      "name": "Tip Leaves",
+      "parent": "g04",
+      "enabled": true,
+      "seed": 11,
+      "props": {
+        "Mode": "Tip",
+        "Count": 1.0,
+        "First %": 20.0,
+        "Interval": 0.3,
+        "Rotation Jitter": 30.0,
+        "Position Jitter": 1.0,
+        "Size": {
+          "v": 0.955,
+          "var": 0.1719
+        },
+        "Spread": 0.55,
+        "Start Angle": {
+          "v": 10.0,
+          "var": 25.0
+        },
+        "Far Material": ""
+      }
+    },
+    {
+      "id": "g07",
+      "type": "Leaf",
+      "name": "Twig Leaves",
+      "parent": "g04",
+      "enabled": true,
+      "seed": 6,
+      "props": {
+        "Mode": "Interval",
+        "Count": 1.0,
+        "First %": 30.0,
+        "Interval": 0.3,
+        "Rotation Jitter": 30.0,
+        "Position Jitter": 1.0,
+        "Knockout %": 60.0,
+        "Size": {
+          "v": 0.955,
+          "var": 0.1719
+        },
+        "Spread": 0.55,
+        "Start Angle": {
+          "v": 0.0,
+          "var": 20.0
+        },
+        "Far Material": ""
+      }
+    },
+    {
+      "id": "g08",
+      "type": "Leaf",
+      "name": "Flowers",
+      "parent": "g04",
+      "enabled": true,
+      "seed": 7,
+      "props": {
+        "Mode": "Interval",
+        "Count": 1.0,
+        "First %": 20.0,
+        "Interval": 0.14,
+        "Rotation Jitter": 30.0,
+        "Position Jitter": 1.0,
+        "Size": {
+          "v": 0.464,
+          "var": 0.08352
+        },
+        "Spread": 0.7,
+        "Start Angle": {
+          "v": 0.0,
+          "var": 20.0
+        },
+        "Material": "flowers",
+        "Far Material": "",
+        "Mid Keep %": 60.0,
+        "Far Keep %": 40.0
+      }
+    },
+    {
+      "id": "g09",
+      "type": "Leaf",
+      "name": "Bough Flowers",
+      "parent": "g03",
+      "enabled": true,
+      "seed": 12,
+      "props": {
+        "Mode": "Interval",
+        "Count": 1.0,
+        "First %": 40.0,
+        "Rotation Jitter": 30.0,
+        "Position Jitter": 1.0,
+        "Size": {
+          "v": 0.464,
+          "var": 0.08352
+        },
+        "Spread": 0.7,
+        "Start Angle": {
+          "v": 0.0,
+          "var": 20.0
+        },
+        "Material": "flowers",
+        "Far Material": "",
+        "Far Keep %": 30.0
+      }
+    },
+    {
+      "id": "g10",
+      "type": "Leaf",
+      "name": "Tip Flowers",
+      "parent": "g04",
+      "enabled": true,
+      "seed": 8,
+      "props": {
+        "Mode": "Tip",
+        "Count": 3.0,
+        "First %": 20.0,
+        "Interval": 0.3,
+        "Rotation Jitter": 30.0,
+        "Position Jitter": 1.0,
+        "Size": {
+          "v": 0.464,
+          "var": 0.08352
+        },
+        "Spread": 0.55,
+        "Start Angle": {
+          "v": 20.0,
+          "var": 20.0
+        },
+        "Material": "flowers",
+        "Far Material": "",
+        "Mid Keep %": 70.0,
+        "Far Keep %": 40.0
+      }
+    }
+  ],
+  "forces": [],
+  "materials": {
+    "bark": {
+      "source": "stock",
+      "set": "oak/t_oak_bark/t_oak_bark",
+      "kind": "bark",
+      "tint": "#9a948c",
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "flowers": {
+      "source": "import",
+      "kind": "leaf",
+      "maps": {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/sl_tabebuia/flowers_b.color.png",
+        "opacityMap": "/terrano_project/textures/terrano_trees/sl_tabebuia/flowers_o.data.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/sl_tabebuia/flowers_nm.normal.png"
+      },
+      "tint": "#ffffff",
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "alphaRef": 110,
+      "cards": [
+        {
+          "quad": [
+            [
+              0.1289,
+              0.4883
+            ],
+            [
+              0.3438,
+              0.4883
+            ],
+            [
+              0.3438,
+              0.123
+            ],
+            [
+              0.1289,
+              0.123
+            ]
+          ],
+          "aspect": 0.5882,
+          "stem": 0.5585,
+          "area": 0.02042,
+          "blob": 0
+        },
+        {
+          "quad": [
+            [
+              0.1172,
+              0.9883
+            ],
+            [
+              0.3594,
+              0.9883
+            ],
+            [
+              0.3594,
+              0.6094
+            ],
+            [
+              0.1172,
+              0.6094
+            ]
+          ],
+          "aspect": 0.6392,
+          "stem": 0.5461,
+          "area": 0.01942,
+          "blob": 1
+        },
+        {
+          "quad": [
+            [
+              0.6387,
+              0.9863
+            ],
+            [
+              0.8613,
+              0.9863
+            ],
+            [
+              0.8613,
+              0.6094
+            ],
+            [
+              0.6387,
+              0.6094
+            ]
+          ],
+          "aspect": 0.5907,
+          "stem": 0.4991,
+          "area": 0.01836,
+          "blob": 2
+        },
+        {
+          "quad": [
+            [
+              0.6387,
+              0.4883
+            ],
+            [
+              0.8184,
+              0.4883
+            ],
+            [
+              0.8184,
+              0.1133
+            ],
+            [
+              0.6387,
+              0.1133
+            ]
+          ],
+          "aspect": 0.4792,
+          "stem": 0.6121,
+          "area": 0.01659,
+          "blob": 3
+        }
+      ]
+    },
+    "leaves": {
+      "source": "import",
+      "kind": "leaf",
+      "maps": {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/sl_tabebuia/leaves_b.color.png",
+        "opacityMap": "/terrano_project/textures/terrano_trees/sl_tabebuia/leaves_o.data.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/sl_tabebuia/leaves_nm.normal.png"
+      },
+      "tint": "#ffffff",
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "alphaRef": 110,
+      "cards": [
+        {
+          "quad": [
+            [
+              0.6055,
+              0.9863
+            ],
+            [
+              0.8672,
+              0.9863
+            ],
+            [
+              0.8672,
+              0.5938
+            ],
+            [
+              0.6055,
+              0.5938
+            ]
+          ],
+          "aspect": 0.6667,
+          "stem": 0.5538,
+          "area": 0.02832,
+          "blob": 0
+        },
+        {
+          "quad": [
+            [
+              0.127,
+              0.4863
+            ],
+            [
+              0.3789,
+              0.4863
+            ],
+            [
+              0.3789,
+              0.0879
+            ],
+            [
+              0.127,
+              0.0879
+            ]
+          ],
+          "aspect": 0.6324,
+          "stem": 0.4884,
+          "area": 0.02745,
+          "blob": 1
+        },
+        {
+          "quad": [
+            [
+              0.6426,
+              0.4883
+            ],
+            [
+              0.8789,
+              0.4883
+            ],
+            [
+              0.8789,
+              0.0996
+            ],
+            [
+              0.6426,
+              0.0996
+            ]
+          ],
+          "aspect": 0.608,
+          "stem": 0.457,
+          "area": 0.02685,
+          "blob": 2
+        },
+        {
+          "quad": [
+            [
+              0.1211,
+              0.9863
+            ],
+            [
+              0.3594,
+              0.9863
+            ],
+            [
+              0.3594,
+              0.5742
+            ],
+            [
+              0.1211,
+              0.5742
+            ]
+          ],
+          "aspect": 0.5782,
+          "stem": 0.5394,
+          "area": 0.02658,
+          "blob": 3
+        }
+      ]
+    }
+  },
+  "built": {
+    "generator": 2,
+    "items": [
+      "sl_tabebuia_v0",
+      "sl_tabebuia_v1",
+      "sl_tabebuia_v2"
+    ]
+  }
+}

@@ -1,0 +1,124 @@
+{
+  "trn_sl_na_sl7023_bark": {
+    "name": "trn_sl_na_sl7023_bark",
+    "mapTo": "trn_sl_na_sl7023_bark",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/assets/materials/tree/poplar/t_poplar_bark/t_poplar_bark_b.color.png",
+        "normalMap": "/assets/materials/tree/poplar/t_poplar_bark/t_poplar_bark_nm.normal.png",
+        "roughnessMap": "/assets/materials/tree/poplar/t_poplar_bark/t_poplar_bark_r.data.png",
+        "ambientOcclusionMap": "/assets/materials/tree/poplar/t_poplar_bark/t_poplar_bark_ao.data.png",
+        "baseColorFactor": [
+          0.6588,
+          0.5333,
+          0.4706,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "annotation": "NATURE",
+    "groundType": "WOOD",
+    "version": 1.5,
+    "persistentId": "77ff0c67-56d3-50d0-9ddf-45e5ae0216a7"
+  },
+  "trn_sl_na_sl7023_flowers": {
+    "name": "trn_sl_na_sl7023_flowers",
+    "mapTo": "trn_sl_na_sl7023_flowers",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/sl_na/flowers_b.color.png",
+        "opacityMap": "/terrano_project/textures/terrano_trees/sl_na/flowers_o.data.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/sl_na/flowers_nm.normal.png",
+        "baseColorFactor": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 110,
+    "alphaTest": true,
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "translucentBlendOp": "None",
+    "annotation": "NATURE",
+    "groundType": "LEAVES_THIN",
+    "version": 1.5,
+    "persistentId": "2b0b5e18-7621-5961-ba48-ba5c9752b9d8"
+  },
+  "trn_sl_na_sl7023_flush": {
+    "name": "trn_sl_na_sl7023_flush",
+    "mapTo": "trn_sl_na_sl7023_flush",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/sl_na/flush_b.color.png",
+        "opacityMap": "/terrano_project/textures/terrano_trees/sl_na/flush_o.data.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/sl_na/flush_nm.normal.png",
+        "baseColorFactor": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 110,
+    "alphaTest": true,
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "translucentBlendOp": "None",
+    "annotation": "NATURE",
+    "groundType": "LEAVES_THIN",
+    "version": 1.5,
+    "persistentId": "dc45c9e6-a40f-5e81-83e6-309bde2b1eab"
+  },
+  "trn_sl_na_sl7023_leaves": {
+    "name": "trn_sl_na_sl7023_leaves",
+    "mapTo": "trn_sl_na_sl7023_leaves",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/sl_na/leaves_b.color.png",
+        "opacityMap": "/terrano_project/textures/terrano_trees/sl_na/leaves_o.data.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/sl_na/leaves_nm.normal.png",
+        "baseColorFactor": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 110,
+    "alphaTest": true,
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "translucentBlendOp": "None",
+    "annotation": "NATURE",
+    "groundType": "LEAVES_THIN",
+    "version": 1.5,
+    "persistentId": "7768b93b-e2c3-5749-b6c5-142c4216f73a"
+  }
+}
