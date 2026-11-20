@@ -18,6 +18,7 @@ if "--no-cuda" in sys.argv:
     os.environ["TERRANO_NO_CUDA"] = "1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, HERE)
 
 import numpy as np  # noqa: E402
 from PIL import Image, ImageDraw  # noqa: E402
@@ -553,6 +554,59 @@ def Rural_County():
     return root
 
 
+@example("Sri Lankan Lowlands (custom trees)",
+         "Wet-zone lowland hills with a river, coconut groves on the low ground, village home gardens of "
+         "mango, breadfruit, neem and Na trees, Kumbuk along the river banks, and flowering trees (rain tree, "
+         "golden shower, yellow-flame, pink tabebuia, asoka) scattered through them. All twelve trees are "
+         "made with the Tree Editor at their real dimensions (checked against reference photos) and saved in "
+         "the project. Their leaf, flower and frond textures are rendered from 3D sprays at true size by "
+         "`examples/plant_painter.py`, which also paints the palm bark and fruit skins. Coconuts, mangoes, "
+         "breadfruit and pods are Fruit generator meshes, and the broadleaf bark reuses the game's own tree "
+         "bark, tinted per species.",
+         ["File > Tree Editor lists the twelve trees (sl_pol, sl_puwak, sl_na, ...): pick 'Human (1.9 m)' in "
+          "the toolbar to see them at scale, select a generator, change it and press Build to update every "
+          "Foliage node that names the tree.",
+          "Foliage Item Types name a tree (sl_amba), which stands for all its variants (sl_amba_v0..v2).",
+          "Fruits are Fruit generators (shape, length, bunch size, stalk, hang) with their own material slot; "
+          "flowers are Leaf generators on their own slots: disable Racemes in Ehela to see it out of bloom.",
+          "Golden shower racemes and the limp young leaves of Na, mango and asoka are leaf cards with Hang.",
+          "The palms are a Trunk with Frond generators at its tip (Mode: Tip); Frond Droop hangs the "
+          "leaflets from each rachis, and a second Frond generator adds the dead fronds.",
+          "Kumbuk grows only on the river banks: its Foliage node sits under a Water feature mask."])
+def Sri_Lankan_Lowlands():
+    import sri_lankan_trees
+    folder = os.path.join(HERE, "Sri_Lankan_Lowlands")
+    print("    building trees")
+    sri_lankan_trees.build_all(folder)
+    root = terrain(2000)
+    root.add_child(gen("Hills", {"Type": "Perlin Noise", "Scale": 900.0, "Amplitude": 28.0, "Seed": 1948}))
+    root.add_child(gen("Detail", {"Type": "Simplex Noise", "Scale": 160.0, "Amplitude": 4.0, "Seed": 7}))
+    root.add_child(flt("Erosion", {"Type": "Erosion"}))
+    root.add_child(P(named(WaterEntity(), "River"), {"Min Catchment (km2)": 0.15, "Lake Min Area (ha)": 1.5}))
+    root.add_child(P(named(RoadNetworkEntity(), "Roads"), {"A Count": 1, "B Count": 3, "C Count": 5, "Seed": 9}))
+    root.add_child(P(named(FoliageEntity(), "Coconut Groves"),
+                     {"Seed": 11, "Forest Coverage %": 45.0, "Patch Scale": 260.0,
+                      "Canopy Item Types": "sl_pol", "Canopy Density /ha": 110.0, "Canopy Spacing": 6.5,
+                      "Canopy Trunk Radius": 0.8, "Canopy Max Height %": 45.0, "Canopy Habitat": "Forest + Edge",
+                      "Rocks Enabled": False,
+                      "Small Trees Item Types": "sl_puwak, sl_ehela", "Small Trees Density /ha": 35.0,
+                      "Small Trees Max Height %": 50.0}))
+    root.add_child(P(named(FoliageEntity(), "Home Gardens"),
+                     {"Seed": 12, "Forest Coverage %": 50.0, "Patch Scale": 320.0,
+                      "Canopy Item Types": "sl_amba, sl_del, sl_kohomba, sl_na, sl_mara",
+                      "Canopy Density /ha": 140.0, "Canopy Spacing": 7.0, "Canopy Min Height %": 40.0,
+                      "Small Trees Item Types": "sl_asoka, sl_tabebuia, sl_kaha_mara, sl_ehela, sl_puwak",
+                      "Small Trees Density /ha": 60.0, "Small Trees Min Height %": 35.0,
+                      "Rocks Enabled": False}))
+    banks = P(named(FoliageEntity(), "Kumbuk Banks"),
+              {"Seed": 13, "Forest Coverage %": 95.0, "Canopy Item Types": "sl_kumbuk",
+               "Canopy Density /ha": 60.0, "Canopy Spacing": 9.0, "Canopy Habitat": "Anywhere",
+               "Small Trees Enabled": False, "Clutter Enabled": False, "Rocks Enabled": False})
+    root.add_child(mask("River Banks", {"Type": "Feature", "Feature Type": "Water"}, [banks]))
+    root.add_child(named(GroundCoverEntity(), "Ground Cover"))
+    return root
+
+
 # ---------------------------------------------------------------------------
 # Preview rendering
 # ---------------------------------------------------------------------------
@@ -638,15 +692,35 @@ def write_readme(results):
              "`python examples/build_examples.py` from the repo root.", ""]
     by_key = {r["key"]: r for r in results}
     for key, title, blurb, tips, _fn in EXAMPLES:
-        r = by_key[key]
-        lines += [f"## {title}", "", f"![{title}]({key}/preview.png)", "", blurb, "",
-                  f"`{key}/{key}.terrano`: {r['size'] / 1000:g} km map at {r['res']}x{r['res']}, "
-                  f"heights {r['height'][0]:.0f} to {r['height'][1]:.0f} m.", ""]
-        if r["stats"]:
-            lines += ["Generates: " + "; ".join(r["stats"]) + ".", ""]
-        lines += ["Things to try:", ""] + [f"- {t}" for t in tips] + [""]
+        lines += readme_section(by_key[key], title, blurb, tips)
     with open(os.path.join(HERE, "README.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
+
+
+def readme_section(r, title, blurb, tips):
+    key = r["key"]
+    lines = [f"## {title}", "", f"![{title}]({key}/preview.png)", "", blurb, "",
+             f"`{key}/{key}.terrano`: {r['size'] / 1000:g} km map at {r['res']}x{r['res']}, "
+             f"heights {r['height'][0]:.0f} to {r['height'][1]:.0f} m.", ""]
+    if r["stats"]:
+        lines += ["Generates: " + "; ".join(r["stats"]) + ".", ""]
+    return lines + ["Things to try:", ""] + [f"- {t}" for t in tips] + [""]
+
+
+def update_readme(results):
+    """Replace (or add, in EXAMPLES order) the README sections of the examples just built."""
+    path = os.path.join(HERE, "README.md")
+    with open(path, encoding="utf-8") as f:
+        head, *parts = f.read().split("\n## ")
+    sections = {p.split("\n", 1)[0].strip(): "## " + p.rstrip("\n") + "\n" for p in parts}
+    by_key = {r["key"]: r for r in results}
+    for key, title, blurb, tips, _fn in EXAMPLES:
+        if key in by_key:
+            sections[title] = "\n".join(readme_section(by_key[key], title, blurb, tips))
+    titles = [e[1] for e in EXAMPLES]
+    order = [t for t in titles if t in sections] + [t for t in sections if t not in titles]
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(head.rstrip("\n") + "\n\n" + "\n".join(sections[t] for t in order))
 
 
 if __name__ == "__main__":
@@ -656,5 +730,7 @@ if __name__ == "__main__":
         if only and key not in only:
             continue
         results.append(build(key, title, fn))
-    if not only:
+    if only:
+        update_readme(results)       # rebuilding some examples keeps the others' sections
+    else:
         write_readme(results)

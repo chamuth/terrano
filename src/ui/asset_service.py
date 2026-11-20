@@ -53,7 +53,7 @@ class _ScanThread(QThread):
 
 
 # Bump when thumbnails are drawn differently (the disk cache is keyed on it)
-THUMB_VERSION = 2
+THUMB_VERSION = 3
 
 
 class AssetService(QObject):
@@ -169,6 +169,10 @@ class AssetService(QObject):
         if not self.scanned:
             return "unscanned", None
         a = self.catalog.resolve(spec, value)
+        if a is None and "forest_item" in str(spec):
+            from src.trees.library import registered       # a project tree stands for its variants
+            items = registered().get(value)
+            a = self.catalog.resolve(spec, items[0]) if items else None
         if a is None:
             return "missing", None
         return ("mod" if a.is_mod else "ok"), a
@@ -351,7 +355,7 @@ def render_shape_image(catalog, shape, size=THUMB):
     az, el = np.radians(35.0), np.radians(25.0)
     right = np.array([np.cos(az), np.sin(az), 0.0])
     fwd = np.array([-np.sin(az) * np.cos(el), np.cos(az) * np.cos(el), np.sin(el)])  # towards camera
-    up = np.cross(fwd, right)
+    up = np.cross(right, fwd)              # z up stays up on screen
     mn, mx = tri.reshape(-1, 3).min(0), tri.reshape(-1, 3).max(0)
     centre = (mn + mx) / 2
     rel = tri - centre

@@ -214,6 +214,7 @@ class EditorWindow(QMainWindow):
         self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.dock_assets)
         self.project_manager.resource_manager.resources_changed.connect(
             lambda: self.asset_service.set_project_dir(self.project_manager.current_project_path))
+        self.project_manager.resource_manager.resources_changed.connect(self._register_trees)
         self.asset_service.scan_progress.connect(self._on_asset_scan_progress)
         self.asset_service.catalog_changed.connect(self._on_assets_indexed)
 
@@ -309,6 +310,8 @@ class EditorWindow(QMainWindow):
                                    "Export the heightmap, masks, roads, foliage and ground cover")
         self.import_asset_action = A("&Import Asset...", "import", self.import_asset_dialog,
                                      tip="Import a model, terrain material or forest item into the project")
+        self.tree_editor_action = A("&Tree Editor...", "foliage", self.tree_editor_dialog,
+                                    tip="Design procedural trees and build them into the project's assets")
         self.new_level_action = A("Create BeamNG &Level...", "package", self.create_beamng_level_dialog,
                                   "Ctrl+Shift+B", "Build a complete BeamNG level from this project")
         self.beamng_action = A("Export into Existing &BeamNG Level...", "export", self.export_beamng_dialog,
@@ -317,7 +320,8 @@ class EditorWindow(QMainWindow):
         for act in (self.new_action, self.open_action, self.save_action, self.save_as_action):
             file_menu.addAction(act)
         file_menu.addSeparator()
-        for act in (self.export_all_action, self.import_asset_action, self.new_level_action, self.beamng_action):
+        for act in (self.export_all_action, self.import_asset_action, self.tree_editor_action, self.new_level_action,
+                    self.beamng_action):
             file_menu.addAction(act)
         file_menu.addSeparator()
         self.recent_menu = file_menu.addMenu(icons.icon("recent"), "Open &Recent")
@@ -1211,6 +1215,31 @@ class EditorWindow(QMainWindow):
                 lines.append((rgba, np.column_stack([xz[:, 0], y, xz[:, 1]])))
         handles, handle_lines = (self.active_editor or self.road_editor).overlay(vp.terrain_height)
         vp.set_road_overlay(lines, dests, handles, handle_lines)
+
+    def _register_trees(self):
+        """Project trees become usable by name in Foliage item types (src/trees/library.py)."""
+        from src.trees.library import register_project
+        register_project(self.project_manager.current_project_path)
+
+    def tree_editor_dialog(self):
+        from src.ui.tree_editor import TreeEditorDialog
+        if not self.project_manager.current_project_path:
+            QMessageBox.information(self, "Tree Editor", "Save the project first: trees are stored in the "
+                                    "project folder.")
+            return
+        dlg = getattr(self, "_tree_editor", None)
+        if dlg is None or dlg.project != self.project_manager.current_project_path:
+            if dlg is not None:
+                dlg.deleteLater()
+            dlg = self._tree_editor = TreeEditorDialog(self)
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
+
+    def on_trees_changed(self):
+        """A tree was built or deleted: refresh what shows forest items (the asset rescan follows)."""
+        if hasattr(self, "schedule_real_preview"):
+            self.schedule_real_preview()
 
     def import_asset_dialog(self):
         from src.ui.dialogs.import_asset import ImportAssetDialog

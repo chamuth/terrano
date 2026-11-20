@@ -1,0 +1,314 @@
+{
+  "name": "sl_pol",
+  "label": "Pol (coconut palm)",
+  "species": "oak",
+  "variants": 3,
+  "seed": 7,
+  "uid": "sl6be7",
+  "generator": 2,
+  "format": 2,
+  "generators": [
+    {
+      "id": "g00",
+      "type": "Tree",
+      "name": "Tree",
+      "parent": null,
+      "enabled": true,
+      "seed": 0,
+      "props": {
+        "Sink": 0.3,
+        "Collision Height": 8.0
+      }
+    },
+    {
+      "id": "g01",
+      "type": "Branch",
+      "name": "Trunk",
+      "parent": "g00",
+      "enabled": true,
+      "seed": 1,
+      "props": {
+        "Mode": "Parent",
+        "Count": 1.0,
+        "Azimuth": "Random",
+        "Rotation Jitter": 0.0,
+        "Length": {
+          "v": 17.0,
+          "var": 1.7000000000000002
+        },
+        "Start Angle": {
+          "v": 10.0,
+          "var": 5.0
+        },
+        "Gravity": 0.0,
+        "Rise": {
+          "v": 0.035,
+          "curve": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        "Noise": 0.05,
+        "Radius": {
+          "v": 0.16,
+          "var": 0.0128
+        },
+        "Radius %": 0.0,
+        "Radius By Length": 0.0,
+        "Taper": 0.25,
+        "Flare": 0.9,
+        "Flare Height": 0.9,
+        "Wind Weight": 0.0,
+        "Sides": 10,
+        "Mid Sides": 7,
+        "Far Sides": 5,
+        "Segments": 24,
+        "Mid Segments": 10,
+        "Far Segments": 5
+      }
+    },
+    {
+      "id": "g02",
+      "type": "Frond",
+      "name": "Fronds",
+      "parent": "g01",
+      "enabled": true,
+      "seed": 2,
+      "props": {
+        "Mode": "Tip",
+        "Count": {
+          "v": 28.0,
+          "var": 3.0
+        },
+        "Rotation Jitter": 12.0,
+        "Length": {
+          "v": 5.0,
+          "var": 0.8
+        },
+        "Start Angle": {
+          "v": 72.0,
+          "var": 38.0
+        },
+        "Gravity": {
+          "v": 2.6,
+          "var": 0.4,
+          "curve": [
+            [
+              0.0,
+              0.3
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        "Noise": 0.04,
+        "Radius": 0.05,
+        "Radius %": 0.0,
+        "Radius By Length": 0.0,
+        "Frond Width": {
+          "v": 2.0,
+          "curve": [
+            [
+              0.0,
+              0.08
+            ],
+            [
+              0.12,
+              0.7
+            ],
+            [
+              0.5,
+              1.0
+            ],
+            [
+              0.85,
+              0.7
+            ],
+            [
+              1.0,
+              0.12
+            ]
+          ]
+        },
+        "Frond Fold": 40.0,
+        "Frond Droop": 1.3,
+        "Material": "fronds",
+        "Wind Weight": 0.9,
+        "Segments": 12,
+        "Mid Segments": 6,
+        "Far Segments": 3,
+        "Far Keep %": 70.0
+      }
+    },
+    {
+      "id": "g03",
+      "type": "Frond",
+      "name": "Dry Fronds",
+      "parent": "g01",
+      "enabled": true,
+      "seed": 3,
+      "props": {
+        "Mode": "Tip",
+        "Count": {
+          "v": 4.0,
+          "var": 2.0
+        },
+        "Azimuth": "Random",
+        "Length": {
+          "v": 4.2,
+          "var": 0.6
+        },
+        "Start Angle": {
+          "v": 140.0,
+          "var": 15.0
+        },
+        "Noise": 0.05,
+        "Radius": 0.04,
+        "Radius %": 0.0,
+        "Radius By Length": 0.0,
+        "Taper": 0.8,
+        "Frond Width": {
+          "v": 1.4,
+          "curve": [
+            [
+              0.0,
+              0.1
+            ],
+            [
+              0.2,
+              0.8
+            ],
+            [
+              0.6,
+              1.0
+            ],
+            [
+              1.0,
+              0.15
+            ]
+          ]
+        },
+        "Frond Fold": 55.0,
+        "Frond Droop": 1.4,
+        "Material": "fronds_dry",
+        "Wind Weight": 0.6,
+        "Segments": 8,
+        "Mid Segments": 4,
+        "Mid Keep %": 60.0,
+        "Far Keep %": 0.0
+      }
+    },
+    {
+      "id": "g04",
+      "type": "Fruit",
+      "name": "Coconuts",
+      "parent": "g01",
+      "enabled": true,
+      "seed": 4,
+      "props": {
+        "Count": 3.0,
+        "Interval": 1.0,
+        "First %": 95.0,
+        "Last %": 99.0,
+        "Shape": "Ovoid",
+        "Length": {
+          "v": 0.27,
+          "var": 0.0324
+        },
+        "Width %": 85.0,
+        "Cluster": 5,
+        "Cluster Spread": 1.6,
+        "Stalk": 0.25,
+        "Hang": 0.55,
+        "Fruit Sides": 9,
+        "Mid Keep %": 60.0
+      }
+    }
+  ],
+  "forces": [],
+  "materials": {
+    "bark": {
+      "source": "import",
+      "kind": "bark",
+      "maps": {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/sl_pol/bark_b.color.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/sl_pol/bark_nm.normal.png"
+      },
+      "tint": "#ffffff",
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "fronds": {
+      "source": "import",
+      "kind": "leaf",
+      "maps": {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/sl_pol/fronds_b.color.png",
+        "opacityMap": "/terrano_project/textures/terrano_trees/sl_pol/fronds_o.data.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/sl_pol/fronds_nm.normal.png"
+      },
+      "tint": "#ffffff",
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "alphaRef": 110
+    },
+    "fronds_dry": {
+      "source": "import",
+      "kind": "leaf",
+      "maps": {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/sl_pol/fronds_dry_b.color.png",
+        "opacityMap": "/terrano_project/textures/terrano_trees/sl_pol/fronds_dry_o.data.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/sl_pol/fronds_dry_nm.normal.png"
+      },
+      "tint": "#ffffff",
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "alphaRef": 110
+    },
+    "fruit": {
+      "source": "import",
+      "kind": "fruit",
+      "maps": {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/sl_pol/fruit_b.color.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/sl_pol/fruit_nm.normal.png"
+      },
+      "tint": "#ffffff",
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  },
+  "wind": {
+    "windScale": 0.6,
+    "trunkBendScale": 0.1,
+    "branchAmp": 0.08,
+    "detailAmp": 0.25,
+    "detailFreq": 2.5
+  },
+  "built": {
+    "generator": 2,
+    "items": [
+      "sl_pol_v0",
+      "sl_pol_v1",
+      "sl_pol_v2"
+    ]
+  }
+}

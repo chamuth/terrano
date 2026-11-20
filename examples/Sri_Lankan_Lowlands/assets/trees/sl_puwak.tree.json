@@ -1,0 +1,280 @@
+{
+  "name": "sl_puwak",
+  "label": "Puwak (areca palm)",
+  "species": "oak",
+  "variants": 3,
+  "seed": 7,
+  "uid": "sl203a",
+  "generator": 2,
+  "format": 2,
+  "generators": [
+    {
+      "id": "g00",
+      "type": "Tree",
+      "name": "Tree",
+      "parent": null,
+      "enabled": true,
+      "seed": 0,
+      "props": {
+        "Sink": 0.25,
+        "Collision Height": 6.0
+      }
+    },
+    {
+      "id": "g01",
+      "type": "Branch",
+      "name": "Trunk",
+      "parent": "g00",
+      "enabled": true,
+      "seed": 1,
+      "props": {
+        "Mode": "Parent",
+        "Count": 1.0,
+        "Azimuth": "Random",
+        "Rotation Jitter": 0.0,
+        "Length": {
+          "v": 12.5,
+          "var": 1.25
+        },
+        "Start Angle": {
+          "v": 1.5,
+          "var": 0.75
+        },
+        "Gravity": 0.0,
+        "Rise": {
+          "v": 0.01,
+          "curve": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        "Noise": 0.02,
+        "Radius": {
+          "v": 0.075,
+          "var": 0.006
+        },
+        "Radius %": 0.0,
+        "Radius By Length": 0.0,
+        "Taper": 0.15,
+        "Flare": 0.25,
+        "Flare Height": 0.4,
+        "Wind Weight": 0.0,
+        "Sides": 8,
+        "Mid Sides": 6,
+        "Far Sides": 4,
+        "Segments": 14,
+        "Mid Segments": 6,
+        "Far Segments": 3
+      }
+    },
+    {
+      "id": "g02",
+      "type": "Branch",
+      "name": "Crownshaft",
+      "parent": "g01",
+      "enabled": true,
+      "seed": 2,
+      "props": {
+        "Mode": "Tip",
+        "Count": 1.0,
+        "Length": {
+          "v": 1.3,
+          "var": 0.15
+        },
+        "Start Angle": 0.0,
+        "Gravity": 0.0,
+        "Noise": 0.0,
+        "Radius %": 100.0,
+        "Radius By Length": 0.0,
+        "Taper": 0.2,
+        "Flare": 0.25,
+        "Flare Height": 0.6,
+        "Material": "crownshaft",
+        "Wind Weight": 0.1,
+        "Sides": 8,
+        "Mid Sides": 6,
+        "Far Sides": 4,
+        "Segments": 3
+      }
+    },
+    {
+      "id": "g03",
+      "type": "Frond",
+      "name": "Fronds",
+      "parent": "g02",
+      "enabled": true,
+      "seed": 3,
+      "props": {
+        "Mode": "Tip",
+        "Count": {
+          "v": 9.0,
+          "var": 1.5
+        },
+        "Length": {
+          "v": 2.4,
+          "var": 0.3
+        },
+        "Start Angle": {
+          "v": 30.0,
+          "var": 22.0
+        },
+        "Gravity": {
+          "v": 3.0,
+          "curve": [
+            [
+              0.0,
+              0.7
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        "Noise": 0.03,
+        "Radius": 0.025,
+        "Radius %": 0.0,
+        "Radius By Length": 0.0,
+        "Taper": 0.8,
+        "Frond Width": {
+          "v": 1.05,
+          "curve": [
+            [
+              0.0,
+              0.1
+            ],
+            [
+              0.15,
+              0.85
+            ],
+            [
+              0.6,
+              1.0
+            ],
+            [
+              1.0,
+              0.5
+            ]
+          ]
+        },
+        "Frond Fold": 35.0,
+        "Frond Droop": 1.6,
+        "Material": "fronds",
+        "Wind Weight": 0.85,
+        "Segments": 9,
+        "Mid Segments": 5,
+        "Far Segments": 3,
+        "Far Keep %": 80.0
+      }
+    },
+    {
+      "id": "g04",
+      "type": "Fruit",
+      "name": "Nut Bunches",
+      "parent": "g01",
+      "enabled": true,
+      "seed": 4,
+      "props": {
+        "Count": 2.0,
+        "Interval": 1.0,
+        "First %": 97.0,
+        "Last %": 99.5,
+        "Shape": "Ovoid",
+        "Length": {
+          "v": 0.05,
+          "var": 0.006
+        },
+        "Width %": 78.0,
+        "Cluster": 18,
+        "Cluster Spread": 4.0,
+        "Stalk": 0.22,
+        "Hang": 0.75,
+        "Fruit Sides": 5,
+        "Fruit Rings": 4,
+        "Mid Keep %": 30.0
+      }
+    }
+  ],
+  "forces": [],
+  "materials": {
+    "bark": {
+      "source": "import",
+      "kind": "bark",
+      "maps": {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/sl_puwak/bark_b.color.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/sl_puwak/bark_nm.normal.png"
+      },
+      "tint": "#ffffff",
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "crownshaft": {
+      "source": "import",
+      "kind": "bark",
+      "maps": {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/sl_puwak/crownshaft_b.color.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/sl_puwak/crownshaft_nm.normal.png"
+      },
+      "tint": "#ffffff",
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "fronds": {
+      "source": "import",
+      "kind": "leaf",
+      "maps": {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/sl_puwak/fronds_b.color.png",
+        "opacityMap": "/terrano_project/textures/terrano_trees/sl_puwak/fronds_o.data.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/sl_puwak/fronds_nm.normal.png"
+      },
+      "tint": "#ffffff",
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "alphaRef": 110
+    },
+    "fruit": {
+      "source": "import",
+      "kind": "fruit",
+      "maps": {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/sl_puwak/fruit_b.color.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/sl_puwak/fruit_nm.normal.png"
+      },
+      "tint": "#ffffff",
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  },
+  "wind": {
+    "windScale": 0.6,
+    "trunkBendScale": 0.1,
+    "branchAmp": 0.08,
+    "detailAmp": 0.25,
+    "detailFreq": 2.5
+  },
+  "built": {
+    "generator": 2,
+    "items": [
+      "sl_puwak_v0",
+      "sl_puwak_v1",
+      "sl_puwak_v2"
+    ]
+  }
+}

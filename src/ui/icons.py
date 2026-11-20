@@ -123,6 +123,19 @@ GLYPHS["overlay_road"] = GLYPHS["road"]
 GLYPHS["overlay_foliage"] = GLYPHS["foliage"]
 GLYPHS["overlay_water"] = GLYPHS["water"]
 GLYPHS["overlay_roadside"] = GLYPHS["roadside"]
+# Tree editor generators and tools
+GLYPHS["tree_root"] = '<path d="M12 21V11M12 14l-4-3M12 12l4-4"/><path d="M5 21h14"/>'
+GLYPHS["branch"] = '<path d="M6 21C6 14 9 9 18 4"/><path d="M8.5 13.5L4 11M11 9.5l1-5"/>'
+GLYPHS["leaf"] = '<path d="M5 19C5 10 10 5 20 4c-1 10-6 15-15 15z"/><path d="M5 19l8-8"/>'
+GLYPHS["frond"] = '<path d="M5 20c3-7 7-12 15-16"/><path d="M8 15l-3-4M8 15l5 1M11 11L9 6M11 11l5 0M14 8l-1-4M14 8h5"/>'
+GLYPHS["cap"] = '<path d="M7 20v-9a5 5 0 0 1 10 0v9"/><path d="M7 15h10"/>'
+GLYPHS["knot"] = '<path d="M9 3v18M15 3v18"/><ellipse cx="12" cy="12" rx="5" ry="3.5"/>'
+GLYPHS["roots"] = '<path d="M12 3v9"/><path d="M12 12c-1 3-4 5-8 6M12 12c1 3 4 5 8 6M12 12v8"/><path d="M3 13h18"/>'
+GLYPHS["fruit"] = '<path d="M12 3v4"/><circle cx="12" cy="14" r="6.5"/><path d="M12 7c2-2 4-2 6-1"/>'
+GLYPHS["force"] = '<path d="M3 12h15M13 6l6 6-6 6"/><path d="M3 6h6M3 18h6"/>'
+GLYPHS["curve"] = '<path d="M3 20h18M4 3v17"/><path d="M4 18c5 0 6-12 10-12s4 6 6 6"/>'
+GLYPHS["dice"] = ('<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1"/>'
+                  '<circle cx="15" cy="15" r="1"/><circle cx="15" cy="9" r="1"/><circle cx="9" cy="15" r="1"/>')
 
 # EntityType name -> (glyph, accent colour, label)
 NODE_STYLES = {
