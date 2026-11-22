@@ -92,6 +92,7 @@ class EditorWindow(QMainWindow):
         self.root_terrain.changed.connect(self.schedule_update)
         # Also mark dirty on property changes
         self.root_terrain.changed.connect(self.mark_dirty)
+        self.root_terrain.media_changed.connect(self.mark_dirty)
 
         # Also need to listen to undo stack for changes?
         # Undo/Redo modifies scene -> triggers signals -> marks dirty.
@@ -194,6 +195,16 @@ class EditorWindow(QMainWindow):
         # Tabify Export with Inspector
         self.tabifyDockWidget(self.dock_inspector, self.dock_export)
 
+        # 3b'. Level Media (Dock Right, tabbed with Export): pictures and spawn points for Create Level
+        from src.ui.panels.level_media_panel import LevelMediaPanel
+        self.dock_level_media = QDockWidget("Level Media", self)
+        self.dock_level_media.setObjectName("LevelMedia")
+        self.level_media_panel = LevelMediaPanel(self)
+        self.dock_level_media.setWidget(self.level_media_panel)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.dock_level_media)
+        self.tabifyDockWidget(self.dock_export, self.dock_level_media)
+        self.dock_inspector.raise_()
+
         # 3c. Resources (Dock Left, Tabbed with Hierarchy usually or Bottom)
         self.dock_resources = QDockWidget("Resources", self)
         self.dock_resources.setObjectName("Resources")
@@ -234,7 +245,8 @@ class EditorWindow(QMainWindow):
 
         for dock, glyph in ((self.dock_viewport_3d, "viewport_3d"), (self.dock_viewport_2d, "viewport_2d"),
                             (self.dock_hierarchy, "hierarchy"), (self.dock_inspector, "properties"),
-                            (self.dock_export, "export"), (self.dock_resources, "preset"),
+                            (self.dock_export, "export"), (self.dock_level_media, "camera"),
+                            (self.dock_resources, "preset"),
                             (self.dock_assets, "library"), (self.dock_history, "history")):
             dock.setWindowIcon(icons.icon(glyph))
             dock.toggleViewAction().setIcon(icons.icon(glyph))
@@ -285,6 +297,19 @@ class EditorWindow(QMainWindow):
         if state and geom:
             self.restoreState(state)
             self.restoreGeometry(geom)
+            self._place_new_docks(state)
+
+    def _place_new_docks(self, state):
+        """Docks added after a saved layout was made (missing from its state) go to their default
+        place instead of wherever Qt leaves them."""
+        try:
+            raw = bytes(state)
+        except TypeError:
+            return
+        if "LevelMedia".encode("utf-16-be") not in raw:
+            self.dock_level_media.setFloating(False)
+            self.tabifyDockWidget(self.dock_export, self.dock_level_media)
+            self.dock_inspector.raise_()
 
     def _action(self, text, glyph=None, slot=None, shortcut=None, tip=None, checkable=False):
         act = QAction(text, self)
@@ -416,7 +441,7 @@ class EditorWindow(QMainWindow):
 
     def _docks(self):
         return (self.dock_viewport_3d, self.dock_viewport_2d, self.dock_hierarchy, self.dock_inspector,
-                self.dock_export, self.dock_resources, self.dock_history, self.dock_assets)
+                self.dock_export, self.dock_level_media, self.dock_resources, self.dock_history, self.dock_assets)
 
     def update_window_menu(self):
         self.window_menu.clear()
@@ -474,6 +499,7 @@ class EditorWindow(QMainWindow):
         if state and geom:
             self.restoreState(state)
             self.restoreGeometry(geom)
+            self._place_new_docks(state)
             self.status_label.setText(f"Layout '{name}' loaded.")
         else:
             self.status_label.setText(f"Error loading layout '{name}'.")
@@ -484,10 +510,42 @@ class EditorWindow(QMainWindow):
         # Refresh menu handled by aboutToShow
 
     def show_about(self):
+        import platform
+        from PyQt6.QtCore import QT_VERSION_STR, PYQT_VERSION_STR
+        from src import version as v
+        from src.core import backend
+        if backend.HAS_CUPY:
+            try:
+                import cupy
+                name = cupy.cuda.runtime.getDeviceProperties(0)["name"]
+                name = name.decode() if isinstance(name, bytes) else name
+                compute = f"GPU (CUDA) &middot; {name}"
+            except Exception:
+                compute = "GPU (CUDA)"
+        else:
+            compute = "CPU (NumPy)"
+
+        def link(url, text):
+            return f'<a href="{url}">{text}</a>'
+
         box = QMessageBox(self)
         box.setWindowTitle("About Terrano")
-        box.setIconPixmap(icons.icon("terrain", icons.NODE_STYLES["ROOT"][1]).pixmap(48, 48))
-        box.setText("<b>Terrano</b><br>Procedural terrain, roads, water and foliage for BeamNG.drive.")
+        box.setIconPixmap(icons.app_icon().pixmap(96, 96))
+        box.setTextFormat(Qt.TextFormat.RichText)
+        box.setText(
+            f"<h2 style='margin-bottom: 0'>Terrano</h2>"
+            f"<p style='margin-top: 2px'>Version {v.__version__}</p>"
+            "<p>Procedural terrain editor for BeamNG.drive: heightmaps, erosion, roads, rivers and lakes, "
+            "settlements, foliage, procedural trees and ground cover, exported as ready-to-drive levels.</p>"
+            f"<p>Created by <b>{v.AUTHOR}</b><br>"
+            f"{link(v.GITHUB_URL, 'GitHub')} &nbsp;&middot;&nbsp; "
+            f"{link(v.INSTAGRAM_URL, 'Instagram')} &nbsp;&middot;&nbsp; "
+            f"{link(v.REPO_URL, 'Source code')}</p>")
+        box.setInformativeText(
+            f"<small>Compute: {compute}<br>"
+            f"Python {platform.python_version()} &middot; Qt {QT_VERSION_STR} &middot; PyQt {PYQT_VERSION_STR}"
+            f"<br>{platform.system()} {platform.release()}</small>")
+        box.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)   # opens links
         box.exec()
 
     def show_shortcuts(self):
@@ -595,7 +653,28 @@ class EditorWindow(QMainWindow):
         self.sky_combo.setToolTip("Sky preset for the preview (Create BeamNG Level uses the one chosen there)")
         self.sky_combo.currentTextChanged.connect(lambda _t: self.schedule_real_preview())
         h.addWidget(self.sky_combo)
-        self.real_controls += [self.fly_btn, self.eye_btn, layers, image, self.sky_combo]
+        capture = tool("Capture", "camera", "Level pictures and spawn points for Create BeamNG Level (Level Media "
+                       "panel)", checkable=False)
+        capture.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        cmenu = QMenu(capture)
+        cmenu.addAction(icons.icon("camera"), "Add Level Picture",
+                        lambda: self._level_media_action("capture_preview"))
+        cmenu.addAction(icons.icon("spawn"), "Add Spawn Point Here", lambda: self._level_media_action("add_spawn"))
+        cmenu.addSeparator()
+        cmenu.addAction(icons.icon("refresh"), "Retake Selected Level Picture",
+                        lambda: self._level_media_action("retake_preview"))
+        cmenu.addAction(icons.icon("image"), "Capture Selected Spawn Point's Picture",
+                        lambda: self._level_media_action("capture_spawn_picture"))
+        cmenu.addSeparator()
+        guide = cmenu.addAction("Frame Guide")
+        guide.setCheckable(True)
+        guide.setChecked(self.settings.value("real/frame_guide", "false") == "true")
+        guide.setToolTip("Dim the view outside what a level picture contains (4:3)")
+        guide.toggled.connect(lambda on: (self.settings.setValue("real/frame_guide", "true" if on else "false"),
+                                          self._update_frame_guide()))
+        self.frame_guide_action = guide
+        capture.setMenu(cmenu)
+        self.real_controls += [self.fly_btn, self.eye_btn, layers, image, self.sky_combo, capture]
         h.addStretch(1)
         for w in self.real_controls:
             w.setVisible(False)
@@ -677,6 +756,7 @@ class EditorWindow(QMainWindow):
                     self.real_viewport.image_settings[key] = self._image_setting(key)
                 self.view_stack.addWidget(self.real_viewport)
                 self._sync_real_camera()
+                self._update_frame_guide()
             sky = (getattr(self.root_terrain, "beamng_level", None) or {}).get("sky")
             if sky and not getattr(self, "_sky_from_project", False):
                 self.sky_combo.blockSignals(True)
@@ -696,6 +776,19 @@ class EditorWindow(QMainWindow):
             w.setVisible(mode == "real")
         self.mode_real_btn.setChecked(mode == "real")
         self.mode_editor_btn.setChecked(mode != "real")
+
+    def _level_media_action(self, name):
+        """Run a Level Media panel action from the Real toolbar (and show the panel)."""
+        self.dock_level_media.show()
+        self.dock_level_media.raise_()
+        getattr(self.level_media_panel, name)()
+
+    def _update_frame_guide(self):
+        rv = self.real_viewport
+        if rv is None:
+            return
+        action = getattr(self, "frame_guide_action", None)
+        rv.set_frame_guide(action is not None and action.isChecked())
 
     def _sync_real_camera(self):
         cam = self.viewport_3d.view.camera
@@ -1578,9 +1671,11 @@ class EditorWindow(QMainWindow):
         self.root_terrain.structure_changed.connect(self.mark_dirty)
         self.root_terrain.changed.connect(self.schedule_update)
         self.root_terrain.changed.connect(self.mark_dirty)
+        self.root_terrain.media_changed.connect(self.mark_dirty)
 
         # Update Panels
         self.hierarchy.set_root(self.root_terrain)
+        self.level_media_panel.set_root(self.root_terrain)
         self.inspector.set_entity(None) # Deselect
 
         # Reset Render Data

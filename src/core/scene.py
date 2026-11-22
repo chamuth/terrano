@@ -351,6 +351,8 @@ class Entity(QObject):
 
 
 class TerrainEntity(Entity):
+    media_changed = pyqtSignal()     # level_media edited (pictures, spawn points): nothing regenerates
+
     def __init__(self):
         super().__init__("Terrain", entity_type=EntityType.ROOT)
         # Resolution as options
@@ -372,13 +374,29 @@ class TerrainEntity(Entity):
 
         # Last File > Create BeamNG Level settings (title, id, output, content), saved with the project
         self.beamng_level = {}
+        # Hand-picked level pictures and spawn points (src/core/level_media.py), saved with the project
+        from src.core.level_media import LevelMedia
+        self.level_media = LevelMedia()
 
     def get_extra_data(self):
-        return {"beamng_level": dict(self.beamng_level)} if self.beamng_level else None
+        data = {}
+        if self.beamng_level:
+            data["beamng_level"] = dict(self.beamng_level)
+        if not self.level_media.is_empty():
+            data["level_media"] = self.level_media.to_data()
+        return data or None
 
     def set_extra_data(self, data):
+        from src.core.level_media import LevelMedia
         level = (data or {}).get("beamng_level")
         self.beamng_level = dict(level) if isinstance(level, dict) else {}
+        self.level_media = LevelMedia.from_data((data or {}).get("level_media"))
+
+    def save_data(self, project_path):
+        self.level_media.save(project_path)
+
+    def load_data(self, project_path):
+        self.level_media.load(project_path)
 
     def on_process(self, heightmap, mask, terrain_size):
         # Base terrain just clears the heightmap to base height

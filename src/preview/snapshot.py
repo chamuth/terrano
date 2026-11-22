@@ -85,14 +85,46 @@ def level_shots(scene, spawn_xyz=None, spawn_dir=None, roads=()):
         shots["bend_aerial"] = aerial(float(bend[0]), float(bend[1]))
     if spawn_xyz is None:
         return shots
+    shots["spawn"] = spawn_eye(scene, spawn_xyz, spawn_dir)
+    return shots
+
+
+def spawn_eye(scene, spawn_xyz, spawn_dir=None):
+    """Eye-height camera a few metres behind a spawn (BeamNG x, y), looking along `spawn_dir`
+    (BeamNG (dx, dy)), so the road ahead fills the lower half."""
+    sx, sy = float(spawn_xyz[0]), float(spawn_xyz[1])
     d = np.asarray(spawn_dir if spawn_dir is not None else (0.0, 1.0), np.float64)
     d = d / max(np.linalg.norm(d), 1e-9)
-    # a few metres behind the spawn, so the road ahead fills the lower half
     eye = cam_mod.Camera(mode="fly", position=(sx - d[0] * 6.0, sy - d[1] * 6.0, 0.0), yaw=_heading(d[0], d[1]),
                          pitch=-3.0, eye_height=True, fov=60.0)
     eye.position = tuple(eye.clamp(eye.position, lambda x, y: scene.drive_height(x, y)))
-    shots["spawn"] = eye
-    return shots
+    return eye
+
+
+def render_still(renderer, ctx, cam, W, H, fbo, now=0.0, deadline=None):
+    """
+    Render `cam` into `fbo` (W x H) until the renderer has nothing left to load (or `deadline`,
+    a time.time() value, passes), then settle TAA and exposure. Returns (PIL RGB image (W x H),
+    the simulated time after the last frame, complete).
+    """
+    from PIL import Image
+    complete = True
+    stable = 0
+    while stable < STABLE_FRAMES:
+        now += FRAME_DT
+        renderer.render(cam, W, H, fbo, now=now)
+        stable = 0 if renderer.busy else stable + 1
+        if renderer.busy:          # leave the loader threads the GIL (a tight loop starved them ~4x)
+            time.sleep(LOAD_POLL)
+        if deadline is not None and time.time() > deadline:
+            complete = False
+            break
+    for _ in range(SETTLE_FRAMES):
+        now += FRAME_DT
+        renderer.render(cam, W, H, fbo, now=now)
+    ctx.finish()
+    img = Image.frombytes("RGB", (W, H), fbo.read(components=3)).transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+    return img, now, complete
 
 
 def render_shots(scene, cameras, catalog=None, size=PREVIEW_SIZE, supersample=SUPERSAMPLE, timeout=150.0,
@@ -122,21 +154,8 @@ def render_shots(scene, cameras, catalog=None, size=PREVIEW_SIZE, supersample=SU
         for k, (name, cam) in enumerate(cameras.items()):
             if progress is not None:
                 progress(k / len(cameras), name)
-            stable = 0
-            while stable < STABLE_FRAMES:
-                now += FRAME_DT
-                r.render(cam, W, H, fbo, now=now)
-                stable = 0 if r.busy else stable + 1
-                if r.busy:          # leave the loader threads the GIL (a tight loop starved them ~4x)
-                    time.sleep(LOAD_POLL)
-                if time.time() > deadline:
-                    complete = False
-                    break
-            for _ in range(SETTLE_FRAMES):
-                now += FRAME_DT
-                r.render(cam, W, H, fbo, now=now)
-            ctx.finish()
-            img = Image.frombytes("RGB", (W, H), fbo.read(components=3)).transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+            img, now, ok = render_still(r, ctx, cam, W, H, fbo, now, deadline)
+            complete = complete and ok
             if supersample != 1:
                 img = img.resize((int(size[0]), int(size[1])), Image.Resampling.LANCZOS)
             images[name] = img

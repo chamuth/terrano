@@ -1,0 +1,8 @@
+# GPU builds (python packaging/build.py --gpu): CuPy for CUDA 12 (NVIDIA driver 525+) plus the only CUDA
+# libraries Terrano needs (runtime + NVRTC, which compiles CuPy's kernels), from NVIDIA's pip packages, so no
+# CUDA Toolkit is needed on the build machine or the user's.
+-r requirements.txt
+cupy-cuda12x==13.6.0
+fastrlock==0.8.3
+nvidia-cuda-runtime-cu12==12.9.79
+nvidia-cuda-nvrtc-cu12==12.9.86
