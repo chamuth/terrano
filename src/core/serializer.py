@@ -89,8 +89,9 @@ class SceneSerializer:
         if "id" in data:
             entity.id = data["id"]
             
-        # 3. Restore Properties
+        # 3. Restore Properties (dynamic ones, e.g. Ground Cover layers, are defined first)
         props = data.get("properties", {})
+        entity.prepare_load(props, data.get("data"))
         for key, value in props.items():
             # We use set_property to ensure checks/signals (though signals might not be bound yet)
             # Safe set: only if property exists
