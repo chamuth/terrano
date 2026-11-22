@@ -177,7 +177,8 @@ class ResourcesPanel(QWidget):
 
         # Push Command
         preset_name = os.path.basename(path)
-        cmd = ApplyPresetCommand(entity, preset_name, properties)
+        cmd = ApplyPresetCommand(entity, preset_name, properties,
+                                 self.resource_manager.read_preset_extra(entity, path))
 
         if hasattr(self.editor_window, "undo_stack"):
              self.editor_window.undo_stack.push(cmd)

@@ -61,7 +61,7 @@ class PropertyChangeCommand(QUndoCommand):
     MERGE_ID = 1001
     MERGE_SECONDS = 1.5
 
-    def __init__(self, entity, prop_name, new_value, merge=True):
+    def __init__(self, entity, prop_name, new_value, merge=True, group=None):
         super().__init__(f"Change {prop_name}")
         import time
         self.entity = entity
@@ -69,6 +69,7 @@ class PropertyChangeCommand(QUndoCommand):
         self.new_value = new_value
         self.old_value = entity.get_property(prop_name)
         self.merge = merge
+        self.group = group        # edits of one drag share a token: they merge however long the drag takes
         self.time = time.monotonic()
 
     def redo(self):
@@ -82,9 +83,52 @@ class PropertyChangeCommand(QUndoCommand):
 
     def mergeWith(self, other):
         if not (isinstance(other, PropertyChangeCommand) and other.merge and other.entity is self.entity
-                and other.prop_name == self.prop_name and other.time - self.time <= self.MERGE_SECONDS):
+                and other.prop_name == self.prop_name):
+            return False
+        same_drag = self.group is not None and other.group is self.group
+        if not same_drag and (other.group is not None and self.group is not None
+                              or other.time - self.time > self.MERGE_SECONDS):
             return False
         self.new_value = other.new_value
+        self.time = other.time
+        return True
+
+
+class PropertiesChangeCommand(QUndoCommand):
+    """Several properties of one entity set together (a Min .. Max range). Merges like PropertyChangeCommand."""
+    MERGE_ID = 1002
+    MERGE_SECONDS = PropertyChangeCommand.MERGE_SECONDS
+
+    def __init__(self, entity, values, merge=True, group=None, label=None):
+        super().__init__(f"Change {label or ', '.join(values)}")
+        import time
+        self.entity = entity
+        self.new_values = dict(values)
+        self.old_values = {k: entity.get_property(k) for k in values}
+        self.merge = merge
+        self.group = group
+        self.time = time.monotonic()
+
+    def redo(self):
+        for k, v in self.new_values.items():
+            self.entity.set_property(k, v)
+
+    def undo(self):
+        for k, v in self.old_values.items():
+            self.entity.set_property(k, v)
+
+    def id(self):
+        return self.MERGE_ID if self.merge else -1
+
+    def mergeWith(self, other):
+        if not (isinstance(other, PropertiesChangeCommand) and other.merge and other.entity is self.entity
+                and set(other.new_values) == set(self.new_values)):
+            return False
+        same_drag = self.group is not None and other.group is self.group
+        if not same_drag and (other.group is not None and self.group is not None
+                              or other.time - self.time > self.MERGE_SECONDS):
+            return False
+        self.new_values = dict(other.new_values)
         self.time = other.time
         return True
 
@@ -123,23 +167,62 @@ class MoveEntityCommand(QUndoCommand):
             self.old_parent.add_child(self.entity, self.old_index)
 
 class ApplyPresetCommand(QUndoCommand):
-    def __init__(self, entity, preset_name, new_properties):
+    """
+    Sets a preset's property values. `data`: the preset's extra data; for nodes with dynamic
+    properties (Ground Cover layers: `layers_snapshot`/`prepare_load`) the preset's layers replace
+    the node's, and undo restores them.
+    """
+
+    def __init__(self, entity, preset_name, new_properties, data=None):
         super().__init__(f"Apply Preset {preset_name}")
         self.entity = entity
         self.new_properties = new_properties
-        self.old_properties = {}
-        
-        # Snapshot current state of keys that will be changed
-        for key in new_properties.keys():
-            self.old_properties[key] = entity.get_property(key)
-            
+        self.data = data
+        self.structural = hasattr(entity, "layers_snapshot")
+        self.old_layers = entity.layers_snapshot() if self.structural else None
+        self.old_properties = {key: entity.get_property(key) for key in new_properties
+                               if key in entity.properties}
+
     def redo(self):
+        if self.structural:
+            self.entity.prepare_load(self.new_properties, self.data)
         for key, value in self.new_properties.items():
             self.entity.set_property(key, value)
-            
+        if self.structural:
+            self.entity.invalidate()
+
     def undo(self):
+        if self.structural:
+            self.entity.restore_layers(self.old_layers, notify=False)
         for key, value in self.old_properties.items():
             self.entity.set_property(key, value)
+        if self.structural:
+            self.entity.invalidate()
+
+
+class EditGroundLayersCommand(QUndoCommand):
+    """Structural edit of a Ground Cover node's layer list (add / remove / move / rename / duplicate):
+    snapshots before and after (layers_snapshot), so undo restores the removed layers' settings too."""
+
+    def __init__(self, entity, old, new, label="Edit Layers", affects_output=True):
+        super().__init__(label)
+        self.entity = entity
+        self.old = old
+        self.new = new
+        self.affects_output = affects_output     # False for renames: nothing is repainted
+
+    def _apply(self, snap):
+        if self.affects_output:
+            self.entity.restore_layers(snap)
+        else:
+            self.entity.restore_layers(snap, notify=False)
+            self.entity.changed.emit()
+
+    def redo(self):
+        self._apply(self.new)
+
+    def undo(self):
+        self._apply(self.old)
 
 
 class EditRoadDataCommand(QUndoCommand):

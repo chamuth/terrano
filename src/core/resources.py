@@ -154,6 +154,15 @@ class ResourceManager(QObject):
         except Exception as e:
             return False, f"Error saving preset: {e}"
 
+    def read_preset_extra(self, entity, preset_path):
+        """The preset's extra data ("data": e.g. Ground Cover layers), or None."""
+        try:
+            with open(preset_path, 'r') as f:
+                data = json.load(f)
+            return data.get("data") if data.get("type") == entity.entity_type.name else None
+        except Exception:
+            return None
+
     def read_preset_data(self, entity, preset_path):
         """Read and validate preset data for an entity."""
         try:
@@ -175,6 +184,8 @@ class ResourceManager(QObject):
             return False, msg
             
         try:
+            if hasattr(entity, "prepare_load"):
+                entity.prepare_load(properties, self.read_preset_extra(entity, preset_path))
             # 1. Apply "Type" first if exists
             if "Type" in properties:
                 entity.set_property("Type", properties["Type"])

@@ -65,7 +65,8 @@ class Entity(QObject):
         
         # Generic Properties Dictionary using a custom schema
         # { "prop_name": { "type": float, "value": 1.0, "min": 0, "max": 100, "options": [] } }
-        self.properties = {} 
+        self.properties = {}
+        self.ranges = {}   # Min property name -> (label, min name, max name): one two-handle row in the Inspector
         
         # Add Enabled Property (default True)
         self.define_property("Enabled", bool, True)
@@ -279,6 +280,11 @@ class Entity(QObject):
         """Restore state returned by get_extra_data()."""
         pass
 
+    def prepare_load(self, properties, data):
+        """Called by the serializer before saved property values are set (properties: the saved values,
+        data: the saved extra data or None), e.g. to define dynamic properties first."""
+        pass
+
     def check_cancelled(self):
         """For iterative on_process implementations: abort if the current run was cancelled."""
         cancel = getattr(self, "_cancel", None)
@@ -286,8 +292,9 @@ class Entity(QObject):
             raise ProcessCancelled()
 
     def define_property(self, name, dtype, value, min_val=None, max_val=None, options=None, group="General",
-                        affects_output=True, resource=None, multi=False):
+                        affects_output=True, resource=None, multi=False, label=None):
         """
+        label: the text the Inspector shows (default: the name), e.g. "Coverage %" for "L3 Coverage %".
         resource: for str properties that name a BeamNG asset, the accepted asset kind(s) as in
         src/assets/catalog.spec_kinds ("forest_item", "terrain_material", "decal_material", "material",
         "shape|forest_item"). The value stays a plain string (comma-separated when multi=True); the
@@ -305,7 +312,22 @@ class Entity(QObject):
             "affects_output": affects_output and group != "Export Settings",
             "resource": resource,
             "multi": multi,
+            "label": label,
         }
+
+    def undefine_property(self, name):
+        self.properties.pop(name, None)
+        for k, (_label, lo, hi) in list(self.ranges.items()):
+            if name in (lo, hi):
+                del self.ranges[k]
+
+    def define_range(self, label, lo_name, hi_name):
+        """Show two numeric properties as one Min .. Max row (RangeField) in the Inspector."""
+        self.ranges[lo_name] = (label, lo_name, hi_name)
+
+    def property_default(self, name):
+        """Default of a property the class doesn't define on a fresh instance (dynamic ones), or None."""
+        return None
 
     def set_property(self, name, value):
         if name in self.properties:
@@ -603,7 +625,15 @@ EROSION_PROPS = {
     "thermal": ["Talus Angle", "Debris Depth", "Thermal Strength", "Thermal Iterations"],
     "hydraulic": ["Gullies", "Rain", "Droplet Lifetime", "Inertia", "Sediment Capacity", "Erosion Rate",
                   "Deposition Rate", "Evaporation", "Brush Radius", "Gully Resolution"],
+    "hardness": ["Hardness Source", "Hardness Influence", "Hardness Noise Scale"],
+    "rain": ["Rain Source", "Rain Contrast", "Wind Azimuth", "Base Level %", "Inhibition"],
 }
+STRATA_PROPS = ["Strata Thickness", "Thickness Variation", "Dip", "Dip Azimuth", "Strata Warp", "Strata Warp Scale",
+                "Hard Fraction", "Strata Contrast", "Strata Strength", "Strata Min Slope", "Strata Seed"]
+SLUMP_PROPS = ["Repose Angle", "Entrainment", "Slump Iterations", "Slump Slope Min", "Slump Slope Max",
+               "Slump Mode", "Quantization", "Slump Strength", "Slump Resolution", "Slump Seed"]
+FLOW_WARP_PROPS = ["Flow Rain Amount", "Rain Density", "Feature Size", "Warp Distance", "Warp Iterations",
+                   "Warp Strength", "Warp Resolution", "Warp Seed"]
 
 
 class FilterEntity(Entity):
@@ -611,7 +641,7 @@ class FilterEntity(Entity):
         super().__init__(name, entity_type=EntityType.FILTER)
         self.define_property("Type", str, "Erosion", options=[
             "Erosion", "Thermal", "Smooth", "Sharpen", 
-            "Distort by Noise", "Terrace", "Clip", "River"
+            "Distort by Noise", "Terrace", "Clip", "River", "Strata", "Slump", "Flow Warp"
         ], group="General")
         
         # Check if name is generic, if so, auto-name immediately
@@ -652,6 +682,57 @@ class FilterEntity(Entity):
         self.define_property("Brush Radius", float, d.brush_radius, 0.0, 8.0, group=g)
         self.define_property("Gully Resolution", str, str(d.hydraulic_resolution),
                              options=["512", "1024", "2048"], group=g)
+        # Selective processing (Gaea / Houdini): rock hardness and where the rain falls
+        from src.filters.erosion import HARDNESS_SOURCES, RAIN_SOURCES
+        g = "Rock & Rain"
+        self.define_property("Hardness Source", str, d.hardness_source, options=list(HARDNESS_SOURCES), group=g)
+        self.define_property("Hardness Influence", float, d.hardness_influence, 0.0, 1.0, group=g)
+        self.define_property("Hardness Noise Scale", float, d.hardness_scale, 10.0, 5000.0, group=g)
+        self.define_property("Rain Source", str, d.rain_source, options=list(RAIN_SOURCES), group=g)
+        self.define_property("Rain Contrast", float, d.rain_contrast, 0.0, 1.0, group=g)
+        self.define_property("Wind Azimuth", float, d.wind_azimuth, 0.0, 360.0, group=g)
+        self.define_property("Base Level %", float, d.base_level, 0.0, 100.0, group="Valleys (Fluvial)")
+        self.define_property("Inhibition", float, d.inhibition, 0.0, 1.0, group="Valleys (Fluvial)")
+
+        # Strata (src/filters/strata.py)
+        from src.filters.strata import StrataParams
+        from src.filters.slump import SlumpParams, MODES as SLUMP_MODES
+        from src.filters.flow_warp import FlowWarpParams
+        s, g = StrataParams(), "Strata"
+        self.define_property("Strata Thickness", float, s.thickness, 0.5, 200.0, group=g)
+        self.define_property("Thickness Variation", float, s.variation, 0.0, 0.95, group=g)
+        self.define_property("Dip", float, s.dip, 0.0, 80.0, group=g)
+        self.define_property("Dip Azimuth", float, s.dip_azimuth, 0.0, 360.0, group=g)
+        self.define_property("Strata Warp", float, s.warp, 0.0, 200.0, group=g)
+        self.define_property("Strata Warp Scale", float, s.warp_scale, 10.0, 5000.0, group=g)
+        self.define_property("Hard Fraction", float, s.hard_fraction, 0.0, 1.0, group=g)
+        self.define_property("Strata Contrast", float, s.contrast, 0.0, 1.0, group=g)
+        self.define_property("Strata Strength", float, s.strength, 0.0, 1.0, group=g)
+        self.define_property("Strata Min Slope", float, s.min_slope, 0.0, 60.0, group=g)
+        self.define_property("Strata Seed", int, s.seed, 0, 99999, group=g)
+        # Slump (src/filters/slump.py)
+        s, g = SlumpParams(), "Slump"
+        self.define_property("Repose Angle", float, s.repose, 5.0, 80.0, group=g)
+        self.define_property("Entrainment", float, s.entrainment, 0.0, 1.0, group=g)
+        self.define_property("Slump Iterations", int, s.iterations, 1, 100, group=g)
+        self.define_property("Slump Slope Min", float, s.slope_min, 0.0, 90.0, group=g)
+        self.define_property("Slump Slope Max", float, s.slope_max, 0.0, 90.0, group=g)
+        self.define_range("Slope Band", "Slump Slope Min", "Slump Slope Max")
+        self.define_property("Slump Mode", str, s.mode, options=list(SLUMP_MODES), group=g)
+        self.define_property("Quantization", float, s.quantization, 0.05, 20.0, group=g)
+        self.define_property("Slump Strength", float, s.strength, 0.0, 1.0, group=g)
+        self.define_property("Slump Resolution", str, str(s.resolution), options=["256", "512", "1024"], group=g)
+        self.define_property("Slump Seed", int, s.seed, 0, 99999, group=g)
+        # Flow Warp (src/filters/flow_warp.py)
+        s, g = FlowWarpParams(), "Flow Warp"
+        self.define_property("Flow Rain Amount", float, s.rain_amount, 0.0, 10.0, group=g)
+        self.define_property("Rain Density", float, s.rain_density, 0.0, 1.0, group=g)
+        self.define_property("Feature Size", float, s.feature_size, 1.0, 1000.0, group=g)
+        self.define_property("Warp Distance", float, s.warp_distance, 0.0, 500.0, group=g)
+        self.define_property("Warp Iterations", int, s.iterations, 1, 50, group=g)
+        self.define_property("Warp Strength", float, s.strength, 0.0, 1.0, group=g)
+        self.define_property("Warp Resolution", str, str(s.resolution), options=["256", "512", "1024"], group=g)
+        self.define_property("Warp Seed", int, s.seed, 0, 99999, group=g)
 
         # Smooth / Sharpen
         self.define_property("Smooth Sigma", float, 2.0, 0.1, 10.0, group="Smooth Settings")
@@ -672,6 +753,7 @@ class FilterEntity(Entity):
         # Clip
         self.define_property("Clip Min Height", float, -100.0, -1000.0, 1000.0, group="Clipping")
         self.define_property("Clip Max Height", float, 100.0, -1000.0, 1000.0, group="Clipping")
+        self.define_range("Clip Height", "Clip Min Height", "Clip Max Height")
         self.define_property("Clip Soft Strength", float, 0.2, 0.0, 1.0, group="Clipping")
         self.define_property("Use Min Clip", bool, False, group="Clipping")
         self.define_property("Use Max Clip", bool, False, group="Clipping")
@@ -697,8 +779,13 @@ class FilterEntity(Entity):
         is_thermal = (f_type == "Thermal")
         for name in EROSION_PROPS["common"] + EROSION_PROPS["thermal"]:
             self.set_property_visible(name, is_erosion or is_thermal)
-        for name in EROSION_PROPS["fluvial"] + EROSION_PROPS["hydraulic"] + ["Talus"]:
+        for name in EROSION_PROPS["fluvial"] + EROSION_PROPS["hydraulic"] + ["Talus"] + EROSION_PROPS["rain"]:
             self.set_property_visible(name, is_erosion)
+        for name in EROSION_PROPS["hardness"]:
+            self.set_property_visible(name, is_erosion or is_thermal)
+        for names, t in ((STRATA_PROPS, "Strata"), (SLUMP_PROPS, "Slump"), (FLOW_WARP_PROPS, "Flow Warp")):
+            for name in names:
+                self.set_property_visible(name, f_type == t)
 
         # Distortion
         is_distort = (f_type == "Distort by Noise")
@@ -751,10 +838,67 @@ class FilterEntity(Entity):
             hydraulic=g("Gullies") and not thermal_only, rain=g("Rain"), lifetime=g("Droplet Lifetime"),
             inertia=g("Inertia"), capacity=g("Sediment Capacity"), erosion_rate=g("Erosion Rate"),
             deposition_rate=g("Deposition Rate"), evaporation=g("Evaporation"),
-            brush_radius=g("Brush Radius"), hydraulic_resolution=int(g("Gully Resolution")))
+            brush_radius=g("Brush Radius"), hydraulic_resolution=int(g("Gully Resolution")),
+            hardness_source=g("Hardness Source"), hardness_influence=g("Hardness Influence"),
+            hardness_scale=g("Hardness Noise Scale"),
+            rain_source=g("Rain Source") if not thermal_only else "Uniform", rain_contrast=g("Rain Contrast"),
+            wind_azimuth=g("Wind Azimuth"), base_level=g("Base Level %"), inhibition=g("Inhibition"))
+
+    def strata_params(self):
+        from src.filters.strata import StrataParams
+        g = self.get_property
+        return StrataParams(thickness=g("Strata Thickness"), variation=g("Thickness Variation"), dip=g("Dip"),
+                            dip_azimuth=g("Dip Azimuth"), warp=g("Strata Warp"), warp_scale=g("Strata Warp Scale"),
+                            hard_fraction=g("Hard Fraction"), contrast=g("Strata Contrast"),
+                            strength=g("Strata Strength"), min_slope=g("Strata Min Slope"), seed=g("Strata Seed"))
+
+    def slump_params(self):
+        from src.filters.slump import SlumpParams
+        g = self.get_property
+        return SlumpParams(repose=g("Repose Angle"), entrainment=g("Entrainment"), iterations=g("Slump Iterations"),
+                           slope_min=g("Slump Slope Min"), slope_max=g("Slump Slope Max"), mode=g("Slump Mode"),
+                           quantization=g("Quantization"), strength=g("Slump Strength"),
+                           resolution=int(g("Slump Resolution")), seed=g("Slump Seed"))
+
+    def flow_warp_params(self):
+        from src.filters.flow_warp import FlowWarpParams
+        g = self.get_property
+        return FlowWarpParams(rain_amount=g("Flow Rain Amount"), rain_density=g("Rain Density"),
+                              feature_size=g("Feature Size"), warp_distance=g("Warp Distance"),
+                              iterations=g("Warp Iterations"), strength=g("Warp Strength"),
+                              resolution=int(g("Warp Resolution")), seed=g("Warp Seed"))
+
+    def cache_inputs(self):
+        if self.get_property("Type") in ("Erosion", "Thermal") and \
+                self.get_property("Hardness Source") == "Preceding Strata":
+            # The strata hardness map isn't in the heightmap version when a mask scoped the Strata filter
+            from src.core.foliage import preceding_erosion_maps
+            m = preceding_erosion_maps(self).get("hardness")
+            return (None if m is None else (m.shape, float(m.sum())),)
+        return ()
 
     def on_process(self, heightmap, mask, terrain_size):
         f_type = self.get_property("Type")
+        self.erosion_maps = None
+
+        if f_type == "Strata":
+            from src.filters.strata import strata
+            result, hardness = strata(heightmap, terrain_size, self.strata_params(), mask)
+            heightmap[:] = result
+            self.erosion_maps = {"hardness": hardness}
+            return
+        if f_type == "Slump":
+            from src.filters.slump import slump
+            result, self.erosion_maps = slump(heightmap, terrain_size, self.slump_params(), mask,
+                                              cancel=self.check_cancelled)
+            heightmap[:] = result
+            return
+        if f_type == "Flow Warp":
+            from src.filters.flow_warp import flow_warp
+            result, self.erosion_maps = flow_warp(heightmap, terrain_size, self.flow_warp_params(), mask,
+                                                  cancel=self.check_cancelled)
+            heightmap[:] = result
+            return
 
         if f_type == "River":
             from src.core.hydrology import fill_sinks, compute_flow_accumulation, carve_rivers
@@ -773,8 +917,13 @@ class FilterEntity(Entity):
 
         if f_type in ("Erosion", "Thermal"):
             from src.filters.erosion import erode
-            result, self.erosion_maps = erode(heightmap, mask, terrain_size, self.erosion_params(),
-                                              cancel=self.check_cancelled)
+            p = self.erosion_params()
+            strata_map = None
+            if p.hardness_source == "Preceding Strata":
+                from src.core.foliage import preceding_erosion_maps
+                strata_map = preceding_erosion_maps(self).get("hardness")
+            result, self.erosion_maps = erode(heightmap, mask, terrain_size, p, cancel=self.check_cancelled,
+                                              strata=strata_map)
             heightmap[:] = result
 
         elif f_type == "Smooth":
@@ -837,7 +986,7 @@ class FilterEntity(Entity):
 
 # Mask "Feature Type" options that read the maps of preceding Erosion filters
 EROSION_FEATURES = {"Erosion Flow": "flow", "Erosion Wear": "erosion", "Erosion Deposition": "deposition",
-                    "Erosion Debris": "debris"}
+                    "Erosion Debris": "debris", "Strata Hardness": "hardness"}
 # ... and of preceding Settlement / Buildings nodes (0..1 coverage, e.g. lawns in towns, crops on fields)
 SETTLEMENT_FEATURES = {"Settlement Area": "area", "Farmland": "fields", "Lot Pads": "pads"}
 # ... and the carved surfaces of preceding Road Networks (0..1 coverage, e.g. rock gardens on trails)
@@ -878,7 +1027,7 @@ class MaskEntity(Entity):
         # Primitive Settings
         self.define_property("Primitive Shape", str, "Circle", options=["Circle", "Square"], group="Primitive Settings")
         self.define_property("Size", float, 500.0, 10.0, 2048.0, group="Primitive Settings")
-        self.define_property("Falloff", float, 0.0, 0.0, 500.0, group="Primitive Settings") # Keep for potential soft primitves
+        self.define_property("Falloff", float, 0.0, 0.0, 500.0, group="Primitive Settings")  # soft edge (m)
         self.define_property("X", float, 0.0, -2048.0, 2048.0, group="Primitive Settings")
         self.define_property("Y", float, 0.0, -2048.0, 2048.0, group="Primitive Settings")
         
@@ -892,6 +1041,7 @@ class MaskEntity(Entity):
                              group="Feature Settings")
         self.define_property("Min Val", float, 0.0, -10000.0, 10000.0, group="Feature Settings")
         self.define_property("Max Val", float, 1000.0, -10000.0, 10000.0, group="Feature Settings")
+        self.define_range("Value Range", "Min Val", "Max Val")
         self.define_property("Ramp", float, 0.0, 0.0, 1.0, group="Feature Settings")
         
         # Export Settings (hidden from inspector by default)
@@ -960,6 +1110,10 @@ class MaskEntity(Entity):
         uses_heightmap = self.get_property("Type") == "Feature"
         key = (input_version if uses_heightmap else None, mask_version, self._revision,
                float(terrain_size), tuple(input_heightmap.shape))
+        if uses_heightmap and self.get_property("Feature Type") == "Lot Pads":
+            # Props nodes without levelled pads pass the heightmap version through: key on their lots
+            key += tuple((b.id, b.signature) for b in self.preceding(EntityType.BUILDINGS)
+                         + self.preceding(EntityType.PROPS))
         cacheable = ((parent_mask is None or mask_version is not None)
                      and (input_version is not None or not uses_heightmap))
 
@@ -1077,15 +1231,18 @@ class MaskEntity(Entity):
             y = xp.arange(h).reshape(-1, 1)
             x = xp.arange(w).reshape(1, -1)
             
+            # distance outside the shape's edge (px); Falloff fades the mask out over that many metres
+            # with a smoothstep (0 = hard edge)
             if shape_type == "Circle":
-                dist_sq = (x - cx)**2 + (y - cy)**2
-                radius_sq = (size_px/2)**2
-                # Simple hard edge
-                mask = (dist_sq <= radius_sq).astype(xp.float32)
-                
-            elif shape_type == "Square":
-                half_size = size_px / 2
-                mask = ((xp.abs(x - cx) <= half_size) & (xp.abs(y - cy) <= half_size)).astype(xp.float32)
+                outside = xp.sqrt(((x - cx)**2 + (y - cy)**2).astype(xp.float32)) - size_px / 2
+            else:
+                outside = xp.maximum(xp.abs(x - cx), xp.abs(y - cy)).astype(xp.float32) - size_px / 2
+            falloff_px = float(self.get_property("Falloff")) * pixels_per_unit
+            if falloff_px > 0:
+                t = xp.clip(1.0 - outside / xp.float32(falloff_px), 0.0, 1.0)
+                mask = (t * t * (3.0 - 2.0 * t)).astype(xp.float32)
+            else:
+                mask = (outside <= 0).astype(xp.float32)
                 
         elif m_type == "Image":
             path = self.get_property("Image Path")

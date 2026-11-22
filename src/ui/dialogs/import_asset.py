@@ -2,8 +2,8 @@
 import os
 
 from PyQt6.QtWidgets import (QDialog, QVBoxLayout, QTabWidget, QWidget, QFormLayout, QLineEdit, QToolButton,
-                             QHBoxLayout, QFileDialog, QDialogButtonBox, QMessageBox, QComboBox, QDoubleSpinBox,
-                             QLabel)
+                             QHBoxLayout, QFileDialog, QDialogButtonBox, QMessageBox, QComboBox, QLabel)
+from src.ui.widgets.value_field import SpinBox, DoubleSpinBox
 
 from src.assets import project_assets as pa
 from src.ui.widgets.resource_field import ResourceField
@@ -69,7 +69,7 @@ class ImportAssetDialog(QDialog):
         f.addRow("Name", self.fi_name)
         self.fi_shape = ResourceField(self.service, "shape", False, "")
         f.addRow("Model", self.fi_shape)
-        self.fi_radius = QDoubleSpinBox()
+        self.fi_radius = DoubleSpinBox()
         self.fi_radius.setRange(0.05, 20.0)
         self.fi_radius.setValue(0.5)
         self.fi_radius.setSuffix(" m")
