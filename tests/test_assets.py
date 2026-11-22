@@ -210,6 +210,17 @@ class TestProjectAssets(AssetTestCase):
         self.assertEqual(d["groundmodelName"], "SAND")
         self.assertEqual(d["baseColorDetailTex"], "/terrano_project/terrains/my_sand/t_my_sand_baseColor.png")
         self.assertTrue(cat.vfs.exists(d["baseColorBaseTex"]))
+        # The colour photo is a neutral-grey overlay; its average colour is the base map
+        folder = os.path.join(self.project, "assets", "terrains", "my_sand")
+        detail = np.asarray(Image.open(os.path.join(folder, "t_my_sand_baseColor.png")).convert("RGB"), np.float32)
+        np.testing.assert_allclose(detail.reshape(-1, 3).mean(0), [128, 128, 128], atol=1)
+        base = Image.open(os.path.join(folder, "t_my_sand_base_b.png")).convert("RGB").getpixel((0, 0))
+        self.assertEqual(base, (200, 180, 120))
+        # a fixed persistentId (scripts rebuilding the same material)
+        tm2 = pa.import_terrain_material(self.project, "dune", {"baseColor": os.path.join(src, "sand_b.png")},
+                                         base_def=None, persistent_id="fixed-id")
+        self.assertEqual(self.catalog().definition(self.catalog().find("terrain_material", tm2))["persistentId"],
+                         "fixed-id")
 
 
 if __name__ == "__main__":

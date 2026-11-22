@@ -5,6 +5,8 @@ from src.core.backend import to_cpu, to_device
 from src.core.scene import Entity, EntityType
 from src.core.water import WaterParams, WaterSet, generate_water
 
+LAKE_COLOR = "#2d6cab"   # BeamNG's stock water blue (WATER_TEMPLATE baseColor)
+
 
 class WaterEntity(Entity):
     """
@@ -58,6 +60,8 @@ class WaterEntity(Entity):
 
         # Size of the BeamNG WaterBlock tiles covering lakes (blocks are built with the water)
         self.define_property("Block Tile", float, d.block_tile, 4.0, 512.0, group="Export")
+        # Colour of the lakes' WaterBlocks (export-only; BeamNG's default blue, or e.g. muddy brown tanks)
+        self.define_property("Lake Color", str, LAKE_COLOR, group="Export", affects_output=False)
 
         self.water = WaterSet()
         self.terrain_size = 1000.0

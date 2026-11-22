@@ -583,7 +583,10 @@ def decal_roads(network, size, classes, group, options, markings=None, heights_f
             f = min(fan, 0.4 * length)
             return fs, fe, [round(f, 2) if fs else 0, round(f, 2) if fe else 0]
 
-        for m, (a, b, on_bridge) in enumerate(pieces):
+        # No surface Decal Material: the road shows the terrain painted under it (Terrain Material), e.g. dirt
+        # tracks in a custom ground texture; without AI roads an invisible decal still carries the navigation
+        surface = p.decal_material or ("" if getattr(options, "ai_roads", False) else AI_MATERIAL)
+        for m, (a, b, on_bridge) in enumerate(pieces if surface else ()):
             fs, fe, fade = end_fades(a, b, s[b] - s[a])
             if fs or fe:
                 nodes, _ = _fan_nodes(road.points[a:b + 1], road.heights[a:b + 1], size, p.width, tol, 0.02, fs, fe)
@@ -591,7 +594,7 @@ def decal_roads(network, size, classes, group, options, markings=None, heights_f
                 nodes = _line_nodes(road.points[a:b + 1], road.heights[a:b + 1], size, p.width, tol)
             nav = (dict(drivability=-1) if getattr(options, "ai_roads", False) else
                    dict(drivability=preset["drivability"], lanesLeft=lanes // 2, lanesRight=lanes - lanes // 2))
-            obj = _decal(base + (f"_{m}" if len(pieces) > 1 else ""), group, p.decal_material, nodes,
+            obj = _decal(base + (f"_{m}" if len(pieces) > 1 else ""), group, surface, nodes,
                          preset["renderPriority"], tl, **nav)
             if fs or fe:
                 obj["startEndFade"] = fade      # dead end: fades out on the road-coloured ground
@@ -895,8 +898,9 @@ def groundcover_objects(ground_entities, options, group, level_name=None, painte
         return []
     for ent in ground_entities:
         for i in (ent.underwater_conflicts() if hasattr(ent, "underwater_conflicts") else ()):
+            name = ent.layer_name(i) if hasattr(ent, "layer_name") else f"layer {i + 1}"
             options.warnings.append(
-                f"{ent.name}: layer {i + 1} has grass on {ent.get_property('Underwater Material')}, the "
+                f"{ent.name}: layer '{name}' has grass on {ent.get_property('Underwater Material')}, the "
                 f"underwater bed's material, so it grows under water too. Give the bed another material.")
     cat = options.catalog
     if cat is None:
@@ -1105,11 +1109,21 @@ RIVER_TEMPLATE = {
 }
 
 
+def _hex_rgba(text):
+    """'#rrggbb' -> [r, g, b, 255] (None when it isn't a colour)."""
+    t = str(text or "").strip().lstrip("#")
+    try:
+        return [int(t[i:i + 2], 16) for i in (0, 2, 4)] + [255] if len(t) == 6 else None
+    except ValueError:
+        return None
+
+
 def water_objects(water_entities, size, group, tolerance=0.25):
     """River, WaterBlock and WaterPlane objects for Water nodes. Returns (objects, sea levels)."""
     out, seas = [], []
     for e_i, ent in enumerate(water_entities):
         ws = ent.water
+        lake_rgb = _hex_rgba(ent.get_property("Lake Color")) if "Lake Color" in ent.properties else None
         for i, r in enumerate(ws.rivers):
             if len(r.points) < 2:
                 continue
@@ -1132,6 +1146,8 @@ def water_objects(water_entities, size, group, tolerance=0.25):
                        "overallWaveMagnitude": 0, **WATER_TEMPLATE}
                 if body.kind == "swamp":
                     obj["baseColor"] = SWAMP_COLOR
+                elif lake_rgb is not None:
+                    obj["baseColor"] = lake_rgb
                 out.append(obj)
         if ws.sea_level is not None:
             seas.append(float(ws.sea_level))
