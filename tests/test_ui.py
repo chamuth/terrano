@@ -187,35 +187,44 @@ class TestHierarchy(unittest.TestCase):
         self.assertEqual(self.panel.items_map[self.gen.id].text(0), "Hills")
 
 
+def GroundCoverEntity_fresh():
+    from src.core.ground_cover_entity import GroundCoverEntity
+    return GroundCoverEntity()
+
+
 class TestInspector(unittest.TestCase):
     def setUp(self):
         from src.ui.panels.inspector import InspectorPanel
         from src.core.ground_cover_entity import GroundCoverEntity
         self.stack = QUndoStack()
         self.panel = InspectorPanel(self.stack)
-        self.gc = GroundCoverEntity()
+        self.gc = GroundCoverEntity().ensure_layers()
         self.panel.set_entity(self.gc)
 
     def tearDown(self):
         self.panel.settings.clear()
 
     def test_filter_hides_rows_and_groups(self):
+        self.gc.selected_layer = 1
+        self.panel.build_ui()
         self.panel.apply_filter("grass density")
         shown = [t for t, g in self.panel.groups.items() if not g.isHidden()]
         self.assertTrue(shown)
         self.assertTrue(all(t.startswith("Layer") or t == "Underwater" for t in shown), shown)
-        layer1 = self.panel.groups["Layer 1"]
+        layer1 = self.panel.groups["Layer: Grass"]
         visible = [n for n, r in layer1.rows if layer1.content_layout.isRowVisible(r)]
-        self.assertEqual(visible, ["L1 Grass Density"])
+        self.assertEqual(visible, ["Grass Density"])
+        self.assertNotIn("Layer: Meadow", self.panel.groups, "only the selected layer's settings are shown")
         self.panel.apply_filter("underwater")       # a group name shows the whole group
         uw = self.panel.groups["Underwater"]
         self.assertTrue(all(uw.content_layout.isRowVisible(r) for _n, r in uw.rows))
         self.panel.apply_filter("")
         self.assertTrue(all(not g.isHidden() for g in self.panel.groups.values()))
-        self.assertFalse(self.panel.groups["Layer 3"].is_expanded(), "later layers start collapsed")
 
     def test_reset_to_default_and_modified_labels(self):
         name = "L1 Coverage %"
+        self.gc.selected_layer = 1
+        self.panel.build_ui()
         self.assertFalse(self.panel.is_modified(name))
         self.panel.update_prop(name, 40.0)
         self.assertTrue(self.panel.is_modified(name))
@@ -230,15 +239,70 @@ class TestInspector(unittest.TestCase):
         self.assertEqual(self.gc.get_property(name), 100.0)
         self.panel.update_prop("Seed", "12.6")
         self.assertEqual(self.gc.get_property("Seed"), 13)
+        # Added layers have their preset's defaults (Meadow covers 40 %)
+        self.assertEqual(self.panel.default_of("L2 Coverage %"), 40.0)
 
-    def test_wheel_ignored_unless_focused(self):
-        slider = self.panel.property_widgets["Seed"]
+    def test_wheel_never_changes_values(self):
+        field = self.panel.property_widgets["Seed"]
         before = self.gc.get_property("Seed")
         ev = QWheelEvent(QPointF(5, 5), QPointF(5, 5), QPoint(0, 0), QPoint(0, 120),
                          Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False)
-        QApplication.sendEvent(slider.spinbox, ev)
-        QApplication.sendEvent(slider.slider, ev)
+        field.setFocus()
+        QApplication.sendEvent(field, ev)
         self.assertEqual(self.gc.get_property("Seed"), before)
+        self.assertFalse(ev.isAccepted(), "the wheel goes on to the scroll area")
+
+    def test_drag_is_one_undo_step(self):
+        from PyQt6.QtTest import QTest
+        self.gc.selected_layer = 1
+        self.panel.build_ui()
+        field = self.panel.property_widgets["L1 Blend"]
+        field.resize(200, 22)
+        n = self.stack.count()
+        QTest.mousePress(field, Qt.MouseButton.LeftButton, pos=QPoint(100, 10))
+        for x in range(104, 180, 8):
+            QTest.mouseMove(field, QPoint(x, 10))
+        QTest.mouseRelease(field, Qt.MouseButton.LeftButton, pos=QPoint(180, 10))
+        self.assertGreater(self.gc.get_property("L1 Blend"), 0.5)
+        self.assertEqual(self.stack.count(), n + 1)
+        self.stack.undo()
+        self.assertAlmostEqual(self.gc.get_property("L1 Blend"), 0.5)
+
+    def test_range_row(self):
+        from src.ui.widgets.value_field import RangeField
+        self.gc.selected_layer = 1
+        self.panel.build_ui()
+        end = self.panel.property_widgets["L1 Slope Min"]
+        self.assertIsInstance(end.field, RangeField)
+        self.assertIs(self.panel.property_widgets["L1 Slope Max"].field, end.field)
+        end.field.setValues(10.0, 40.0)
+        self.assertEqual((self.gc.get_property("L1 Slope Min"), self.gc.get_property("L1 Slope Max")), (10.0, 40.0))
+        self.stack.undo()
+        self.assertEqual((self.gc.get_property("L1 Slope Min"), self.gc.get_property("L1 Slope Max")), (0.0, 90.0))
+        self.panel.update_range("L1 Slope Min", "L1 Slope Max", 60.0, 20.0)   # min never above max
+        self.assertLessEqual(self.gc.get_property("L1 Slope Min"), self.gc.get_property("L1 Slope Max"))
+        self.assertTrue(self.panel.property_labels["L1 Slope Min"].font().bold())
+
+    def test_layer_list(self):
+        from src.ui.widgets.ground_layer_list import GroundLayerList
+        gc = GroundCoverEntity_fresh()
+        self.panel.set_entity(gc)
+        lst = self.panel._layer_list
+        self.assertIsInstance(lst, GroundLayerList)
+        self.assertEqual(lst.list.count(), 1)
+        lst.add()
+        self.assertEqual(len(gc.layers), 2)
+        self.assertEqual(self.panel._layer_list.list.item(0).text(), "Meadow", "top layer first")
+        lst = self.panel._layer_list
+        gc.selected_layer = 1
+        lst.fill()
+        lst.move(1)
+        self.assertEqual(gc.layer_ids(), [2, 1])
+        self.stack.undo()
+        self.assertEqual(gc.layer_ids(), [1, 2])
+        self.stack.undo()
+        self.assertEqual(gc.layer_ids(), [1])
+        self.assertNotIn("L2 Coverage %", gc.properties)
 
     def test_enabled_toggle_in_header(self):
         self.panel.enabled_button.click()
@@ -249,6 +313,71 @@ class TestInspector(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestValueField(unittest.TestCase):
+    def test_expressions(self):
+        from src.ui.widgets.value_field import evaluate
+        self.assertEqual(evaluate("2*5"), 10.0)
+        self.assertEqual(evaluate("(1+2)/4"), 0.75)
+        self.assertEqual(evaluate("1,5"), 1.5)
+        self.assertIsNone(evaluate("__import__('os')"))
+        self.assertIsNone(evaluate("1/0"))
+        self.assertIsNone(evaluate(""))
+
+    def test_click_types_and_clamps(self):
+        from PyQt6.QtTest import QTest
+        from src.ui.widgets.value_field import ValueField
+        f = ValueField(3, 0, 10, is_float=False)
+        f.resize(120, 22)
+        got = []
+        f.valueChanged.connect(got.append)
+        QTest.mouseClick(f, Qt.MouseButton.LeftButton, pos=QPoint(60, 10))
+        self.assertTrue(f.is_editing())
+        f._editor.setText("4*3")
+        QTest.keyClick(f._editor, Qt.Key.Key_Return)
+        self.assertEqual(f.value(), 10)                      # clamped, int
+        self.assertEqual(got, [10])
+        self.assertIsInstance(got[0], int)
+        f.setValue(5)
+        f.edit()
+        f._editor.setText("9")
+        QTest.keyClick(f._editor, Qt.Key.Key_Escape)        # Esc cancels
+        self.assertEqual(f.value(), 5)
+
+    def test_spinbox_api(self):
+        from src.ui.widgets.value_field import DoubleSpinBox
+        f = DoubleSpinBox()
+        f.setRange(0.0, 200.0)
+        f.setSpecialValueText("Everywhere")
+        f.setSuffix(" m")
+        self.assertEqual(f._text(0.0), "Everywhere")
+        self.assertEqual(f._text(2.5), "2.5 m")
+        f.blockSignals(True)
+        f.setValue(7.0)
+        f.blockSignals(False)
+        self.assertEqual(f.value(), 7.0)
+
+    def test_range_handles(self):
+        from PyQt6.QtTest import QTest
+        from src.ui.widgets.value_field import RangeField
+        r = RangeField(20.0, 60.0, 0.0, 100.0)
+        r.resize(203, 22)
+        QTest.mousePress(r, Qt.MouseButton.LeftButton, pos=QPoint(41, 10))     # on the min handle
+        QTest.mouseMove(r, QPoint(161, 10))                                     # dragged past the max
+        QTest.mouseRelease(r, Qt.MouseButton.LeftButton, pos=QPoint(161, 10))
+        lo, hi = r.values()
+        self.assertLessEqual(lo, hi)
+        self.assertAlmostEqual(hi, 60.0)
+        QTest.mousePress(r, Qt.MouseButton.LeftButton, pos=QPoint(110, 10))    # the span moves both
+        r.setValues(20.0, 60.0)
+        r._press = (110.0, 20.0, 60.0)
+        r._grab = 2
+        QTest.mouseMove(r, QPoint(130, 10))
+        QTest.mouseRelease(r, Qt.MouseButton.LeftButton, pos=QPoint(130, 10))
+        lo, hi = r.values()
+        self.assertAlmostEqual(hi - lo, 40.0, places=3)
+        self.assertGreater(lo, 20.0)
 
 
 class TestExportProgress(unittest.TestCase):
@@ -385,6 +514,27 @@ class TestNewLevelSettings(unittest.TestCase):
     def test_projects_without_settings_stay_clean(self):
         root = TerrainEntity()
         self.assertNotIn("data", SceneSerializer.serialize_tree(root))
+
+
+class TestRealViewPicking(unittest.TestCase):
+    def test_project_ray_and_ground_pick(self):
+        import numpy as np
+        from src.ui.real_viewport import RealViewport
+        from src.preview import scene as ps
+        S = 400.0
+        c = np.linspace(-S / 2, S / 2, 201)
+        X, _Z = np.meshgrid(c, c)
+        rv = RealViewport()
+        rv.resize(800, 600)
+        rv.scene = ps.build_preview_scene((X * 0.1 + 50).astype(np.float32), S)
+        rv.camera.center = (S / 2, S / 2, 50.0)
+        rv.camera.distance = 300.0
+        p = np.array([20.0, 52.0, -30.0])               # editor frame, on the ground
+        px = rv.project(p[None])[0]
+        o, d = rv.ray(*px)
+        d = d / np.linalg.norm(d)
+        self.assertLess(np.linalg.norm(o + np.dot(p - o, d) * d - p), 1e-6)
+        np.testing.assert_allclose(rv.pick_ground(*px), p, atol=1e-3)
 
 
 class TestSiteEditing(unittest.TestCase):
