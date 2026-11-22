@@ -11,8 +11,9 @@ import json
 
 from PyQt6.QtCore import QSettings, Qt
 from PyQt6.QtGui import QFont, QGuiApplication
-from PyQt6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
-                             QListWidget, QListWidgetItem, QMenu, QSizePolicy, QSpinBox, QToolButton, QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
+                             QListWidget, QListWidgetItem, QMenu, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
+from src.ui.widgets.value_field import SpinBox, DoubleSpinBox
 
 from src.trees import graph
 from src.ui import icons
@@ -24,14 +25,25 @@ VISIBLE = {
     "Per Step": ("Mode", ("Steps",)),
     "Interval": ("Mode", ("Interval",)),
     "Azimuth": ("Mode", ("Absolute", "Proportional", "Interval", "Flood", "Parent", "Tip")),
+    "Arrangement": ("Mode", ("Nodes",)),
+    "Internode": ("Mode", ("Nodes",)),
+    "Per Node": ("Mode", ("Nodes", "Interval")),
+    "Sweep": ("Mode", ("Nodes", "Interval", "Absolute", "Proportional", "Flood", "Parent", "Tip")),
+    "Spiral": ("Mode", ("Nodes", "Interval")),
+    "Stagger": ("Mode", ("Nodes", "Interval")),
+    "Kink Angle": ("Mode", ("Bifurcation",)),
+    "Kink Spacing %": ("Mode", ("Bifurcation",)),
+    "Kink Align": ("Mode", ("Bifurcation",)),
+    "Position Jitter": ("Mode", ("Absolute", "Proportional", "Steps", "Phyllotaxy", "Nodes", "Interval")),
     "Envelope Size": ("Envelope", ("Clip", "Fill")),
     "Envelope Height %": ("Envelope", ("Clip", "Fill")),
     "Envelope Center %": ("Envelope", ("Clip", "Fill")),
     "Frond Width": ("Skin", ("Frond",)),
     "Frond Fold": ("Skin", ("Frond",)),
     "Frond Droop": ("Skin", ("Frond",)),
-    **{k: ("Skin", ("Tube",)) for k in ("Weld", "Weld Length", "Weld Spread", "Lobes", "Lobe Depth", "Lobe Twist",
-                                        "Buttress", "Buttress Depth", "Roughness", "Roughness Scale", "Burls",
+    **{k: ("Skin", ("Tube",)) for k in ("Weld", "Weld Length", "Weld Spread", "Weld Upper", "Weld Lower",
+                                        "Lobes", "Lobe Depth", "Lobe Twist", "Buttress", "Buttress Depth",
+                                        "Buttress Jitter", "Buttress Pinch", "Roughness", "Roughness Scale", "Burls",
                                         "Burl Size", "Burl Height", "Tile Width", "Tile Aspect", "UV Twist",
                                         "Random Offset")},
     "Sides": ("Skin", ("Tube",)), "Mid Sides": ("Skin", ("Tube",)), "Far Sides": ("Skin", ("Tube",)),
@@ -159,7 +171,7 @@ class PropertyBar(QWidget):
         h.addWidget(w, 1)
         var = None
         if d.var and d.kind == "float":
-            var = QDoubleSpinBox()
+            var = DoubleSpinBox()
             var.setPrefix("± ")
             var.setRange(0.0, max(1.0, (d.hi or 1) - (d.lo or 0)))
             var.setDecimals(_decimals(d))
@@ -187,14 +199,14 @@ class PropertyBar(QWidget):
 
     def _value_widget(self, d):
         if d.kind == "float":
-            w = QDoubleSpinBox()
+            w = DoubleSpinBox()
             w.setRange(d.lo if d.lo is not None else -1e6, d.hi if d.hi is not None else 1e6)
             w.setDecimals(_decimals(d))
             w.setSingleStep(_step(d))
             w.setKeyboardTracking(False)
             w.valueChanged.connect(lambda v, n=d.name: self._set(n, v=v))
         elif d.kind == "int":
-            w = QSpinBox()
+            w = SpinBox()
             w.setRange(int(d.lo or 0), int(d.hi or 1000))
             w.setKeyboardTracking(False)
             w.valueChanged.connect(lambda v, n=d.name: self._set(n, v=v))
@@ -335,7 +347,7 @@ class ForcePanel(QWidget):
             h.setContentsMargins(0, 0, 0, 0)
             boxes = []
             for i in range(3):
-                b = QDoubleSpinBox()
+                b = DoubleSpinBox()
                 b.setRange(-100, 100)
                 b.setDecimals(2)
                 b.setSingleStep(0.5 if key == "position" else 0.1)
@@ -347,13 +359,13 @@ class ForcePanel(QWidget):
                 boxes.append(b)
             self.vec[key] = boxes
             form.addRow(label, row)
-        self.strength = QDoubleSpinBox()
+        self.strength = DoubleSpinBox()
         self.strength.setRange(-10, 10)
         self.strength.setSingleStep(0.1)
         self.strength.setKeyboardTracking(False)
         self.strength.valueChanged.connect(lambda v: self._set("strength", v))
         form.addRow("Strength", self.strength)
-        self.radius = QDoubleSpinBox()
+        self.radius = DoubleSpinBox()
         self.radius.setRange(0, 200)
         self.radius.setSingleStep(0.5)
         self.radius.setSpecialValueText("Everywhere")

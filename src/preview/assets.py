@@ -68,7 +68,6 @@ def _floats(v, n, default):
 
 def material_maps(catalog, name, prefer_level=None):
     """MaterialMaps for a material name (or a Collada material bound by mapTo), or a plain one."""
-    from src.assets.catalog import _resolve_rel
     out = MaterialMaps(name)
     if catalog is None or not name:
         return out
@@ -80,46 +79,53 @@ def material_maps(catalog, name, prefer_level=None):
         obj = catalog.definition(a) if a.vpath else None
         if not isinstance(obj, dict):
             continue
-        st = _stage(obj)
-
-        def path(keys):
-            p = _first(st, obj, keys)
-            if not p:
-                return None
-            for cand in (_resolve_rel(p, a.vpath), p.lstrip("/")):
-                try:
-                    if catalog.vfs.exists(cand):
-                        return cand
-                except Exception:
-                    pass
-            return None
-        color = path(COLOR_KEYS)
-        if color is None and a is not cands[-1]:
+        mm = maps_from_definition(obj, a.vpath, catalog.vfs, name)
+        if mm.color is None and a is not cands[-1]:
             continue                                    # a broken duplicate: try the next one
-        out.color = color
-        out.opacity = path(("opacityMap",))
-        out.normal = path(("normalMap",))
-        out.roughness = path(("roughnessMap",))
-        out.metallic = path(("metallicMap",))
-        out.ao = path(("ambientOcclusionMap", "aoMap"))
-        for attr, key in (("roughness_factor", "roughnessFactor"), ("metallic_factor", "metallicFactor")):
-            v = st.get(key, obj.get(key))
+        return mm
+    return out
+
+
+def maps_from_definition(obj, vpath, vfs, name=None):
+    """MaterialMaps of one Material definition dict (texture paths relative to `vpath`, resolved in `vfs`)."""
+    from src.assets.catalog import _resolve_rel
+    out = MaterialMaps(name or obj.get("name", ""))
+    st = _stage(obj)
+
+    def path(keys):
+        p = _first(st, obj, keys)
+        if not p:
+            return None
+        for cand in ((_resolve_rel(p, vpath), p.lstrip("/")) if vpath else (p.lstrip("/"),)):
             try:
-                setattr(out, attr, float(v[0] if isinstance(v, (list, tuple)) else v) if v is not None else None)
-            except (TypeError, ValueError):
+                if vfs.exists(cand):
+                    return cand
+            except Exception:
                 pass
-        out.factor = _floats(st.get("baseColorFactor", st.get("diffuseColor", obj.get("diffuseColor"))), 4,
-                             (1.0, 1.0, 1.0, 1.0))
-        at = obj.get("alphaTest", st.get("alphaTest"))
-        out.alpha_test = str(at).lower() in ("1", "true")
-        ref = obj.get("alphaRef", st.get("alphaRef"))
+        return None
+    out.color = path(COLOR_KEYS)
+    out.opacity = path(("opacityMap",))
+    out.normal = path(("normalMap",))
+    out.roughness = path(("roughnessMap",))
+    out.metallic = path(("metallicMap",))
+    out.ao = path(("ambientOcclusionMap", "aoMap"))
+    for attr, key in (("roughness_factor", "roughnessFactor"), ("metallic_factor", "metallicFactor")):
+        v = st.get(key, obj.get(key))
         try:
-            out.alpha_ref = float(ref) / 255.0 if ref is not None else 0.5
+            setattr(out, attr, float(v[0] if isinstance(v, (list, tuple)) else v) if v is not None else None)
         except (TypeError, ValueError):
             pass
-        out.translucent = str(obj.get("translucent", "")).lower() in ("1", "true")
-        out.double_sided = str(obj.get("doubleSided", "")).lower() in ("1", "true")
-        return out
+    out.factor = _floats(st.get("baseColorFactor", st.get("diffuseColor", obj.get("diffuseColor"))), 4,
+                         (1.0, 1.0, 1.0, 1.0))
+    at = obj.get("alphaTest", st.get("alphaTest"))
+    out.alpha_test = str(at).lower() in ("1", "true")
+    ref = obj.get("alphaRef", st.get("alphaRef"))
+    try:
+        out.alpha_ref = float(ref) / 255.0 if ref is not None else 0.5
+    except (TypeError, ValueError):
+        pass
+    out.translucent = str(obj.get("translucent", "")).lower() in ("1", "true")
+    out.double_sided = str(obj.get("doubleSided", "")).lower() in ("1", "true")
     return out
 
 
@@ -230,6 +236,7 @@ class ShapeData:
     centre_z: float = 0.0
     bounds: tuple = None                        # (min, max) of the highest LOD
     error: str = None
+    materials: dict = None                      # {material: MaterialMaps} of shapes made in memory
 
     @property
     def sizes(self):
@@ -294,7 +301,11 @@ def load_shape(catalog, ref):
 
 
 def part_texture(catalog, shape_data, group):
-    """MaterialMaps for a mesh group; falls back to the dae's own image when no Material exists."""
+    """MaterialMaps for a mesh group; falls back to the dae's own image when no Material exists. Shapes made
+    in memory (`ShapeData.materials`, the Tree Editor's Real view) carry their own."""
+    own = getattr(shape_data, "materials", None)
+    if own and group.material in own:
+        return own[group.material]
     mm = material_maps(catalog, group.material, shape_data.level)
     if mm.color is None and group.image:
         img = group.image.replace("\\", "/")

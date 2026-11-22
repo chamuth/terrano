@@ -96,10 +96,11 @@ def level_shots(scene, spawn_xyz=None, spawn_dir=None, roads=()):
 
 
 def render_shots(scene, cameras, catalog=None, size=PREVIEW_SIZE, supersample=SUPERSAMPLE, timeout=150.0,
-                 settings=None, progress=None):
+                 settings=None, progress=None, shape_sources=None):
     """
     {name: PIL RGB image} of `scene` from each camera (Renderer defaults: GT7, auto exposure, AO,
-    TAA). Waits for models, textures and grass to stream in (at most `timeout` s in all; after that
+    TAA; `shape_sources` = Renderer.shape_sources, shapes made in memory). Waits for models, textures and
+    grass to stream in (at most `timeout` s in all; after that
     the shots are taken as they are and `complete` is False). Returns (images, complete).
     """
     import moderngl
@@ -110,6 +111,7 @@ def render_shots(scene, cameras, catalog=None, size=PREVIEW_SIZE, supersample=SU
     ctx = moderngl.create_standalone_context(require=330)
     fbo = ctx.framebuffer(ctx.renderbuffer((W, H), 4), ctx.depth_renderbuffer((W, H)))
     r = Renderer(ctx, catalog)
+    r.shape_sources.update(shape_sources or {})
     images, complete = {}, True
     try:
         if settings:

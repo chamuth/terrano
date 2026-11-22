@@ -645,6 +645,7 @@ class Renderer:
         self.scene = None
         self._jobs = {}                 # key -> Future
         self._shapes = {}               # ref -> _Shape
+        self.shape_sources = {}         # ref -> callable() -> ShapeData: shapes made in memory, not the catalog
         self._gltex = {}                # texture key -> moderngl.Texture
         self._decal_batches = []        # [(vao, vbo, ibo, material maps key, textured, flat)]
         self._decks = []
@@ -655,6 +656,7 @@ class Renderer:
         self._buckets = {}
         self._bucket_state = None
         self._bucket_time = 0.0
+        self._moved_refs = set()       # shapes whose instance rows move_lot changed since the last bucketing
         self._terrain = None
         self._time0 = time.time()
         self.stats = {}
@@ -771,7 +773,7 @@ class Renderer:
                 if cover.get("material"):
                     self._material_job(cover["material"])
         for inst in scene.instances:
-            if inst.ref not in self._shapes and self.catalog is not None:
+            if inst.ref not in self._shapes and (self.catalog is not None or inst.ref in self.shape_sources):
                 self._job(("shape", inst.ref), self._load_shape_job, inst.ref)
         self._prepare_instances(scene)
         self._bucket_state = None
@@ -795,14 +797,15 @@ class Renderer:
         return nrm, self.textures.pack(mm, DATA_PX)
 
     def _load_shape_job(self, ref):
-        data = load_shape(self.catalog, ref)
+        src = self.shape_sources.get(ref)
+        data = src() if src is not None else load_shape(self.catalog, ref)
         tex = []
         for d, groups in data.lods:
             row = []
             for g in groups:
                 mm = part_texture(self.catalog, data, g)
                 rgba = self.textures.rgba(mm.color, mm.opacity, 512 if d != data.sizes[0] else None) \
-                    if mm.color else None
+                    if mm.color and self.textures is not None else None
                 row.append((mm, rgba))
             tex.append(row)
         # Untextured parts of lower LODs (`lod_vertcol` on stock rocks: colour in the vertex colours, which
@@ -829,6 +832,29 @@ class Renderer:
             data = np.hstack([c0, c1, c2, inst.pos]).astype("f4")
             yaw = np.arctan2(rot[:, 0, 1], rot[:, 0, 0]).astype("f4")
             self._inst.append((inst, data, yaw, sc.max(axis=1)))
+
+    def move_lot(self, rows, pos, R, scale):
+        """
+        Move one lot's objects in place (a prop being dragged): `rows` from PreviewScene.lot_rows,
+        pos / R = exporters.buildings.lot_world of the moved lot. Only the instance rows change; they are
+        re-bucketed on the next frame. Nothing is rebuilt.
+        """
+        from src.exporters.buildings import lot_instance_row
+        inst_list = getattr(self, "_inst", [])
+        for k, row, pp, pr, ps in rows:
+            if k >= len(inst_list):
+                continue
+            inst, data, yaw, sc = inst_list[k]
+            p, rot, s = lot_instance_row(pos, R, scale, pp, pr, ps)
+            inst.pos[row], inst.rot[row], inst.scale[row] = p, rot, s
+            r = rot.reshape(3, 3)
+            data[row, 0:3] = r[0] * s[0]
+            data[row, 3:6] = r[1] * s[1]
+            data[row, 6:9] = r[2] * s[2]
+            data[row, 9:12] = p
+            yaw[row] = np.arctan2(r[0, 1], r[0, 0])
+            sc[row] = s.max()
+            self._moved_refs.add(inst.ref)
 
     # -- terrain -----------------------------------------------------------------------------
     def _upload_terrain(self, t, sky):
@@ -1068,6 +1094,33 @@ class Renderer:
         self._job(("shaped", ref), lambda: [[self._data_maps(mm) for mm in row] for row in mms],
                   pool=self.data_pool)
 
+    def drop_shape(self, ref):
+        """Forget a shape and free its GPU resources (a shape made in memory that changed); the next
+        set_scene loads it again."""
+        self.shape_sources.pop(ref, None)
+        for key in (("shape", ref), ("shaped", ref)):
+            fut = self._jobs.pop(key, None)
+            if fut is not None:
+                fut.cancel()
+        s = self._shapes.pop(ref, None)
+        if s is not None:
+            for lv in s.levels.values():
+                for _p, a, b in lv["vaos"]:
+                    a.release()
+                    b.release()
+                lv["buf"].release()
+            for _d, parts in s.lods:
+                for part in parts:
+                    part["vbo"].release()
+            if s.impostor is not None:
+                for k in ("albedo", "normal", "buf", "vao"):
+                    if s.impostor.get(k) is not None:
+                        s.impostor[k].release()
+        for key in [k for k in self._gltex if isinstance(k, tuple) and len(k) > 1 and k[0] == "shape"
+                    and k[1] == ref]:
+            self._gltex.pop(key).release()
+        self._bucket_state = None
+
     def _upload_shape_data(self, ref, maps):
         """Normal and data maps of a loaded shape's parts (shared between parts using the same files)."""
         s = self._shapes.get(ref)
@@ -1206,7 +1259,7 @@ class Renderer:
         return g(("mat", name, None)), g(("matn", name, None)), g(("matp", name, None)), mm
 
     # -- LOD buckets -----------------------------------------------------------------------------
-    def _rebucket(self, eye, vp, height, fov):
+    def _rebucket(self, eye, vp, height, fov, refs=None):
         """
         Sort every shape's instances into LOD levels and upload each level's instance rows: first
         those in the camera's view (`n`, drawn by the main pass), then the ones only inside the sun's
@@ -1214,6 +1267,8 @@ class Renderer:
         behind the camera keep casting shadows into the view. Both use the camera's LOD rule.
         """
         for inst, data, yaw, sc in getattr(self, "_inst", []):
+            if refs is not None and inst.ref not in refs:
+                continue                    # only the shapes of moved objects (live prop drags)
             s = self._shapes.get(inst.ref)
             if s is None or not s.lods:
                 continue
@@ -1331,6 +1386,10 @@ class Renderer:
             self._rebucket(eye, vp, height, cam.fov)
             self._bucket_state = state
             self._bucket_time = time.time()
+            self._moved_refs = set()
+        elif self._moved_refs:
+            self._rebucket(eye, vp, height, cam.fov, refs=self._moved_refs)
+            self._moved_refs = set()
         tri = 0
         ctx = self.ctx
 

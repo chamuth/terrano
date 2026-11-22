@@ -9,8 +9,8 @@ import copy
 from PyQt6.QtCore import QPointF, Qt
 from PyQt6.QtGui import QColor, QImage, QPainter, QPen, QPixmap, QPolygonF
 from PyQt6.QtWidgets import (QColorDialog, QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
-                             QLabel, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QSpinBox,
-                             QStackedWidget, QTableWidget, QVBoxLayout, QWidget)
+                             QLabel, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QStackedWidget, QTableWidget, QVBoxLayout, QWidget)
+from src.ui.widgets.value_field import SpinBox, DoubleSpinBox
 
 from src.trees import materials
 from src.ui import icons
@@ -97,7 +97,7 @@ class MaterialsPanel(QWidget):
         self.tint = QPushButton()
         self.tint.clicked.connect(self._pick_tint)
         form.addRow("Tint", self.tint)
-        self.alpha = QSpinBox()
+        self.alpha = SpinBox()
         self.alpha.setRange(1, 254)
         self.alpha.setToolTip("Alpha test threshold (0-255): higher cuts more of the soft leaf edges.")
         self.alpha.setKeyboardTracking(False)
