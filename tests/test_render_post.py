@@ -149,6 +149,34 @@ class TestPostGL(unittest.TestCase):
             pc.release()
             ctx.release()
 
+    def test_nan_pixels_do_not_blow_out_auto_exposure(self):
+        # A few NaN pixels (degenerate foliage normals) spread through the meter's mip average and
+        # read as black, driving the exposure to EV_MIN and the image to white
+        ctx = gl_context(self)
+        from src.preview.post import PostChain
+        W, H = 512, 256
+        pc = PostChain(ctx, lambda prog, content: ctx.vertex_array(prog, content, skip_errors=True))
+        target = ctx.framebuffer(ctx.renderbuffer((W, H), 4))
+        try:
+            evs = []
+            for bad in (False, True):
+                pc.ev_valid = False
+                img = np.full((H, W, 3), 0.3)
+                if bad:
+                    img[5::24, 7::24] = np.nan
+                for _ in range(10):
+                    pc.begin(W, H)
+                    pc.main_fbo.clear(0, 0, 0, 1, depth=0.9995)
+                    pc.direct.write(np.dstack([img, np.ones((H, W))]).astype("f2").tobytes())
+                    pc.finish(target, np.eye(4), np.eye(4), {"ao": False, "taa": True, "auto_exposure": True,
+                                                             "ev": 0.0, "tonemap": "GT7"}, ev_pre=14.0, dt=0.1)
+                evs.append(float(np.frombuffer(pc._ev[pc.frame % 2][0].read(), "f4")[0]))
+            self.assertAlmostEqual(evs[1], evs[0], delta=0.1)
+        finally:
+            target.release()
+            pc.release()
+            ctx.release()
+
     def test_taa_keeps_a_still_image_sharp(self):
         # A camera 2 km from the origin, as in a real level: reprojecting through two float32
         # matrices drifted by a fraction of a pixel and blurred the history a little every frame
