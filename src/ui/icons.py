@@ -8,6 +8,8 @@ rendered with QtSvg in any colour.
 
 Use these everywhere instead of image files or painted pixmaps, so the UI keeps one style.
 """
+import os
+
 from PyQt6.QtCore import Qt, QByteArray, QRectF
 from PyQt6.QtGui import QIcon, QPixmap, QPainter, QColor, QImage
 from PyQt6.QtSvg import QSvgRenderer
@@ -119,6 +121,8 @@ GLYPHS = {
 GLYPHS["real"] = '<circle cx="17" cy="6.5" r="2.5"/><path d="M2 20l6-9 4 5 3-3 7 7z"/>'
 GLYPHS["fly"] = '<path d="M3 11l18-8-8 18-2-8z"/>'
 GLYPHS["eye_height"] = '<circle cx="12" cy="5" r="2.5"/><path d="M12 8v7M8.5 21l3.5-6 3.5 6M7 11h10"/>'
+GLYPHS["camera"] = ('<path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/>')
+GLYPHS["spawn"] = ('<path d="M12 3v11"/><path d="M12 4h7l-2 3 2 3h-7"/><ellipse cx="12" cy="18" rx="7" ry="2.5"/>')
 GLYPHS["overlay_road"] = GLYPHS["road"]
 GLYPHS["overlay_foliage"] = GLYPHS["foliage"]
 GLYPHS["overlay_water"] = GLYPHS["water"]
@@ -224,6 +228,14 @@ def _badged(pm, badge):
     p.drawEllipse(QRectF(w - d - 0.5, w - d - 0.5, d, d))
     p.end()
     return out
+
+
+APP_ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "terrano.png")
+
+
+def app_icon():
+    """Terrano's application icon (window, taskbar, About box; packaging/build.py makes the .exe icon from it)."""
+    return QIcon(APP_ICON)
 
 
 def icon(name, color=None):

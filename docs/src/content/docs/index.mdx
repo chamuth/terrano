@@ -1,0 +1,35 @@
+---
+title: Terrano
+description: Procedural terrain editor for BeamNG.drive. Build mountains, rivers, road networks, towns and forests from a tree of nodes, and export them as ready-to-drive levels.
+template: splash
+hero:
+  tagline: Procedural terrain for BeamNG.drive. Shape the land, route the roads, grow the forests, then drive it.
+  actions:
+    - text: Get started
+      link: /start/introduction/
+      icon: right-arrow
+    - text: Example projects
+      link: /examples/
+      variant: minimal
+---
+
+import { Card, CardGrid } from "@astrojs/starlight/components";
+
+<CardGrid stagger>
+  <Card title="Terrain from nodes" icon="puzzle">
+    Stack noise generators, erosion, strata and masks in a tree. Every edit
+    regenerates only what changed.
+  </Card>
+  <Card title="Roads that drive" icon="random">
+    A/B/C road networks within a maximum grade, with switchbacks, bridges,
+    junctions, markings and wear.
+  </Card>
+  <Card title="Water, towns and forests" icon="seti:image">
+    Rivers and lakes from real drainage, settlements with streets and buildings,
+    forests and grass that follow the land.
+  </Card>
+  <Card title="One click to BeamNG" icon="rocket">
+    Create a complete level with sky, spawn point and previews, or export into a
+    level you already have.
+  </Card>
+</CardGrid>

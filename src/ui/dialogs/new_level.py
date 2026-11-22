@@ -1,6 +1,7 @@
 """File > Create BeamNG Level: build a complete level (skeleton + terrain + content + definitions)."""
 import os
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (QDialog, QFormLayout, QLineEdit, QPlainTextEdit, QComboBox, QCheckBox, QWidget,
                              QHBoxLayout, QToolButton, QFileDialog, QDialogButtonBox, QLabel, QMessageBox,
                              QVBoxLayout, QGroupBox)
@@ -51,6 +52,22 @@ class NewLevelDialog(QDialog):
         form.addRow("Description", self.description)
         form.addRow("Authors", self.authors)
         form.addRow("Sky", self.sky)
+        media_row = QWidget()
+        mh = QHBoxLayout(media_row)
+        mh.setContentsMargins(0, 0, 0, 0)
+        from src.ui.panels.level_media_panel import LevelMediaPanel
+        self.media_label = QLabel(LevelMediaPanel.summary(editor.root_terrain.level_media))
+        self.media_label.setObjectName("hint")
+        self.media_label.setWordWrap(True)
+        media_btn = QToolButton()
+        media_btn.setIcon(icons.icon("camera"))
+        media_btn.setText("Edit...")
+        media_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        media_btn.setToolTip("Pick the level's pictures and spawn points in the Level Media panel")
+        media_btn.clicked.connect(self._edit_media)
+        mh.addWidget(self.media_label, 1)
+        mh.addWidget(media_btn)
+        form.addRow("Pictures, spawns", media_row)
         lay.addWidget(info)
 
         out = QGroupBox("Output")
@@ -141,6 +158,14 @@ class NewLevelDialog(QDialog):
             root.beamng_level = new
             self.editor.mark_dirty()
 
+    def _edit_media(self):
+        """Close the dialog (keeping its values) and show the Level Media panel."""
+        self._save_to_project(self.levels_dir.text().strip())
+        ed = self.editor
+        ed.dock_level_media.show()
+        ed.dock_level_media.raise_()
+        self.reject()
+
     def _path_row(self, form, label, value, directory):
         w = QWidget()
         h = QHBoxLayout(w)
@@ -230,7 +255,8 @@ class NewLevelDialog(QDialog):
                                description=self.description.toPlainText().strip(), authors=self.authors.text(),
                                levels_dir=levels_dir, zip_path=zip_path, sky=self.sky.currentText(),
                                overwrite=overwrite, project_dir=ed.project_manager.current_project_path,
-                               color_map=b["color_map"].isChecked())
+                               color_map=b["color_map"].isChecked(),
+                               media=ed.root_terrain.level_media.copy())
         catalog, size = self.service.catalog, ed.root_terrain.get_property("Size")
 
         def job(progress):

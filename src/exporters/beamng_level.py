@@ -64,6 +64,7 @@ class NewLevelOptions:
     overwrite: bool = False
     project_dir: str = None              # for copying <project>/assets
     color_map: bool = True               # terrain-wide base colour map with variation (else flat per material)
+    media: object = None                 # core.level_media.LevelMedia: hand-picked pictures and spawn points
     warnings: list = field(default_factory=list)
     dependencies: dict = field(default_factory=dict)   # mod label -> [asset names]
 
@@ -111,7 +112,8 @@ def _sky_objects(preset):
     ]
 
 
-def write_skeleton(level_dir, opts, size, spawn_xyz, spawn_rot, centre_z):
+def write_skeleton(level_dir, opts, size, spawn_xyz, spawn_rot, centre_z, spawns=None):
+    """`spawns` = [(object name, beam xyz, rotation matrix)]; default one `spawn_default` at spawn_xyz."""
     main = os.path.join(level_dir, "main")
     mg = os.path.join(main, "MissionGroup")
     _write_ndjson(os.path.join(main, "items.level.json"),
@@ -139,12 +141,13 @@ def write_skeleton(level_dir, opts, size, spawn_xyz, spawn_rot, centre_z):
     ])
     for g in ("terrain", "Water"):
         _write_ndjson(os.path.join(lo, g, "items.level.json"), [])
+    spawns = spawns or [("spawn_default", spawn_xyz, spawn_rot)]
     _write_ndjson(os.path.join(mg, "PlayerDropPoints", "items.level.json"), [
-        {"name": "spawn_default", "class": "SpawnSphere", "persistentId": _pid(), "__parent": "PlayerDropPoints",
-         "position": [round(float(v), 4) for v in spawn_xyz], "autoplaceOnSpawn": "0",
+        {"name": name, "class": "SpawnSphere", "persistentId": _pid(), "__parent": "PlayerDropPoints",
+         "position": [round(float(v), 4) for v in xyz], "autoplaceOnSpawn": "0",
          "dataBlock": "SpawnSphereMarker", "enabled": "1", "homingCount": "0", "indoorWeight": "1",
          "isAIControlled": "0", "lockCount": "0", "outdoorWeight": "1", "radius": 5,
-         "rotationMatrix": [round(float(v), 6) for v in spawn_rot], "sphereWeight": "1"}])
+         "rotationMatrix": [round(float(v), 6) for v in rot], "sphereWeight": "1"} for name, xyz, rot in spawns])
     cam_h = centre_z + size * 0.35
     _write_ndjson(os.path.join(mg, "CameraBookmarks", "items.level.json"), [
         {"name": "overview", "internalName": "Overview", "class": "CameraBookmark", "persistentId": _pid(),
@@ -155,15 +158,34 @@ def write_skeleton(level_dir, opts, size, spawn_xyz, spawn_rot, centre_z):
         _write_ndjson(os.path.join(mg, g, "items.level.json"), [])
 
 
-def choose_spawn(road_entities, heightmap, size, spawn=None):
-    """(beam xyz, rotation matrix rows) for the spawn: a given world (x, z), the middle of the longest
-    A road (else any road), or the map centre."""
+def choose_spawn(road_entities, heightmap, size, spawn=None, heading=None):
+    """(beam xyz, rotation matrix rows) for the spawn: a given world (x, z) (facing `heading`, degrees
+    clockwise from north, when given; on a road surface it takes the road's height, so it works on
+    bridge decks), the middle of the longest A road (else any road), or the map centre."""
     from src.core.foliage import bilinear_heights
     hm = np.asarray(heightmap, np.float32)
     direction = np.array([0.0, 1.0])
     if spawn is not None:
         xz = np.array([spawn], np.float64)
         h = float(bilinear_heights(hm, xz, size)[0]) + 1.0
+        best = None
+        for e in road_entities:
+            net = getattr(e, "network", None)
+            if net is None:
+                continue
+            for r in net.roads:
+                if len(r.points) < 2 or r.heights is None:
+                    continue
+                d = np.hypot(*(r.points - xz[0]).T)
+                i = int(np.argmin(d))
+                hw = float(getattr(r, "width", None) or 6.0) / 2
+                if d[i] <= hw + 0.5 and (best is None or d[i] < best[0]):
+                    best = (d[i], float(r.heights[i]) + 0.8)
+        if best is not None:
+            h = best[1]
+        if heading is not None:
+            a = np.radians(float(heading))
+            direction = np.array([np.sin(a), np.cos(a)])
     else:
         roads = [r for e in road_entities for r in e.network.roads if len(r.points) > 4]
         roads.sort(key=lambda r: ("ABC".index(r.cls), -r.length()))
@@ -199,6 +221,37 @@ def choose_spawn(road_entities, heightmap, size, spawn=None):
     # Rows are the local axes in world space: X (right), Y (forward), Z (up)
     rot = [dy, -dx, 0.0, dx, dy, 0.0, 0.0, 0.0, 1.0]
     return beam, rot
+
+
+def resolve_spawns(media, road_entities, heightmap, size, water_entities=(), warnings=None):
+    """[(object name, title, beam xyz, rotation, Spawn)] for the hand-placed spawns of `media`
+    (core.level_media.LevelMedia), heights from the terrain as exported; [] without any."""
+    from src.core.level_media import spawn_object_names
+    spawns = list(getattr(media, "spawns", None) or [])
+    if not spawns:
+        return []
+    hm = np.asarray(heightmap, np.float32)
+    n = hm.shape[0]
+    wet = None
+    try:
+        from src.core.water import merge_water
+        _lv, wet = merge_water(list(water_entities), n)
+    except Exception:
+        wet = None
+    out = []
+    for name, sp in zip(spawn_object_names(spawns), spawns):
+        x = min(max(float(sp.x), 0.0), size)
+        y = min(max(float(sp.y), 0.0), size)
+        if warnings is not None and (x != float(sp.x) or y != float(sp.y)):
+            warnings.append(f"Spawn point '{sp.name}' was outside the map; moved to its edge.")
+        xyz, rot = choose_spawn(road_entities, hm, size, spawn=(x - size / 2, y - size / 2), heading=sp.heading)
+        if wet is not None and warnings is not None:
+            ix = int(round(x / size * (n - 1)))
+            iy = int(round(y / size * (n - 1)))
+            if wet[min(max(iy, 0), n - 1), min(max(ix, 0), n - 1)]:
+                warnings.append(f"Spawn point '{sp.name}' is in water.")
+        out.append((name, sp.name, xyz, rot, sp))
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -766,52 +819,114 @@ def _prefab_shapes(level_dir, level_id, filename, catalog):
     return sorted({o["shapeName"] for o in objs if o.get("shapeName")})
 
 
-def _preview_images(level_dir, level_id, opts, catalog, hm, size, root, spawn_xyz, spawn_rot, eo, entities,
-                    progress):
+def _preview_images(level_dir, level_id, opts, catalog, hm, size, root, spawns, eo, entities, progress):
     """
-    Write the level's preview images like stock levels (800x600 JPEGs): `<id>_preview0.jpg` (the
-    road around the spawn from above), `<id>_preview1.jpg` (a bend elsewhere, when there are roads)
-    and `spawn_default_preview.jpg` (eye height at the spawn), rendered by the Real preview renderer.
-    Without OpenGL a top-down map is the only preview. Returns (previews, spawn preview name).
+    Write the level's preview images like stock levels (800x600 JPEGs) and return
+    (info.json previews, {spawn object name: preview file}).
+
+    `spawns` = [(object name, title, beam xyz, rotation, level_media.Spawn or None)]. Pictures come from
+    `opts.media` (core.level_media.LevelMedia) where it has them: previews `<id>_preview<i>.jpg` in its
+    order, each spawn's `<object name>_preview.jpg`; shots with a camera are re-rendered from it (unless
+    re-rendering is off: then their stored image is used, as for imported images). Without hand-picked
+    previews the Real preview renderer takes `<id>_preview0.jpg` (the road around the first spawn from
+    above) and `<id>_preview1.jpg` (a bend elsewhere, when there are roads); a spawn without a picture
+    gets an eye-height view at the spawn. Without OpenGL the stored images are still written and a
+    top-down map stands in for missing previews.
     """
+    from src.core.level_media import camera_from_dict
     roads, foliage, ground, water, roadside, buildings = entities
-    try:
-        from src.preview.scene import build_preview_scene
-        from src.preview.snapshot import level_shots, render_shots
-        progress(0.0, "Building the preview scene")
-        scene = build_preview_scene(hm, size, roads, foliage, ground, water, roadside, catalog=catalog,
-                                    sky=opts.sky, base_material=eo.base_material, building_entities=buildings)
-        all_roads = [r for e in roads if getattr(e, "network", None) is not None for r in e.network.roads]
-        # the highest class present: back roads are often unpaved (invisible on dirt), trails under canopy
-        top = min((r.cls for r in all_roads), key="ABC".index, default=None)
-        lines = [r.points + size / 2 for r in all_roads if r.cls == top]
-        shots = level_shots(scene, spawn_xyz, spawn_rot[3:5], lines)
-        images, complete = render_shots(scene, shots, catalog,
-                                        progress=lambda f, name: progress(0.1 + 0.9 * f, f"Rendering the {name} "
-                                                                          "preview"))
-        if not complete:
-            opts.warnings.append("Preview images were taken before every model and texture had loaded.")
-        names = {"spawn_aerial": f"{level_id}_preview0.jpg", "bend_aerial": f"{level_id}_preview1.jpg",
-                 "spawn": "spawn_default_preview.jpg"}
-        for key, img in images.items():
-            img.save(os.path.join(level_dir, names[key]), quality=92)
-        previews = [names[k] for k in ("spawn_aerial", "bend_aerial") if k in images]
-        return previews, names["spawn"] if "spawn" in images else (previews[0] if previews else "")
-    except Exception as e:          # a preview is nice to have, never a reason to fail
-        rendered = f"Rendered preview images failed ({e}); "
-    if root is None:
-        opts.warnings.append(rendered + "no preview image written.")
-        return [], ""
-    try:
-        from src.core.preview import render_preview
-        img = render_preview(root, hm, size, px=1024)
-        name = f"{level_id}_preview0.jpg"
-        img.convert("RGB").resize((800, 800)).save(os.path.join(level_dir, name), quality=90)
-        opts.warnings.append(rendered + "wrote a top-down map instead.")
-        return [name], name
-    except Exception as e:
-        opts.warnings.append(f"{rendered}top-down preview failed too: {e}")
-        return [], ""
+    media = opts.media
+    custom = list(getattr(media, "previews", None) or [])
+    stored, wanted = {}, {}         # file -> PIL image; file -> "aerial"/"bend"/Camera/("eye", xyz, dir)
+    preview_files = []
+    for i, shot in enumerate(custom):
+        f = f"{level_id}_preview{i}.jpg"
+        preview_files.append(f)
+        img = media.image(shot)
+        if img is not None:
+            stored[f] = img
+        if shot.renders():
+            wanted[f] = camera_from_dict(shot.camera)
+    if not custom:
+        wanted[f"{level_id}_preview0.jpg"] = "spawn_aerial"
+        wanted[f"{level_id}_preview1.jpg"] = "bend_aerial"
+    spawn_files = {}
+    for name, _title, xyz, rot, sp in spawns:
+        f = f"{name}_preview.jpg"
+        spawn_files[name] = f
+        shot = getattr(sp, "shot", None)
+        img = media.image(shot) if shot is not None and media is not None else None
+        if img is not None:
+            stored[f] = img
+        if shot is not None and shot.renders():
+            wanted[f] = camera_from_dict(shot.camera)
+        elif shot is None:
+            wanted[f] = ("eye", xyz, rot[3:5])
+
+    rendered, note = {}, ""
+    if wanted:
+        try:
+            from src.preview.scene import build_preview_scene
+            from src.preview.snapshot import level_shots, render_shots, spawn_eye
+            progress(0.0, "Building the preview scene")
+            scene = build_preview_scene(hm, size, roads, foliage, ground, water, roadside, catalog=catalog,
+                                        sky=opts.sky, base_material=eo.base_material, building_entities=buildings)
+            cams = {}
+            if any(isinstance(v, str) for v in wanted.values()):
+                all_roads = [r for e in roads if getattr(e, "network", None) is not None for r in e.network.roads]
+                # the highest class present: back roads are often unpaved (invisible on dirt), trails under canopy
+                top = min((r.cls for r in all_roads), key="ABC".index, default=None)
+                lines = [r.points + size / 2 for r in all_roads if r.cls == top]
+                first = spawns[0] if spawns else None
+                auto = level_shots(scene, first[2] if first else None, first[3][3:5] if first else None, lines)
+                for f, v in wanted.items():
+                    if isinstance(v, str) and v in auto:
+                        cams[f] = auto[v]
+            for f, v in wanted.items():
+                if isinstance(v, tuple):
+                    cams[f] = spawn_eye(scene, v[1], v[2])
+                elif not isinstance(v, str):
+                    cams[f] = v
+            images, complete = render_shots(scene, cams, catalog,
+                                            progress=lambda fr, name: progress(0.1 + 0.9 * fr,
+                                                                               f"Rendering {name}"))
+            if not complete:
+                opts.warnings.append("Preview images were taken before every model and texture had loaded.")
+            rendered = images
+        except Exception as e:          # a preview is nice to have, never a reason to fail
+            note = f"Rendered preview images failed ({e}); "
+
+    def write(f):
+        img = rendered.get(f) or stored.get(f)
+        if img is None:
+            return False
+        img.convert("RGB").save(os.path.join(level_dir, f), quality=92)
+        return True
+
+    if custom:
+        previews = [f for f in preview_files if write(f)]
+    else:
+        previews = [f for f in (f"{level_id}_preview0.jpg", f"{level_id}_preview1.jpg") if write(f)]
+    spawn_previews = {name: f for name, f in spawn_files.items() if write(f)}
+    if not previews:
+        if root is None:
+            opts.warnings.append(note + "no preview image written.")
+        else:
+            try:
+                from src.core.preview import render_preview
+                img = render_preview(root, hm, size, px=1024)
+                name = f"{level_id}_preview0.jpg"
+                img.convert("RGB").resize((800, 800)).save(os.path.join(level_dir, name), quality=90)
+                opts.warnings.append(note + "wrote a top-down map instead.")
+                previews = [name]
+            except Exception as e:
+                opts.warnings.append(f"{note}top-down preview failed too: {e}")
+    elif note:
+        opts.warnings.append(note + "only the stored pictures were written.")
+    for name in spawn_files:
+        if name not in spawn_previews and previews:
+            spawn_previews[name] = previews[0]
+    return previews, spawn_previews
 
 
 def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entities=(), export_options=None,
@@ -844,8 +959,12 @@ def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entitie
     step(0.0, "Creating the level skeleton")
     size = float(terrain_size)
     hm = np.asarray(heightmap, np.float32)
-    spawn_xyz, spawn_rot = choose_spawn(road_entities, hm, size, opts.spawn)
-    write_skeleton(level_dir, opts, size, spawn_xyz, spawn_rot, float(np.median(hm)))
+    spawns = resolve_spawns(opts.media, road_entities, hm, size, water_entities, opts.warnings)
+    if not spawns:
+        xyz, rot = choose_spawn(road_entities, hm, size, opts.spawn)
+        spawns = [("spawn_default", "Default", xyz, rot, None)]
+    write_skeleton(level_dir, opts, size, spawns[0][2], spawns[0][3], float(np.median(hm)),
+                   [(name, xyz, rot) for name, _t, xyz, rot, _s in spawns])
     with open(os.path.join(level_dir, "info.json"), "w", encoding="utf-8") as f:   # final one written below
         json.dump({"title": opts.title or level_id}, f)
 
@@ -943,8 +1062,8 @@ def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entitie
 
     # -- info.json + preview -----------------------------------------------------------------------
     step(0.91, "Rendering the preview images")
-    previews, spawn_preview = _preview_images(
-        level_dir, level_id, opts, catalog, hm, size, root, spawn_xyz, spawn_rot, eo,
+    previews, spawn_previews = _preview_images(
+        level_dir, level_id, opts, catalog, hm, size, root, spawns, eo,
         (road_entities, foliage_entities, ground_entities, water_entities, roadside_entities, building_entities),
         lambda f, label: step(0.91 + 0.04 * f, label))
     deps = {k: sorted(v) for k, v in opts.dependencies.items()}
@@ -957,9 +1076,9 @@ def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entitie
         "authors": opts.authors or "Terrano",
         "previews": previews,
         "size": [int(round(size)), int(round(size))],
-        "defaultSpawnPointName": "spawn_default",
-        "spawnPoints": [{"translationId": "Default", "objectname": "spawn_default",
-                         "preview": spawn_preview}],
+        "defaultSpawnPointName": spawns[0][0],
+        "spawnPoints": [{"translationId": title, "objectname": name, "preview": spawn_previews.get(name, "")}
+                        for name, title, _xyz, _rot, _sp in spawns],
         "isAuxiliary": False,
         "supportsTraffic": bool(road_entities),
         "supportsTimeOfDay": True,

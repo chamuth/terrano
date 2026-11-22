@@ -1,0 +1,19 @@
+{
+  "terrain": {
+    "Size": "Edge length of the square map in metres.",
+    "Resolution": "Heightmap resolution in the editor. The export can use a different one."
+  },
+  "generator": {
+    "Type": "The pattern this generator draws.",
+    "Strength": "How much of the result is blended in (0 = none, 1 = all).",
+    "Operation": "How the pattern combines with the terrain it receives.",
+    "Amplitude": "Height of the pattern in metres.",
+    "Seed": "Changes the random pattern without changing its character.",
+    "Height Offset": "Metres added to the pattern before it is combined.",
+    "Scale": "Size of the largest features in metres.",
+    "Octaves": "Number of detail layers. More octaves add finer detail.",
+    "Persistence": "How strongly each finer octave contributes.",
+    "Lacunarity": "How much finer each octave is than the previous one.",
+    "Perlin Style": "Billowy rounds the hills, Ridged makes sharp crests, Plateau flattens the tops."
+  }
+}
