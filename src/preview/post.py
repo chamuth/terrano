@@ -406,7 +406,12 @@ void main() {
         }
         ao = wsum > 1e-4 ? sum / wsum : 1.0;
     }
-    f_color = vec4(direct + amb * ao, 1.0);
+    vec3 c = direct + amb * ao;
+    // A NaN or Inf pixel (a degenerate normal, a half-float overflow) would spread through TAA and
+    // the meter's mip average and blow the exposure out: drop NaN, clamp to the half-float range.
+    bvec3 bad = isnan(c);
+    c = vec3(bad.x ? 0.0 : c.x, bad.y ? 0.0 : c.y, bad.z ? 0.0 : c.z);
+    f_color = vec4(clamp(c, 0.0, 65000.0), 1.0);
 }
 """
 
@@ -498,12 +503,15 @@ void main() {
             vec2 c = uv - vec2(0.5, 0.45);
             float w = exp(-dot(c, c) * 5.0);                 // centre-weighted
             float L = dot(textureLod(u_src, uv, u_lod).rgb, vec3(0.2126, 0.7152, 0.0722)) * u_to_nits;
+            if (isnan(L) || isinf(L)) continue;              // (GPUs clamp NaN to the floor: black)
             sum += w * log2(max(L, 1e-4));
             wsum += w;
         }
-    float target = clamp(log2(exp2(sum / wsum) * 100.0 / 12.5), u_range.x, u_range.y);
     float prev = texelFetch(u_prev, ivec2(0), 0).r;
-    float ev = u_reset > 0.5 ? target : prev + (target - prev) * (1.0 - exp(-u_dt * u_speed));
+    if (wsum <= 0.0) { f_ev = vec4(isnan(prev) ? 0.5 * (u_range.x + u_range.y) : prev, 0.0, 0.0, 1.0); return; }
+    float target = clamp(log2(exp2(sum / wsum) * 100.0 / 12.5), u_range.x, u_range.y);
+    bool reset = u_reset > 0.5 || isnan(prev) || isinf(prev);
+    float ev = reset ? target : prev + (target - prev) * (1.0 - exp(-u_dt * u_speed));
     f_ev = vec4(ev, 0.0, 0.0, 1.0);
 }
 """
