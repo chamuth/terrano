@@ -168,7 +168,7 @@ class TestWaterEntity(unittest.TestCase):
         from src.core.ground_cover_entity import GroundCoverEntity
         from src.core.ground_cover import MAX_LAYERS
         from src.core.water import water_distance
-        gc = GroundCoverEntity()
+        gc = GroundCoverEntity().ensure_layers()
         gc.set_property("L1 Grass", "italy/small_grass_green_close")
         root, water = self.scene(bowl(), gc)
         self.run_scene(root)
@@ -256,6 +256,15 @@ class TestWaterExport(unittest.TestCase):
             self.assertTrue(0 <= b["position"][0] <= SIZE and 0 <= b["position"][1] <= SIZE)
         self.assertEqual(len(planes), 1)
         self.assertAlmostEqual(planes[0]["position"][2], float(hm.min()) - 1.0, places=3)
+        lakes = [o for o in blocks if "_lake_" in o["name"]]
+        self.assertTrue(lakes and all(o["baseColor"] == beamng.WATER_TEMPLATE["baseColor"] for o in lakes))
+        # Lake Color (export-only) tints the lakes' WaterBlocks, e.g. muddy tanks
+        water.set_property("Lake Color", "#7a6040")
+        objs, _ = beamng.water_objects([water], SIZE, "g")
+        lakes = [o for o in objs if "_lake_" in o["name"]]
+        self.assertTrue(lakes and all(o["baseColor"] == [122, 96, 64, 255] for o in lakes))
+        self.assertTrue(all(o["baseColor"] == beamng.RIVER_TEMPLATE["baseColor"] for o in objs
+                            if o["class"] == "River"))
 
         ok, msg, files = export_water(water, self.dir)
         self.assertTrue(ok, msg)

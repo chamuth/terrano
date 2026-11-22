@@ -320,6 +320,23 @@ class TestAIRoads(unittest.TestCase):
         self.assertEqual(surf["drivability"], 1.0)
         self.assertEqual((surf["lanesLeft"], surf["lanesRight"]), (1, 1))
 
+    def test_no_surface_decal_shows_the_terrain(self):
+        """An empty Decal Material leaves the surface to the painted terrain (custom dirt tracks); without AI
+        roads an invisible decal still carries the navigation."""
+        net = self.net()
+        flat = lambda xz: np.zeros(len(xz))  # noqa: E731
+        self.ent.set_property("C Decal Material", "")
+        classes = self.ent.class_params()
+        objs = beamng.decal_roads(net, SIZE, classes, "g", beamng.BeamNGExportOptions(), None, flat)
+        names = [o["name"] for o in objs]
+        self.assertIn("g_A_0", names)
+        self.assertNotIn("g_C_1", names)
+        self.assertTrue(any(n.startswith("g_C_1_wear") for n in names), "the tyre track overlay stays")
+        old = beamng.decal_roads(net, SIZE, classes, "g", beamng.BeamNGExportOptions(ai_roads=False), None, flat)
+        surf = next(o for o in old if o["name"] == "g_C_1")
+        self.assertEqual(surf["material"], beamng.AI_MATERIAL)
+        self.assertEqual(surf["drivability"], beamng.CLASS_DECAL["C"]["drivability"])
+
     def test_bridged_road_stays_one_piece(self):
         net = self.net()
         net.roads[0].bridges = [(80, 120)]
