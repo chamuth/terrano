@@ -121,7 +121,7 @@ class TestGroundCoverEntity(unittest.TestCase):
         root.add_child(roads)
         fol = FoliageEntity()
         root.add_child(fol)
-        gc = GroundCoverEntity()
+        gc = GroundCoverEntity().ensure_layers()
         root.add_child(gc)
         return root, gen, roads, fol, gc
 
@@ -233,6 +233,104 @@ class TestGroundCoverEntity(unittest.TestCase):
         self.assertEqual(copy.layer_params()[4].material, "Dirt2")
 
 
+class TestGroundCoverLayers(unittest.TestCase):
+    """The layer list: one layer by default, add / remove / move / rename, ids, migration, debug views."""
+
+    def paint(self, gc):
+        X, Z = grid()
+        hm = (30 * np.sin(X / 90.0) * np.cos(Z / 130.0) + 0.04 * X).astype(np.float32)
+        root = TerrainEntity()
+        root.add_child(gc)
+        gc.process(xp.asarray(hm), terrain_size=SIZE, input_version="v")
+        return gc.index_map.copy()
+
+    def test_default_has_one_layer(self):
+        gc = GroundCoverEntity()
+        self.assertEqual(gc.layer_ids(), [1])
+        self.assertEqual(gc.bed_index, 1)
+        self.assertEqual(len(gc.layer_params()), 2)          # + the underwater bed
+        self.assertEqual(gc.properties["L1 Coverage %"]["label"], "Coverage %")
+        self.assertNotIn("L2 Enabled", gc.properties)
+
+    def test_add_rename_remove(self):
+        gc = GroundCoverEntity()
+        lid = gc.add_layer()
+        self.assertEqual(gc.layer_record(lid)["name"], "Meadow")
+        self.assertEqual(gc.get_property(f"L{lid} Coverage %"), 40.0)
+        gc.rename_layer(lid, "Grass")                         # names stay unique
+        self.assertEqual(gc.layer_record(lid)["name"], "Grass 2")
+        self.assertEqual(gc.properties[f"L{lid} Blend"]["group"], "Layer: Grass 2")
+        dup = gc.duplicate_layer(lid)
+        self.assertEqual(gc.get_property(f"L{dup} Coverage %"), 40.0)
+        self.assertEqual(gc.layer_ids(), [1, lid, dup])
+        gc.remove_layer(lid)
+        self.assertEqual(gc.layer_ids(), [1, dup])
+        self.assertNotIn(f"L{lid} Enabled", gc.properties)
+
+    def test_moving_a_layer_keeps_its_noise(self):
+        gc = GroundCoverEntity()
+        a = gc.layer_ids()[0]
+        b = gc.add_layer()
+        gc.set_property(f"L{a} Coverage %", 50.0)
+        gc.set_property(f"L{b} Coverage %", 50.0)
+        before = self.paint(gc)
+        w_before = gc.layer_weight_map(a).copy()
+        gc.move_layer(b, 0)
+        gc.invalidate()
+        after = self.paint(gc)
+        np.testing.assert_array_equal(gc.layer_weight_map(a), w_before)
+        self.assertFalse(np.array_equal(before, after), "the paint order changed")
+
+    def test_legacy_project_loads_identically(self):
+        new = GroundCoverEntity().ensure_layers()
+        data = SceneSerializer.serialize_tree(new)
+        legacy = json.loads(json.dumps(data))
+        legacy.pop("data", None)                               # saved before layers were a list
+        old = SceneSerializer.deserialize_tree(legacy)
+        self.assertEqual(old.layer_ids(), list(range(1, 9)))
+        self.assertEqual(old.layer_record(3)["name"], "Layer 3")
+        np.testing.assert_array_equal(self.paint(old), self.paint(new))
+
+    def test_round_trip_keeps_order_and_names(self):
+        gc = GroundCoverEntity()
+        lid = gc.add_layer(name="Scree")
+        gc.move_layer(lid, 0)
+        gc.set_property(f"L{lid} Slope Min", 33.0)
+        copy = SceneSerializer.deserialize_tree(json.loads(json.dumps(SceneSerializer.serialize_tree(gc))))
+        self.assertEqual(copy.layer_ids(), [lid, 1])
+        self.assertEqual(copy.layer_record(lid)["name"], "Scree")
+        self.assertEqual(copy.get_property(f"L{lid} Slope Min"), 33.0)
+
+    def test_undo_restores_removed_layer(self):
+        from src.core.commands import EditGroundLayersCommand
+        gc = GroundCoverEntity().ensure_layers(3)
+        gc.set_property("L2 Coverage %", 12.0)
+        old = gc.layers_snapshot()
+        gc.remove_layer(2)
+        cmd = EditGroundLayersCommand(gc, old, gc.layers_snapshot())
+        cmd.undo()
+        self.assertEqual(gc.layer_ids(), [1, 2, 3])
+        self.assertEqual(gc.get_property("L2 Coverage %"), 12.0)
+        cmd.redo()
+        self.assertEqual(gc.layer_ids(), [1, 3])
+
+    def test_solo_and_weight_views(self):
+        gc = GroundCoverEntity().ensure_layers(2)
+        gc.set_property("L2 Slope Min", 8.0)
+        idx = self.paint(gc)
+        solo = gc.preview(solo=2)
+        on = idx == 1
+        self.assertTrue(on.any())
+        np.testing.assert_allclose(solo[on][0], parse_color(gc.get_property("L2 Preview Color")), atol=1e-6)
+        np.testing.assert_allclose(solo[idx == 0][0], (0.22, 0.22, 0.22), atol=1e-6)
+        w = gc.preview(solo=2, mode="Weight")
+        self.assertEqual(w.shape, solo.shape)
+        self.assertTrue(np.allclose(w[..., 0], w[..., 1]))
+        self.assertGreater(w[on].mean(), w[~on].mean())
+        # The plain preview is unchanged (exports and the overview don't see the debug view)
+        np.testing.assert_allclose(gc.preview(), preview_rgb(idx, gc.layer_colors()))
+
+
 class TestGroundCoverExport(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
@@ -248,7 +346,7 @@ class TestGroundCoverExport(unittest.TestCase):
         roads = RoadNetworkEntity()
         roads.set_property("Routing Resolution", "128")
         root.add_child(roads)
-        gc = GroundCoverEntity()
+        gc = GroundCoverEntity().ensure_layers()
         root.add_child(gc)
         hm, _ = root.process(xp.zeros((N, N), xp.float32), terrain_size=SIZE, input_version="ROOT")
         hm = np.array(to_cpu(hm))

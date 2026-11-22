@@ -20,15 +20,16 @@ from scipy import ndimage
 
 from src.core.foliage import fbm_noise, moisture_field, sun_facing, _smoothstep, _resize
 
-MAX_LAYERS = 8
-UNPAINTED = 255
+MAX_LAYERS = 8        # layer slots of projects saved before layers became a list (ids 1..8)
+UNPAINTED = 255       # so at most 254 layers + the underwater bed
 
 CURVATURE_OPTIONS = ["Any", "Hollows (concave)", "Ridges (convex)", "Flat"]
 FOREST_OPTIONS = ["Any", "Under Forest", "Outside Forest", "Forest Edge"]
 WATER_OPTIONS = ["Any", "Underwater", "Shore", "Dry"]
 ASPECT_OPTIONS = ["Any", "Sun-facing Slopes", "Shaded Slopes"]
 # Erosion maps of preceding Erosion / Thermal filters (FilterEntity.erosion_maps keys)
-EROSION_OPTIONS = {"Any": None, "Flow": "flow", "Wear": "erosion", "Deposition": "deposition", "Debris": "debris"}
+EROSION_OPTIONS = {"Any": None, "Flow": "flow", "Wear": "erosion", "Deposition": "deposition", "Debris": "debris",
+                   "Strata Hardness": "hardness"}
 
 
 @dataclass
@@ -50,7 +51,7 @@ class GroundLayerParams:
     road_min: float = 0.0           # metres from the road surface edge
     road_max: float = 0.0           # 0 = no limit
     blend: float = 0.5              # softness of all filter edges (0 hard .. 1 very soft)
-    seed_offset: int = 0
+    seed_offset: int = 0            # the layer's stable id - 1: its noise doesn't change when layers move
     water: str = "Any"              # Any | Underwater | Shore | Dry (needs a preceding Water node)
     shore_width: float = 8.0        # metres from the water's edge counted as shore
     underwater_margin: float = 0.0  # "Underwater" also takes ground this close to the water (m)
@@ -238,27 +239,35 @@ def layer_weight(layer, f, seed, mask=None):
 
 
 def paint_ground_cover(heightmap, size, layers, seed=1, mask=None, moisture=None, forest=None,
-                       road_distance=None, cancel=None, water_distance=None, erosion=None, sun_azimuth=200.0):
+                       road_distance=None, cancel=None, water_distance=None, erosion=None, sun_azimuth=200.0,
+                       fields=None):
     """
-    Returns (index map uint8 at heightmap resolution, [weight maps] per layer or None).
+    Returns the index map (uint8 at heightmap resolution).
     Layers paint bottom (index 0) to top; UNPAINTED where nothing applies.
+    fields: GroundFields built by the caller (kept for the layer weight view), else built here.
     """
-    f = GroundFields(heightmap, size, moisture=moisture, forest=forest, road_distance=road_distance,
-                     water_distance=water_distance, erosion=erosion, sun_azimuth=sun_azimuth)
+    f = fields if fields is not None else GroundFields(
+        heightmap, size, moisture=moisture, forest=forest, road_distance=road_distance,
+        water_distance=water_distance, erosion=erosion, sun_azimuth=sun_azimuth)
     rng = np.random.RandomState(int(seed) % (2 ** 31))
     dither = rng.rand(f.n, f.n).astype(np.float32)
     index = np.full((f.n, f.n), UNPAINTED, dtype=np.uint8)
     mask_cpu = None if mask is None else np.asarray(mask, dtype=np.float32)
-    for i, layer in enumerate(layers[:MAX_LAYERS + 1]):  # + the node's underwater bed
+    for i, layer in enumerate(layers[:UNPAINTED]):  # the node's layers, then its underwater bed
         if cancel is not None:
             cancel()
         if not layer.enabled:
             continue
-        w = layer_weight(layer, f, int(seed) * 7919 + 101 * i + layer.seed_offset, mask_cpu)
+        w = layer_weight(layer, f, layer_seed(seed, layer), mask_cpu)
         index[w > dither] = i
         # Decorrelate the dither between layers so blends don't line up
         dither = np.roll(dither, (37, 91), axis=(0, 1))
     return index
+
+
+def layer_seed(seed, layer):
+    """Noise seed of a layer: from its stable id (seed_offset), not its position in the list."""
+    return int(seed) * 7919 + 102 * int(layer.seed_offset)
 
 
 def road_distance_field(road_entities, n, size):
@@ -278,11 +287,25 @@ def road_distance_field(road_entities, n, size):
     return (ndimage.distance_transform_edt(~union) * cell).astype(np.float32)
 
 
-def preview_rgb(index, colors, max_resolution=1024):
-    """RGB float image from an index map and per-layer colours; unpainted pixels are white."""
+SOLO_OTHER = (0.22, 0.22, 0.22)    # isolate view: pixels of other layers
+SOLO_NONE = (0.0, 0.0, 0.0)        # isolate view: unpainted pixels
+
+
+def preview_rgb(index, colors, max_resolution=1024, solo=None):
+    """
+    RGB float image from an index map and per-layer colours; unpainted pixels are white.
+    solo: a layer index to isolate: its pixels in its colour, other layers dark grey, unpainted black.
+    """
     step = max(1, int(np.ceil(index.shape[0] / max_resolution)))
     idx = index[::step, ::step]
-    lut = np.ones((256, 3), np.float32)
-    for i, c in enumerate(colors):
-        lut[i] = c
+    if solo is None:
+        lut = np.ones((256, 3), np.float32)
+        for i, c in enumerate(colors):
+            lut[i] = c
+    else:
+        lut = np.empty((256, 3), np.float32)
+        lut[:] = SOLO_OTHER
+        lut[UNPAINTED] = SOLO_NONE
+        if 0 <= solo < len(colors):
+            lut[solo] = colors[solo]
     return lut[idx]
