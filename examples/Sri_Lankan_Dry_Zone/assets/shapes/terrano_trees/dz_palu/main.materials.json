@@ -1,0 +1,60 @@
+{
+  "trn_dz_palu_slbf21_bark": {
+    "name": "trn_dz_palu_slbf21_bark",
+    "mapTo": "trn_dz_palu_slbf21_bark",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_b.color.png",
+        "normalMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_nm.normal.png",
+        "roughnessMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_r.data.png",
+        "ambientOcclusionMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_ao.data.png",
+        "baseColorFactor": [
+          0.3333,
+          0.3137,
+          0.298,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "annotation": "NATURE",
+    "groundType": "WOOD",
+    "version": 1.5,
+    "persistentId": "63de6af9-a911-5265-aa44-a3e22b5b9b7f"
+  },
+  "trn_dz_palu_slbf21_leaves": {
+    "name": "trn_dz_palu_slbf21_leaves",
+    "mapTo": "trn_dz_palu_slbf21_leaves",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/dz_palu/leaves_b.color.png",
+        "opacityMap": "/terrano_project/textures/terrano_trees/dz_palu/leaves_o.data.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/dz_palu/leaves_nm.normal.png",
+        "baseColorFactor": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 110,
+    "alphaTest": true,
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "translucentBlendOp": "None",
+    "annotation": "NATURE",
+    "groundType": "LEAVES_THIN",
+    "version": 1.5,
+    "persistentId": "ab4264a5-3f01-5e08-a8a8-8462f2d16c03"
+  }
+}

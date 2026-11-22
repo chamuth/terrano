@@ -1,0 +1,60 @@
+{
+  "trn_sl_kumbuk_sl9263_bark": {
+    "name": "trn_sl_kumbuk_sl9263_bark",
+    "mapTo": "trn_sl_kumbuk_sl9263_bark",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/assets/materials/tree/beech/t_beech_trunk/t_beech_bark_b.color.png",
+        "normalMap": "/assets/materials/tree/beech/t_beech_trunk/t_beech_bark_nm.normal.png",
+        "roughnessMap": "/assets/materials/tree/beech/t_beech_trunk/t_beech_bark_r.data.png",
+        "ambientOcclusionMap": "/assets/materials/tree/beech/t_beech_trunk/t_beech_bark_ao.data.png",
+        "baseColorFactor": [
+          0.949,
+          0.9255,
+          0.8784,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "annotation": "NATURE",
+    "groundType": "WOOD",
+    "version": 1.5,
+    "persistentId": "9313726a-de4a-5f96-a075-c9815f7a4f3e"
+  },
+  "trn_sl_kumbuk_sl9263_leaves": {
+    "name": "trn_sl_kumbuk_sl9263_leaves",
+    "mapTo": "trn_sl_kumbuk_sl9263_leaves",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/sl_kumbuk/leaves_b.color.png",
+        "opacityMap": "/terrano_project/textures/terrano_trees/sl_kumbuk/leaves_o.data.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/sl_kumbuk/leaves_nm.normal.png",
+        "baseColorFactor": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 110,
+    "alphaTest": true,
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "translucentBlendOp": "None",
+    "annotation": "NATURE",
+    "groundType": "LEAVES_THIN",
+    "version": 1.5,
+    "persistentId": "3f0d5b4d-3b62-5b34-8ad4-16fe04eccdb9"
+  }
+}

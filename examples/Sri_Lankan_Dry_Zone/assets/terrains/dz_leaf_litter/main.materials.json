@@ -1,0 +1,52 @@
+{
+  "dz_leaf_litter-2f9cb946-da44-5da7-b04e-6efd2f987b58": {
+    "class": "TerrainMaterial",
+    "baseColorDetailStrength": [
+      0.55,
+      0.3
+    ],
+    "baseColorMacroStrength": [
+      0.05,
+      0.12
+    ],
+    "baseColorMacroTex": "/assets/materials/terrain/soil/macro_clumply/t_macro_clumpy_b.png",
+    "baseColorMacroTexSize": 64,
+    "macroDistances": [
+      0,
+      10,
+      100,
+      3000
+    ],
+    "normalDetailStrength": [
+      0.8,
+      0.2
+    ],
+    "normalMacroStrength": [
+      0.2,
+      0.4
+    ],
+    "normalMacroTex": "/assets/materials/terrain/soil/macro_clumply/t_macro_clumpy_nm.png",
+    "normalMacroTexSize": 64,
+    "roughnessDetailStrength": [
+      0.3,
+      0.3
+    ],
+    "roughnessMacroStrength": [
+      0.15,
+      0.8
+    ],
+    "roughnessMacroTex": "/assets/materials/terrain/soil/macro_clumply/t_macro_clumpy_r.png",
+    "roughnessMacroTexSize": 64,
+    "aoMacroTex": "/assets/materials/terrain/soil/macro_clumply/t_macro_clumpy_ao.png",
+    "aoMacroTexSize": 64,
+    "heightMacroTex": "/assets/materials/terrain/soil/macro_clumply/t_macro_clumpy_h.png",
+    "heightMacroTexSize": 64,
+    "internalName": "dz_leaf_litter",
+    "persistentId": "2f9cb946-da44-5da7-b04e-6efd2f987b58",
+    "baseColorDetailTex": "/terrano_project/terrains/dz_leaf_litter/t_dz_leaf_litter_baseColor.jpg",
+    "normalDetailTex": "/terrano_project/terrains/dz_leaf_litter/t_dz_leaf_litter_normal.jpg",
+    "roughnessDetailTex": "/terrano_project/terrains/dz_leaf_litter/t_dz_leaf_litter_roughness.jpg",
+    "baseColorBaseTex": "/terrano_project/terrains/dz_leaf_litter/t_dz_leaf_litter_base_b.png",
+    "groundmodelName": "FOREST_FLOOR"
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "trn_dz_weera_sl969f_bark": {
+    "name": "trn_dz_weera_sl969f_bark",
+    "mapTo": "trn_dz_weera_sl969f_bark",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/assets/materials/tree/beech/t_beech_trunk/t_beech_bark_b.color.png",
+        "normalMap": "/assets/materials/tree/beech/t_beech_trunk/t_beech_bark_nm.normal.png",
+        "roughnessMap": "/assets/materials/tree/beech/t_beech_trunk/t_beech_bark_r.data.png",
+        "ambientOcclusionMap": "/assets/materials/tree/beech/t_beech_trunk/t_beech_bark_ao.data.png",
+        "baseColorFactor": [
+          0.5412,
+          0.5176,
+          0.4706,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "annotation": "NATURE",
+    "groundType": "WOOD",
+    "version": 1.5,
+    "persistentId": "f35f6ebd-8c59-5155-93a4-ed49af71330b"
+  },
+  "trn_dz_weera_sl969f_leaves": {
+    "name": "trn_dz_weera_sl969f_leaves",
+    "mapTo": "trn_dz_weera_sl969f_leaves",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/dz_weera/leaves_b.color.png",
+        "opacityMap": "/terrano_project/textures/terrano_trees/dz_weera/leaves_o.data.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/dz_weera/leaves_nm.normal.png",
+        "baseColorFactor": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 110,
+    "alphaTest": true,
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "translucentBlendOp": "None",
+    "annotation": "NATURE",
+    "groundType": "LEAVES_THIN",
+    "version": 1.5,
+    "persistentId": "d1994f4b-f4dc-5526-98c5-9370f3bf117f"
+  }
+}

@@ -1,5 +1,5 @@
 {
-    "id": "768b6e3a-8525-4b22-9940-88c9a9882063",
+    "id": "11d44b85-b12d-4ba0-ba2c-6fcbe5b6867d",
     "type": "ROOT",
     "name": "Terrain",
     "custom_name": false,
@@ -15,7 +15,7 @@
     },
     "children": [
         {
-            "id": "5e78878d-e71e-42cd-b33a-0f78c6449300",
+            "id": "4a3ff2f6-87e4-4ae4-9da9-4e73f0540a34",
             "type": "GENERATOR",
             "name": "Hills",
             "custom_name": true,
@@ -51,7 +51,7 @@
             "children": []
         },
         {
-            "id": "c308471c-86a8-4e00-b535-5f2dee786d12",
+            "id": "faa70d7f-796c-421a-96b8-a5dd31f3a703",
             "type": "GENERATOR",
             "name": "Basins",
             "custom_name": true,
@@ -87,7 +87,7 @@
             "children": []
         },
         {
-            "id": "367d2b8b-6b45-4ec9-a23d-082f13ecf92c",
+            "id": "ee15ab2d-6756-456f-8072-1640450490cc",
             "type": "GENERATOR",
             "name": "Detail",
             "custom_name": true,
@@ -123,7 +123,7 @@
             "children": []
         },
         {
-            "id": "1d4927c5-2596-48bb-acab-4873366bf7a0",
+            "id": "bdb33b57-3afb-4af9-a9cd-ae46b70a40e9",
             "type": "FILTER",
             "name": "Erosion",
             "custom_name": false,
@@ -155,6 +155,43 @@
                 "Evaporation": 0.02,
                 "Brush Radius": 2.0,
                 "Gully Resolution": "1024",
+                "Hardness Source": "None",
+                "Hardness Influence": 0.6,
+                "Hardness Noise Scale": 300.0,
+                "Rain Source": "Uniform",
+                "Rain Contrast": 0.8,
+                "Wind Azimuth": 250.0,
+                "Base Level %": 0.0,
+                "Inhibition": 0.0,
+                "Strata Thickness": 12.0,
+                "Thickness Variation": 0.5,
+                "Dip": 8.0,
+                "Dip Azimuth": 120.0,
+                "Strata Warp": 6.0,
+                "Strata Warp Scale": 400.0,
+                "Hard Fraction": 0.45,
+                "Strata Contrast": 0.7,
+                "Strata Strength": 1.0,
+                "Strata Min Slope": 12.0,
+                "Strata Seed": 7,
+                "Repose Angle": 32.0,
+                "Entrainment": 0.5,
+                "Slump Iterations": 12,
+                "Slump Slope Min": 0.0,
+                "Slump Slope Max": 90.0,
+                "Slump Mode": "Smooth",
+                "Quantization": 1.0,
+                "Slump Strength": 1.0,
+                "Slump Resolution": "512",
+                "Slump Seed": 3,
+                "Flow Rain Amount": 1.0,
+                "Rain Density": 0.6,
+                "Feature Size": 30.0,
+                "Warp Distance": 25.0,
+                "Warp Iterations": 6,
+                "Warp Strength": 1.0,
+                "Warp Resolution": "512",
+                "Warp Seed": 11,
                 "Smooth Sigma": 2.0,
                 "Sharpen Sigma": 2.0,
                 "Sharpen Strength": 1.0,
@@ -177,7 +214,7 @@
             "children": []
         },
         {
-            "id": "2311cfc5-24fa-4e29-b4df-91ac0931c6a3",
+            "id": "b9feb58b-f581-43dc-b9f6-d01ed00de389",
             "type": "WATER",
             "name": "Lakes & Rivers",
             "custom_name": true,
@@ -212,7 +249,7 @@
             "children": []
         },
         {
-            "id": "cad9a47d-c4e1-4937-ae6b-99f50222ed53",
+            "id": "6f047e35-5304-4535-8605-64a5fdaf6016",
             "type": "ROAD",
             "name": "Roads",
             "custom_name": true,
@@ -245,6 +282,10 @@
                 "A Centre Line": "Dashed",
                 "A Edge Lines": true,
                 "A Wear": 0.4,
+                "A Mud %": 0.0,
+                "A Mud Length": 40.0,
+                "A Rut Depth": 0.35,
+                "A Mud Puddles /km": 0.0,
                 "B Enabled": true,
                 "B Count": 8,
                 "B Width": 5.5,
@@ -266,6 +307,10 @@
                 "B Centre Line": "Dashed",
                 "B Edge Lines": true,
                 "B Wear": 1.0,
+                "B Mud %": 0.0,
+                "B Mud Length": 40.0,
+                "B Rut Depth": 0.35,
+                "B Mud Puddles /km": 0.0,
                 "C Enabled": true,
                 "C Count": 8,
                 "C Width": 3.0,
@@ -287,6 +332,14 @@
                 "C Centre Line": "None",
                 "C Edge Lines": false,
                 "C Wear": 1.0,
+                "C Mud %": 0.0,
+                "C Mud Length": 40.0,
+                "C Rut Depth": 0.35,
+                "C Mud Puddles /km": 0.0,
+                "Mud Terrain Material": "Mud",
+                "Mud Decal Material": "mud_large",
+                "Rut Decal Material": "mud_furrows",
+                "Mud Puddle Material": "mud_water",
                 "Fill Slope": 0.5,
                 "Cut Slope": 1.0,
                 "Max Earthwork Width": 30.0,
@@ -333,7 +386,7 @@
             }
         },
         {
-            "id": "6230d4c7-292a-481c-8b5d-416e778a5c90",
+            "id": "d8e68ae8-ffda-4a77-b804-e6c5828d33ec",
             "type": "FOLIAGE",
             "name": "Forests",
             "custom_name": true,
@@ -346,6 +399,7 @@
                 "Treeline (Height %)": 85.0,
                 "Treeline Fade %": 5.0,
                 "Road Clearance": 3.0,
+                "Avoid Roads": true,
                 "Moisture Influence": 0.6,
                 "Water Clearance": 2.0,
                 "Sun Azimuth": 200.0,
@@ -450,7 +504,7 @@
             "children": []
         },
         {
-            "id": "2c652dff-7298-44b4-8a73-787bf7e6d41e",
+            "id": "a4fdf7e6-d766-4cf2-95eb-22dfb7715b33",
             "type": "GROUND_COVER",
             "name": "Ground Cover",
             "custom_name": false,
@@ -674,10 +728,54 @@
                 "L8 Decals /ha": 0.0,
                 "L8 Decal Size": 4.0
             },
-            "children": []
+            "children": [],
+            "data": {
+                "layers": [
+                    {
+                        "id": 1,
+                        "name": "Grass",
+                        "preset": 0
+                    },
+                    {
+                        "id": 2,
+                        "name": "Meadow",
+                        "preset": 1
+                    },
+                    {
+                        "id": 3,
+                        "name": "Dry Grass",
+                        "preset": 2
+                    },
+                    {
+                        "id": 4,
+                        "name": "Forest Floor",
+                        "preset": 3
+                    },
+                    {
+                        "id": 5,
+                        "name": "Road Verges",
+                        "preset": 4
+                    },
+                    {
+                        "id": 6,
+                        "name": "Mud",
+                        "preset": 5
+                    },
+                    {
+                        "id": 7,
+                        "name": "Rocky Dirt",
+                        "preset": 6
+                    },
+                    {
+                        "id": 8,
+                        "name": "Rock",
+                        "preset": 7
+                    }
+                ]
+            }
         },
         {
-            "id": "1b1d72db-a406-4534-93fb-20c189ce3ea8",
+            "id": "e1455253-502c-4067-8a0a-93ee6fd40bbb",
             "type": "ROADSIDE",
             "name": "Roadside",
             "custom_name": false,

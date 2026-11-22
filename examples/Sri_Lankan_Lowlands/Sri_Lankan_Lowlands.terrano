@@ -1,5 +1,5 @@
 {
-    "id": "abcfe443-4cf9-4df7-9110-3d3b99e7cd70",
+    "id": "f5ed701b-6bef-4954-b93d-8b2d9aa081a7",
     "type": "ROOT",
     "name": "Terrain",
     "custom_name": false,
@@ -15,7 +15,7 @@
     },
     "children": [
         {
-            "id": "6fa114d1-6c8c-4752-a1dd-caa2fc1f5418",
+            "id": "eafe2fbc-7f07-4b52-ae81-0bc796b9fb51",
             "type": "GENERATOR",
             "name": "Hills",
             "custom_name": true,
@@ -51,7 +51,7 @@
             "children": []
         },
         {
-            "id": "46b30b45-cb16-4643-ba3b-eb2a5a7cb0e2",
+            "id": "22c41fc1-da3d-471e-ac1a-85283b08a688",
             "type": "GENERATOR",
             "name": "Detail",
             "custom_name": true,
@@ -87,7 +87,7 @@
             "children": []
         },
         {
-            "id": "1741ee17-97f1-4fe8-b3f6-3a98eda48497",
+            "id": "c4f0a9e9-683f-443c-b540-48447430255e",
             "type": "FILTER",
             "name": "Erosion",
             "custom_name": false,
@@ -119,6 +119,43 @@
                 "Evaporation": 0.02,
                 "Brush Radius": 2.0,
                 "Gully Resolution": "1024",
+                "Hardness Source": "None",
+                "Hardness Influence": 0.6,
+                "Hardness Noise Scale": 300.0,
+                "Rain Source": "Uniform",
+                "Rain Contrast": 0.8,
+                "Wind Azimuth": 250.0,
+                "Base Level %": 0.0,
+                "Inhibition": 0.0,
+                "Strata Thickness": 12.0,
+                "Thickness Variation": 0.5,
+                "Dip": 8.0,
+                "Dip Azimuth": 120.0,
+                "Strata Warp": 6.0,
+                "Strata Warp Scale": 400.0,
+                "Hard Fraction": 0.45,
+                "Strata Contrast": 0.7,
+                "Strata Strength": 1.0,
+                "Strata Min Slope": 12.0,
+                "Strata Seed": 7,
+                "Repose Angle": 32.0,
+                "Entrainment": 0.5,
+                "Slump Iterations": 12,
+                "Slump Slope Min": 0.0,
+                "Slump Slope Max": 90.0,
+                "Slump Mode": "Smooth",
+                "Quantization": 1.0,
+                "Slump Strength": 1.0,
+                "Slump Resolution": "512",
+                "Slump Seed": 3,
+                "Flow Rain Amount": 1.0,
+                "Rain Density": 0.6,
+                "Feature Size": 30.0,
+                "Warp Distance": 25.0,
+                "Warp Iterations": 6,
+                "Warp Strength": 1.0,
+                "Warp Resolution": "512",
+                "Warp Seed": 11,
                 "Smooth Sigma": 2.0,
                 "Sharpen Sigma": 2.0,
                 "Sharpen Strength": 1.0,
@@ -141,7 +178,7 @@
             "children": []
         },
         {
-            "id": "c93e5ad0-1bec-4d06-a552-b4c30a8b55d9",
+            "id": "5986b61a-b5db-4921-b51a-fbccc3602c75",
             "type": "WATER",
             "name": "River",
             "custom_name": true,
@@ -176,7 +213,7 @@
             "children": []
         },
         {
-            "id": "d21d112e-ee4a-4222-a0ff-147351165d43",
+            "id": "25b98884-0313-401b-8612-fe6eb373291a",
             "type": "ROAD",
             "name": "Roads",
             "custom_name": true,
@@ -313,7 +350,7 @@
             }
         },
         {
-            "id": "541b06f7-34dc-4caa-b036-5b08bd8d0f6e",
+            "id": "90d66d08-9067-40d4-b79b-99aba1b09748",
             "type": "FOLIAGE",
             "name": "Coconut Groves",
             "custom_name": true,
@@ -431,7 +468,7 @@
             "children": []
         },
         {
-            "id": "f4cd8ab0-d010-46c9-9a69-0d9d4675648c",
+            "id": "4bcf2731-15de-480a-91ee-a15b4db35f32",
             "type": "FOLIAGE",
             "name": "Home Gardens",
             "custom_name": true,
@@ -549,7 +586,7 @@
             "children": []
         },
         {
-            "id": "c81cadfa-6859-495d-acb5-0482e4a37b50",
+            "id": "6fdf0adb-f975-49e4-8781-21fbc155fe6a",
             "type": "MASK",
             "name": "River Banks",
             "custom_name": true,
@@ -581,7 +618,7 @@
             },
             "children": [
                 {
-                    "id": "22147df6-4725-48c2-95cc-d6133027b2b2",
+                    "id": "d3ba6266-cb90-4220-9738-f390b3878607",
                     "type": "FOLIAGE",
                     "name": "Kumbuk Banks",
                     "custom_name": true,
@@ -701,7 +738,7 @@
             ]
         },
         {
-            "id": "298fda1e-919d-4f9a-a680-3af2d8274660",
+            "id": "fe834c0d-f567-4965-b05c-733171a76609",
             "type": "GROUND_COVER",
             "name": "Ground Cover",
             "custom_name": false,
@@ -925,7 +962,51 @@
                 "L8 Decals /ha": 0.0,
                 "L8 Decal Size": 4.0
             },
-            "children": []
+            "children": [],
+            "data": {
+                "layers": [
+                    {
+                        "id": 1,
+                        "name": "Grass",
+                        "preset": 0
+                    },
+                    {
+                        "id": 2,
+                        "name": "Meadow",
+                        "preset": 1
+                    },
+                    {
+                        "id": 3,
+                        "name": "Dry Grass",
+                        "preset": 2
+                    },
+                    {
+                        "id": 4,
+                        "name": "Forest Floor",
+                        "preset": 3
+                    },
+                    {
+                        "id": 5,
+                        "name": "Road Verges",
+                        "preset": 4
+                    },
+                    {
+                        "id": 6,
+                        "name": "Mud",
+                        "preset": 5
+                    },
+                    {
+                        "id": 7,
+                        "name": "Rocky Dirt",
+                        "preset": 6
+                    },
+                    {
+                        "id": 8,
+                        "name": "Rock",
+                        "preset": 7
+                    }
+                ]
+            }
         }
     ]
 }

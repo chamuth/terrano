@@ -1,0 +1,725 @@
+{
+  "name": "dz_weera",
+  "label": "Weera (Drypetes sepiaria)",
+  "species": "oak",
+  "variants": 3,
+  "seed": 7,
+  "uid": "sl969f",
+  "generator": 2,
+  "format": 2,
+  "generators": [
+    {
+      "id": "g00",
+      "type": "Tree",
+      "name": "Tree",
+      "parent": null,
+      "enabled": true,
+      "seed": 0,
+      "props": {}
+    },
+    {
+      "id": "g01",
+      "type": "Branch",
+      "name": "Trunk",
+      "parent": "g00",
+      "enabled": true,
+      "seed": 1,
+      "props": {
+        "Mode": "Parent",
+        "Count": 1.0,
+        "Azimuth": "Random",
+        "Rotation Jitter": 0.0,
+        "Length": {
+          "v": 9.0,
+          "var": 0.9
+        },
+        "Start Angle": {
+          "v": 3.0,
+          "var": 1.7999999999999998
+        },
+        "Gravity": 0.0,
+        "Rise": {
+          "v": 0.02,
+          "curve": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        "Noise": 0.06,
+        "Late Noise": 0.12,
+        "Late Turbulence": 0.6,
+        "Late Smooth": 0.3,
+        "Early Noise": {
+          "v": 0.6,
+          "curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.3,
+              0.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        "Early Threshold": 0.4,
+        "Radius": {
+          "v": 0.2,
+          "var": 0.016
+        },
+        "Radius %": 0.0,
+        "Radius By Length": 0.0,
+        "Taper": 0.9,
+        "Flare": 0.35,
+        "Flare Height": 0.35,
+        "Buttress": 3,
+        "Buttress Depth": 0.35,
+        "Buttress Jitter": 0.6,
+        "Lobe Depth": {
+          "v": 0.08,
+          "curve": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              0.3,
+              0.3
+            ],
+            [
+              1.0,
+              0.1
+            ]
+          ]
+        },
+        "Roughness": 0.03,
+        "Roughness Scale": 0.24,
+        "Wind Weight": 0.0,
+        "Ridges": 0.13,
+        "Ridge Spacing": 0.1,
+        "Ridge Twist": 25.0,
+        "Ridge Wander": 0.6,
+        "Gnarl": 0.13,
+        "Gnarl Scale": 0.4,
+        "Fork Swell": 0.8,
+        "Wrinkles": 0.1,
+        "Sides": 30,
+        "Mid Sides": 12,
+        "Far Sides": 6,
+        "Segments": 36,
+        "Mid Segments": 12,
+        "Far Segments": 5
+      }
+    },
+    {
+      "id": "g02",
+      "type": "Branch",
+      "name": "Limbs",
+      "parent": "g01",
+      "enabled": true,
+      "seed": 2,
+      "props": {
+        "Count": {
+          "v": 26.0,
+          "var": 2.6
+        },
+        "First %": 12.0,
+        "Last %": 96.0,
+        "Rotation Jitter": 20.0,
+        "Position Jitter": 0.7,
+        "Length": 0.0,
+        "Length %": {
+          "v": 42.0,
+          "var": 6.3,
+          "curve": [
+            [
+              0.0,
+              0.85
+            ],
+            [
+              0.35,
+              1.0
+            ],
+            [
+              0.75,
+              0.75
+            ],
+            [
+              1.0,
+              0.25
+            ]
+          ]
+        },
+        "Start Angle": {
+          "v": 62.0,
+          "var": 10.0,
+          "curve": [
+            [
+              0.0,
+              1.1
+            ],
+            [
+              1.0,
+              0.6
+            ]
+          ]
+        },
+        "Gravity": {
+          "v": 0.2,
+          "var": 0.06
+        },
+        "Rise": 0.03,
+        "Noise": 0.15,
+        "Early Noise": {
+          "v": 1.0,
+          "curve": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        "Early Threshold": 0.3,
+        "Late Noise": 0.25,
+        "Late Turbulence": 0.9,
+        "Radius %": 45.0,
+        "Wind Weight": 0.1,
+        "Gnarl": 0.08,
+        "Gnarl Scale": 0.4,
+        "Fork Swell": 0.5,
+        "Weld Lower": 0.31,
+        "Weld Spread": 0.4,
+        "Sides": 7,
+        "Segments": 9,
+        "Mid Segments": 4,
+        "Far Segments": 2,
+        "Far Keep %": 60.0
+      }
+    },
+    {
+      "id": "g03",
+      "type": "Branch",
+      "name": "Boughs",
+      "parent": "g02",
+      "enabled": true,
+      "seed": 3,
+      "props": {
+        "Mode": "Proportional",
+        "Count": {
+          "v": 4.0,
+          "var": 0.8
+        },
+        "First %": 18.0,
+        "Last %": 92.0,
+        "Azimuth": "Alternate",
+        "Rotation Jitter": 35.0,
+        "Position Jitter": 0.8,
+        "Length": 0.0,
+        "Length %": {
+          "v": 55.0,
+          "var": 9.9,
+          "curve": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              0.6,
+              0.85
+            ],
+            [
+              1.0,
+              0.45
+            ]
+          ]
+        },
+        "Start Angle": {
+          "v": 50.0,
+          "var": 12.0
+        },
+        "Gravity": {
+          "v": 0.3,
+          "var": 0.09
+        },
+        "Rise": 0.04,
+        "Early Noise": {
+          "v": 0.9,
+          "curve": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        "Early Threshold": 0.3,
+        "Late Noise": 0.25,
+        "Late Turbulence": 1.0,
+        "Radius %": 62.0,
+        "Radius By Length": 0.6,
+        "Wind Weight": 0.2,
+        "Weld Lower": 0.25,
+        "Gnarl": 0.14,
+        "Gnarl Scale": 0.35,
+        "Fork Swell": 0.6,
+        "Ridge Twist": 25.0,
+        "Sides": 8,
+        "Mid Sides": 5,
+        "Segments": 10,
+        "Mid Segments": 4,
+        "Far Segments": 2,
+        "Mid Keep %": 80.0,
+        "Far Keep %": 35.0
+      }
+    },
+    {
+      "id": "g04",
+      "type": "Branch",
+      "name": "Branches",
+      "parent": "g03",
+      "enabled": true,
+      "seed": 4,
+      "props": {
+        "Mode": "Proportional",
+        "Count": {
+          "v": 6.0,
+          "var": 1.2000000000000002
+        },
+        "First %": 15.0,
+        "Last %": 96.0,
+        "Azimuth": "Alternate",
+        "Rotation Jitter": 35.0,
+        "Position Jitter": 0.8,
+        "Length": 0.4,
+        "Length %": {
+          "v": 50.0,
+          "var": 10.0,
+          "curve": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              0.35
+            ]
+          ]
+        },
+        "Start Angle": {
+          "v": 50.0,
+          "var": 12.0
+        },
+        "Gravity": {
+          "v": 0.24,
+          "curve": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        "Rise": 0.03,
+        "Noise": 0.3,
+        "Early Noise": {
+          "v": 0.7,
+          "curve": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        "Early Threshold": 0.35,
+        "Radius By Length": 0.5,
+        "Wind Weight": 0.3,
+        "Sides": 4,
+        "Mid Sides": 3,
+        "Segments": 3,
+        "Mid Keep %": 40.0,
+        "Far Keep %": 0.0,
+        "Min Radius": 0.012
+      }
+    },
+    {
+      "id": "g05",
+      "type": "Branch",
+      "name": "Twigs",
+      "parent": "g04",
+      "enabled": true,
+      "seed": 5,
+      "props": {
+        "Mode": "Proportional",
+        "Count": {
+          "v": 5.0,
+          "var": 1.25
+        },
+        "First %": 20.0,
+        "Last %": 95.0,
+        "Azimuth": "Alternate",
+        "Rotation Jitter": 40.0,
+        "Position Jitter": 0.9,
+        "Length": {
+          "v": 0.55,
+          "var": 0.165
+        },
+        "Length %": {
+          "v": 8.0,
+          "curve": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              0.4
+            ]
+          ]
+        },
+        "Start Angle": {
+          "v": 50.0,
+          "var": 12.0
+        },
+        "Gravity": {
+          "v": 0.18,
+          "curve": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        "Rise": 0.04,
+        "Noise": 0.35,
+        "Radius By Length": 0.0,
+        "Taper": 0.8,
+        "Wind Weight": 0.3,
+        "Skin": "Spine Only",
+        "Mid Keep %": 0.0,
+        "Far Keep %": 0.0
+      }
+    },
+    {
+      "id": "g06",
+      "type": "Cap",
+      "name": "Caps",
+      "parent": "g03",
+      "enabled": true,
+      "seed": 6,
+      "props": {}
+    },
+    {
+      "id": "g07",
+      "type": "Cap",
+      "name": "Caps",
+      "parent": "g02",
+      "enabled": true,
+      "seed": 7,
+      "props": {}
+    },
+    {
+      "id": "g08",
+      "type": "Leaf",
+      "name": "Limb Tips",
+      "parent": "g02",
+      "enabled": true,
+      "seed": 19,
+      "props": {
+        "Mode": "Tip",
+        "Count": 3.0,
+        "First %": 20.0,
+        "Interval": 0.3,
+        "Rotation Jitter": 30.0,
+        "Position Jitter": 1.0,
+        "Size": {
+          "v": 0.993,
+          "var": 0.17873999999999998
+        },
+        "Spread": 0.55,
+        "Hang": 0.15,
+        "Start Angle": {
+          "v": 25.0,
+          "var": 25.0
+        },
+        "Far Material": "",
+        "Sky Influence": 0.4
+      }
+    },
+    {
+      "id": "g09",
+      "type": "Leaf",
+      "name": "Twig Leaves",
+      "parent": "g05",
+      "enabled": true,
+      "seed": 20,
+      "props": {
+        "Mode": "Interval",
+        "Count": 1.0,
+        "First %": 15.0,
+        "Interval": 0.22,
+        "Rotation Jitter": 30.0,
+        "Position Jitter": 1.0,
+        "Size": {
+          "v": 0.993,
+          "var": 0.17873999999999998
+        },
+        "Spread": 0.55,
+        "Hang": 0.15,
+        "Start Angle": {
+          "v": 0.0,
+          "var": 20.0
+        },
+        "Far Material": "",
+        "Sky Influence": 0.4
+      }
+    },
+    {
+      "id": "g10",
+      "type": "Leaf",
+      "name": "Tip Leaves",
+      "parent": "g05",
+      "enabled": true,
+      "seed": 21,
+      "props": {
+        "Mode": "Tip",
+        "Count": 1.0,
+        "First %": 20.0,
+        "Interval": 0.3,
+        "Rotation Jitter": 30.0,
+        "Position Jitter": 1.0,
+        "Size": {
+          "v": 0.993,
+          "var": 0.17873999999999998
+        },
+        "Spread": 0.55,
+        "Hang": 0.15,
+        "Start Angle": {
+          "v": 10.0,
+          "var": 25.0
+        },
+        "Far Material": "",
+        "Sky Influence": 0.4
+      }
+    },
+    {
+      "id": "g11",
+      "type": "Leaf",
+      "name": "Branch Leaves",
+      "parent": "g04",
+      "enabled": true,
+      "seed": 22,
+      "props": {
+        "Mode": "Interval",
+        "Count": 1.0,
+        "First %": 65.0,
+        "Interval": 0.35200000000000004,
+        "Rotation Jitter": 30.0,
+        "Position Jitter": 1.0,
+        "Size": {
+          "v": 0.993,
+          "var": 0.17873999999999998
+        },
+        "Spread": 0.55,
+        "Hang": 0.15,
+        "Start Angle": {
+          "v": 0.0,
+          "var": 20.0
+        },
+        "Far Material": "",
+        "Sky Influence": 0.4
+      }
+    },
+    {
+      "id": "g12",
+      "type": "Leaf",
+      "name": "Bough Tips",
+      "parent": "g03",
+      "enabled": true,
+      "seed": 23,
+      "props": {
+        "Mode": "Tip",
+        "Count": 2.0,
+        "First %": 20.0,
+        "Interval": 0.3,
+        "Rotation Jitter": 30.0,
+        "Position Jitter": 1.0,
+        "Size": {
+          "v": 0.993,
+          "var": 0.17873999999999998
+        },
+        "Spread": 0.55,
+        "Hang": 0.15,
+        "Start Angle": {
+          "v": 20.0,
+          "var": 25.0
+        },
+        "Far Material": "",
+        "Sky Influence": 0.4
+      }
+    }
+  ],
+  "forces": [],
+  "materials": {
+    "bark": {
+      "source": "stock",
+      "set": "beech/t_beech_trunk/t_beech_bark",
+      "kind": "bark",
+      "tint": "#8a8478",
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "leaves": {
+      "source": "import",
+      "kind": "leaf",
+      "maps": {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/dz_weera/leaves_b.color.png",
+        "opacityMap": "/terrano_project/textures/terrano_trees/dz_weera/leaves_o.data.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/dz_weera/leaves_nm.normal.png"
+      },
+      "tint": "#ffffff",
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "alphaRef": 110,
+      "cards": [
+        {
+          "quad": [
+            [
+              0.6191,
+              0.9883
+            ],
+            [
+              0.9004,
+              0.9883
+            ],
+            [
+              0.9004,
+              0.5371
+            ],
+            [
+              0.6191,
+              0.5371
+            ]
+          ],
+          "aspect": 0.6234,
+          "stem": 0.4679,
+          "area": 0.01301,
+          "blob": 0
+        },
+        {
+          "quad": [
+            [
+              0.1211,
+              0.4863
+            ],
+            [
+              0.3867,
+              0.4863
+            ],
+            [
+              0.3867,
+              0.0645
+            ],
+            [
+              0.1211,
+              0.0645
+            ]
+          ],
+          "aspect": 0.6296,
+          "stem": 0.4865,
+          "area": 0.01299,
+          "blob": 1
+        },
+        {
+          "quad": [
+            [
+              0.5977,
+              0.4863
+            ],
+            [
+              0.834,
+              0.4863
+            ],
+            [
+              0.834,
+              0.0645
+            ],
+            [
+              0.5977,
+              0.0645
+            ]
+          ],
+          "aspect": 0.5602,
+          "stem": 0.6415,
+          "area": 0.01299,
+          "blob": 2
+        },
+        {
+          "quad": [
+            [
+              0.1289,
+              0.9863
+            ],
+            [
+              0.3691,
+              0.9863
+            ],
+            [
+              0.3691,
+              0.5547
+            ],
+            [
+              0.1289,
+              0.5547
+            ]
+          ],
+          "aspect": 0.5566,
+          "stem": 0.5041,
+          "area": 0.0126,
+          "blob": 3
+        }
+      ]
+    }
+  },
+  "built": {
+    "generator": 2,
+    "items": [
+      "dz_weera_v0",
+      "dz_weera_v1",
+      "dz_weera_v2"
+    ]
+  }
+}

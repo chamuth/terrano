@@ -1,0 +1,84 @@
+{
+  "trn_dz_divul_sl858f_bark": {
+    "name": "trn_dz_divul_sl858f_bark",
+    "mapTo": "trn_dz_divul_sl858f_bark",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_b.color.png",
+        "normalMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_nm.normal.png",
+        "roughnessMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_r.data.png",
+        "ambientOcclusionMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_ao.data.png",
+        "baseColorFactor": [
+          0.4157,
+          0.3922,
+          0.3608,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "annotation": "NATURE",
+    "groundType": "WOOD",
+    "version": 1.5,
+    "persistentId": "4da083a4-8e86-5e1b-b185-14d3f5630348"
+  },
+  "trn_dz_divul_sl858f_fruit": {
+    "name": "trn_dz_divul_sl858f_fruit",
+    "mapTo": "trn_dz_divul_sl858f_fruit",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/dz_divul/fruit_b.color.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/dz_divul/fruit_nm.normal.png",
+        "baseColorFactor": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "annotation": "NATURE",
+    "groundType": "LEAVES_THIN",
+    "version": 1.5,
+    "persistentId": "a3900737-171f-5417-9fb9-cc3cc6fcccc4"
+  },
+  "trn_dz_divul_sl858f_leaves": {
+    "name": "trn_dz_divul_sl858f_leaves",
+    "mapTo": "trn_dz_divul_sl858f_leaves",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/dz_divul/leaves_b.color.png",
+        "opacityMap": "/terrano_project/textures/terrano_trees/dz_divul/leaves_o.data.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/dz_divul/leaves_nm.normal.png",
+        "baseColorFactor": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 110,
+    "alphaTest": true,
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "translucentBlendOp": "None",
+    "annotation": "NATURE",
+    "groundType": "LEAVES_THIN",
+    "version": 1.5,
+    "persistentId": "5488c78f-e88d-55b4-9ac7-2b592347665c"
+  }
+}

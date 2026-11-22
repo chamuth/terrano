@@ -1,5 +1,5 @@
 {
-    "id": "5b0011b9-8afd-48d4-8e1f-a3b3ff7ca539",
+    "id": "e1cfa8d5-dd08-4922-9716-649aacd60d7b",
     "type": "ROOT",
     "name": "Terrain",
     "custom_name": false,
@@ -15,7 +15,7 @@
     },
     "children": [
         {
-            "id": "dd35d20e-cbdb-4762-92ca-8f90c96e07d2",
+            "id": "0cd8576b-c73c-4315-9f9b-5bb1ca28025a",
             "type": "GENERATOR",
             "name": "Hills",
             "custom_name": true,
@@ -51,7 +51,7 @@
             "children": []
         },
         {
-            "id": "2450d5f2-00a8-4459-b0a3-4cec0ba7d034",
+            "id": "d9c5e048-ba67-4e03-8e44-f532c6a22400",
             "type": "GENERATOR",
             "name": "Ridges",
             "custom_name": true,
@@ -87,7 +87,7 @@
             "children": []
         },
         {
-            "id": "80031e52-1037-4920-85fd-482e94312fb8",
+            "id": "b66a416e-20f3-4e19-9d3e-71baaae67605",
             "type": "FILTER",
             "name": "Soften",
             "custom_name": true,
@@ -119,6 +119,43 @@
                 "Evaporation": 0.02,
                 "Brush Radius": 2.0,
                 "Gully Resolution": "1024",
+                "Hardness Source": "None",
+                "Hardness Influence": 0.6,
+                "Hardness Noise Scale": 300.0,
+                "Rain Source": "Uniform",
+                "Rain Contrast": 0.8,
+                "Wind Azimuth": 250.0,
+                "Base Level %": 0.0,
+                "Inhibition": 0.0,
+                "Strata Thickness": 12.0,
+                "Thickness Variation": 0.5,
+                "Dip": 8.0,
+                "Dip Azimuth": 120.0,
+                "Strata Warp": 6.0,
+                "Strata Warp Scale": 400.0,
+                "Hard Fraction": 0.45,
+                "Strata Contrast": 0.7,
+                "Strata Strength": 1.0,
+                "Strata Min Slope": 12.0,
+                "Strata Seed": 7,
+                "Repose Angle": 32.0,
+                "Entrainment": 0.5,
+                "Slump Iterations": 12,
+                "Slump Slope Min": 0.0,
+                "Slump Slope Max": 90.0,
+                "Slump Mode": "Smooth",
+                "Quantization": 1.0,
+                "Slump Strength": 1.0,
+                "Slump Resolution": "512",
+                "Slump Seed": 3,
+                "Flow Rain Amount": 1.0,
+                "Rain Density": 0.6,
+                "Feature Size": 30.0,
+                "Warp Distance": 25.0,
+                "Warp Iterations": 6,
+                "Warp Strength": 1.0,
+                "Warp Resolution": "512",
+                "Warp Seed": 11,
                 "Smooth Sigma": 1.2,
                 "Sharpen Sigma": 2.0,
                 "Sharpen Strength": 1.0,
@@ -141,7 +178,7 @@
             "children": []
         },
         {
-            "id": "f9d3573f-ad14-4971-bb18-b72ee2d4e6da",
+            "id": "03e4a732-738f-4c9a-b1e3-e6737b1477cc",
             "type": "WATER",
             "name": "Creeks",
             "custom_name": true,
@@ -176,7 +213,7 @@
             "children": []
         },
         {
-            "id": "78996b68-d88a-4444-8c53-bc4cc873126c",
+            "id": "d4bb24f7-3b31-457c-9f89-c5bd262f8fc5",
             "type": "ROAD",
             "name": "Stage Roads",
             "custom_name": true,
@@ -209,6 +246,10 @@
                 "A Centre Line": "Double",
                 "A Edge Lines": true,
                 "A Wear": 0.4,
+                "A Mud %": 0.0,
+                "A Mud Length": 40.0,
+                "A Rut Depth": 0.35,
+                "A Mud Puddles /km": 0.0,
                 "B Enabled": true,
                 "B Count": 10,
                 "B Width": 5.5,
@@ -230,6 +271,10 @@
                 "B Centre Line": "Dashed",
                 "B Edge Lines": true,
                 "B Wear": 1.0,
+                "B Mud %": 0.0,
+                "B Mud Length": 40.0,
+                "B Rut Depth": 0.35,
+                "B Mud Puddles /km": 0.0,
                 "C Enabled": true,
                 "C Count": 14,
                 "C Width": 3.0,
@@ -251,6 +296,14 @@
                 "C Centre Line": "None",
                 "C Edge Lines": false,
                 "C Wear": 1.0,
+                "C Mud %": 0.0,
+                "C Mud Length": 40.0,
+                "C Rut Depth": 0.35,
+                "C Mud Puddles /km": 0.0,
+                "Mud Terrain Material": "Mud",
+                "Mud Decal Material": "mud_large",
+                "Rut Decal Material": "mud_furrows",
+                "Mud Puddle Material": "mud_water",
                 "Fill Slope": 0.5,
                 "Cut Slope": 1.0,
                 "Max Earthwork Width": 30.0,
@@ -297,7 +350,7 @@
             }
         },
         {
-            "id": "96f0b0e2-6287-41e5-9a7a-dad76b7fce8b",
+            "id": "e872ea07-42a6-427a-87db-784cd1a1d14d",
             "type": "FOLIAGE",
             "name": "Dense Woods",
             "custom_name": true,
@@ -310,6 +363,7 @@
                 "Treeline (Height %)": 85.0,
                 "Treeline Fade %": 5.0,
                 "Road Clearance": 1.5,
+                "Avoid Roads": true,
                 "Moisture Influence": 0.5,
                 "Water Clearance": 2.0,
                 "Sun Azimuth": 200.0,
@@ -336,7 +390,7 @@
                 "Small Trees Trunk Radius": 1.2,
                 "Small Trees Scale Min": 0.7,
                 "Small Trees Scale Max": 1.1,
-                "Small Trees Habitat": "Anywhere",
+                "Small Trees Habitat": "Forest + Edge",
                 "Small Trees Max Slope": 40.0,
                 "Small Trees Min Height %": 0.0,
                 "Small Trees Max Height %": 100.0,
@@ -367,7 +421,7 @@
                 "Shrubs Seed Radius": 8.0,
                 "Shrubs Item Types": "tree_beech_bush_a, tree_beech_bush_b, tree_beech_bush_c, tree_douglasfir_bush_a",
                 "Rocks Enabled": true,
-                "Rocks Density /ha": 500.0,
+                "Rocks Density /ha": 30.0,
                 "Rocks Spacing": 1.5,
                 "Rocks Trunk Radius": 0.6,
                 "Rocks Scale Min": 0.7,
@@ -393,12 +447,12 @@
                 "Rocks Align to Slope": 0.7,
                 "Rocks Boulder Types": "italy_rockface_boulder_1, italy_rockface_boulder_2, italy_rockface_boulder_3, italy_rockface_boulder_4",
                 "Clutter Enabled": true,
-                "Clutter Density /ha": 1000.0,
+                "Clutter Density /ha": 40.0,
                 "Clutter Spacing": 2.0,
                 "Clutter Trunk Radius": 0.4,
                 "Clutter Scale Min": 0.7,
                 "Clutter Scale Max": 1.3,
-                "Clutter Habitat": "Anywhere",
+                "Clutter Habitat": "Forest + Edge",
                 "Clutter Max Slope": 40.0,
                 "Clutter Min Height %": 0.0,
                 "Clutter Max Height %": 100.0,
@@ -414,7 +468,7 @@
             "children": []
         },
         {
-            "id": "3a1fa178-c2ce-44c1-9ff1-84bdac095f42",
+            "id": "b0622e93-0bf2-49b5-bf15-e481b92a8bed",
             "type": "GROUND_COVER",
             "name": "Woodland Floor",
             "custom_name": true,
@@ -638,10 +692,54 @@
                 "L8 Decals /ha": 0.0,
                 "L8 Decal Size": 4.0
             },
-            "children": []
+            "children": [],
+            "data": {
+                "layers": [
+                    {
+                        "id": 1,
+                        "name": "Grass",
+                        "preset": 0
+                    },
+                    {
+                        "id": 2,
+                        "name": "Meadow",
+                        "preset": 1
+                    },
+                    {
+                        "id": 3,
+                        "name": "Dry Grass",
+                        "preset": 2
+                    },
+                    {
+                        "id": 4,
+                        "name": "Forest Floor",
+                        "preset": 3
+                    },
+                    {
+                        "id": 5,
+                        "name": "Road Verges",
+                        "preset": 4
+                    },
+                    {
+                        "id": 6,
+                        "name": "Mud",
+                        "preset": 5
+                    },
+                    {
+                        "id": 7,
+                        "name": "Rocky Dirt",
+                        "preset": 6
+                    },
+                    {
+                        "id": 8,
+                        "name": "Rock",
+                        "preset": 7
+                    }
+                ]
+            }
         },
         {
-            "id": "2cf4f4e0-7915-46fa-bfc0-5ce84df37a33",
+            "id": "8d597278-aab2-41a5-aef0-892a2bdc4487",
             "type": "ROADSIDE",
             "name": "Stage Furniture",
             "custom_name": true,
