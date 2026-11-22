@@ -1,5 +1,5 @@
 {
-    "id": "b3c495fa-de3e-4bb0-95b3-8d74a04d25ab",
+    "id": "a52d4161-ae43-4fc4-9acc-58f5dbc352fc",
     "type": "ROOT",
     "name": "Terrain",
     "custom_name": false,
@@ -15,7 +15,7 @@
     },
     "children": [
         {
-            "id": "f09ea220-895e-4f6d-ab92-c9f1641b689f",
+            "id": "449bff43-e6b7-4206-a0f5-cdfc81ab2298",
             "type": "GENERATOR",
             "name": "Plateaus",
             "custom_name": true,
@@ -51,7 +51,7 @@
             "children": []
         },
         {
-            "id": "9f13a48a-3228-4e4d-aa18-fe8501fed994",
+            "id": "fd78a161-c792-4629-923d-a4ba5c5789fa",
             "type": "FILTER",
             "name": "Terraces",
             "custom_name": true,
@@ -83,6 +83,43 @@
                 "Evaporation": 0.02,
                 "Brush Radius": 2.0,
                 "Gully Resolution": "1024",
+                "Hardness Source": "None",
+                "Hardness Influence": 0.6,
+                "Hardness Noise Scale": 300.0,
+                "Rain Source": "Uniform",
+                "Rain Contrast": 0.8,
+                "Wind Azimuth": 250.0,
+                "Base Level %": 0.0,
+                "Inhibition": 0.0,
+                "Strata Thickness": 12.0,
+                "Thickness Variation": 0.5,
+                "Dip": 8.0,
+                "Dip Azimuth": 120.0,
+                "Strata Warp": 6.0,
+                "Strata Warp Scale": 400.0,
+                "Hard Fraction": 0.45,
+                "Strata Contrast": 0.7,
+                "Strata Strength": 1.0,
+                "Strata Min Slope": 12.0,
+                "Strata Seed": 7,
+                "Repose Angle": 32.0,
+                "Entrainment": 0.5,
+                "Slump Iterations": 12,
+                "Slump Slope Min": 0.0,
+                "Slump Slope Max": 90.0,
+                "Slump Mode": "Smooth",
+                "Quantization": 1.0,
+                "Slump Strength": 1.0,
+                "Slump Resolution": "512",
+                "Slump Seed": 3,
+                "Flow Rain Amount": 1.0,
+                "Rain Density": 0.6,
+                "Feature Size": 30.0,
+                "Warp Distance": 25.0,
+                "Warp Iterations": 6,
+                "Warp Strength": 1.0,
+                "Warp Resolution": "512",
+                "Warp Seed": 11,
                 "Smooth Sigma": 2.0,
                 "Sharpen Sigma": 2.0,
                 "Sharpen Strength": 1.0,
@@ -105,7 +142,7 @@
             "children": []
         },
         {
-            "id": "b4483ecd-8b45-4fbd-93b5-6b9c0a66ead2",
+            "id": "3b91c8ac-4222-4f69-9781-53a2efbd8663",
             "type": "FILTER",
             "name": "Wind Wear",
             "custom_name": true,
@@ -137,6 +174,43 @@
                 "Evaporation": 0.02,
                 "Brush Radius": 2.0,
                 "Gully Resolution": "1024",
+                "Hardness Source": "None",
+                "Hardness Influence": 0.6,
+                "Hardness Noise Scale": 300.0,
+                "Rain Source": "Uniform",
+                "Rain Contrast": 0.8,
+                "Wind Azimuth": 250.0,
+                "Base Level %": 0.0,
+                "Inhibition": 0.0,
+                "Strata Thickness": 12.0,
+                "Thickness Variation": 0.5,
+                "Dip": 8.0,
+                "Dip Azimuth": 120.0,
+                "Strata Warp": 6.0,
+                "Strata Warp Scale": 400.0,
+                "Hard Fraction": 0.45,
+                "Strata Contrast": 0.7,
+                "Strata Strength": 1.0,
+                "Strata Min Slope": 12.0,
+                "Strata Seed": 7,
+                "Repose Angle": 32.0,
+                "Entrainment": 0.5,
+                "Slump Iterations": 12,
+                "Slump Slope Min": 0.0,
+                "Slump Slope Max": 90.0,
+                "Slump Mode": "Smooth",
+                "Quantization": 1.0,
+                "Slump Strength": 1.0,
+                "Slump Resolution": "512",
+                "Slump Seed": 3,
+                "Flow Rain Amount": 1.0,
+                "Rain Density": 0.6,
+                "Feature Size": 30.0,
+                "Warp Distance": 25.0,
+                "Warp Iterations": 6,
+                "Warp Strength": 1.0,
+                "Warp Resolution": "512",
+                "Warp Seed": 11,
                 "Smooth Sigma": 2.0,
                 "Sharpen Sigma": 2.0,
                 "Sharpen Strength": 1.0,
@@ -159,7 +233,7 @@
             "children": []
         },
         {
-            "id": "b6d53405-73a2-4b25-8478-c3dcf44fd0d2",
+            "id": "387c8fb4-559f-4e33-bfdf-c7e5cb1a21de",
             "type": "GENERATOR",
             "name": "Dunes",
             "custom_name": true,
@@ -195,7 +269,7 @@
             "children": []
         },
         {
-            "id": "d9ea088b-7a63-4493-b311-75e9848ee939",
+            "id": "6a39ddc0-ef2a-4dc4-8d11-85ef161e08b5",
             "type": "ROAD",
             "name": "Desert Roads",
             "custom_name": true,
@@ -228,6 +302,10 @@
                 "A Centre Line": "Double",
                 "A Edge Lines": true,
                 "A Wear": 0.4,
+                "A Mud %": 0.0,
+                "A Mud Length": 40.0,
+                "A Rut Depth": 0.35,
+                "A Mud Puddles /km": 0.0,
                 "B Enabled": true,
                 "B Count": 3,
                 "B Width": 5.5,
@@ -249,6 +327,10 @@
                 "B Centre Line": "Dashed",
                 "B Edge Lines": true,
                 "B Wear": 1.0,
+                "B Mud %": 0.0,
+                "B Mud Length": 40.0,
+                "B Rut Depth": 0.35,
+                "B Mud Puddles /km": 0.0,
                 "C Enabled": true,
                 "C Count": 8,
                 "C Width": 3.0,
@@ -270,6 +352,14 @@
                 "C Centre Line": "None",
                 "C Edge Lines": false,
                 "C Wear": 1.0,
+                "C Mud %": 0.0,
+                "C Mud Length": 40.0,
+                "C Rut Depth": 0.35,
+                "C Mud Puddles /km": 0.0,
+                "Mud Terrain Material": "Mud",
+                "Mud Decal Material": "mud_large",
+                "Rut Decal Material": "mud_furrows",
+                "Mud Puddle Material": "mud_water",
                 "Fill Slope": 0.5,
                 "Cut Slope": 1.0,
                 "Max Earthwork Width": 30.0,
@@ -316,7 +406,7 @@
             }
         },
         {
-            "id": "ad47b15b-4eda-446f-a675-c879ea81c8d6",
+            "id": "80438de3-7748-41c1-9484-832532d9332d",
             "type": "FOLIAGE",
             "name": "Desert Scrub",
             "custom_name": true,
@@ -329,6 +419,7 @@
                 "Treeline (Height %)": 85.0,
                 "Treeline Fade %": 5.0,
                 "Road Clearance": 3.0,
+                "Avoid Roads": true,
                 "Moisture Influence": 0.2,
                 "Water Clearance": 2.0,
                 "Sun Azimuth": 200.0,
@@ -433,7 +524,7 @@
             "children": []
         },
         {
-            "id": "84e5ae35-b0cb-4820-88be-9b67176b80db",
+            "id": "367fc4e8-2dad-4a20-bf5d-5dc0fbdd1608",
             "type": "GROUND_COVER",
             "name": "Desert Ground",
             "custom_name": true,
@@ -657,10 +748,54 @@
                 "L8 Decals /ha": 0.0,
                 "L8 Decal Size": 4.0
             },
-            "children": []
+            "children": [],
+            "data": {
+                "layers": [
+                    {
+                        "id": 1,
+                        "name": "Grass",
+                        "preset": 0
+                    },
+                    {
+                        "id": 2,
+                        "name": "Meadow",
+                        "preset": 1
+                    },
+                    {
+                        "id": 3,
+                        "name": "Dry Grass",
+                        "preset": 2
+                    },
+                    {
+                        "id": 4,
+                        "name": "Forest Floor",
+                        "preset": 3
+                    },
+                    {
+                        "id": 5,
+                        "name": "Road Verges",
+                        "preset": 4
+                    },
+                    {
+                        "id": 6,
+                        "name": "Mud",
+                        "preset": 5
+                    },
+                    {
+                        "id": 7,
+                        "name": "Rocky Dirt",
+                        "preset": 6
+                    },
+                    {
+                        "id": 8,
+                        "name": "Rock",
+                        "preset": 7
+                    }
+                ]
+            }
         },
         {
-            "id": "8da8d826-fb19-4864-b887-b80c885de70b",
+            "id": "e1048a5b-cc42-4e52-b543-cef3dbd6a321",
             "type": "ROADSIDE",
             "name": "Roadside",
             "custom_name": false,

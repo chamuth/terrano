@@ -111,6 +111,21 @@ Things to try:
 - Ground Cover: layer materials and preview colours are free to change (export-only). Layer 7 paints rocky dirt on the debris the Thermal filter piles below the ledges (Erosion Map: Debris).
 - Shrubs prefer shaded slopes (Aspect Preference); Clutter seeds around them (Seeding).
 
+## Badlands Strata
+
+![Badlands Strata](Badlands_Strata/preview.png)
+
+Layered sedimentary badlands, built with the techniques of Houdini's strata and slump and Gaea's selective erosion: tilted rock layers, of which the hard ones resist erosion and stand as ledges, rain that falls mostly on the windward slopes, alluvial fans where the gullies reach the plain, sediment slumped into the gaps between the channels, and a flow warp that feathers the channels.
+
+`Badlands_Strata/Badlands_Strata.terrano`: 3 km map at 512x512, heights -221 to 193 m.
+
+Things to try:
+
+- Strata > Dip / Dip Azimuth tilt the layers; Hard Fraction and Strata Contrast set how many ledges form and how sharp they are.
+- Erosion > Rock & Rain: Hardness Source 'Preceding Strata' makes the hard bands erode less; try Rain Source 'Windward' with another Wind Azimuth.
+- Erosion > Valleys: Base Level % stops the valleys at the plain and fills basins below it; Inhibition builds the fans.
+- Ground Cover: the 'Ledges' layer paints rock where Strata Hardness is high, 'Fans' gravel on the deposition. Select a layer and press Solo to see where it paints.
+
 ## Masked Biomes
 
 ![Masked Biomes](Masked_Biomes/preview.png)
@@ -182,3 +197,22 @@ Things to try:
 - Golden shower racemes and the limp young leaves of Na, mango and asoka are leaf cards with Hang.
 - The palms are a Trunk with Frond generators at its tip (Mode: Tip); Frond Droop hangs the leaflets from each rachis, and a second Frond generator adds the dead fronds.
 - Kumbuk grows only on the river banks: its Foliage node sits under a Water feature mask.
+
+## Sri Lankan Dry Zone (safari)
+
+![Sri Lankan Dry Zone (safari)](Sri_Lankan_Dry_Zone/preview.png)
+
+A dry-zone national park in the style of Yala and Wilpattu: flat scrub plains broken by granite inselbergs, old irrigation tanks with drowned trees standing in them, grassy villus (seasonal marsh pools), a river lined with Kumbuk, and red laterite jeep tracks with muddy wallows where they dip. The forest is the dry-zone mosaic: Palu, Weera, satinwood and wood apple, with neem and golden shower in the open and thorny Andara scrub on the plains. These trees are made with the Tree Editor and saved in the project; shrubs and plants come from jungle_rock_island. The 11 terrain materials are imported from photo-scanned ground textures (ambientCG, Poly Haven, Poliigon) by `examples/dry_zone_materials.py`.
+
+`Sri_Lankan_Dry_Zone/Sri_Lankan_Dry_Zone.terrano`: 3 km map at 1024x1024, heights -3 to 158 m.
+
+Generates: 21 river segments, 3 lakes, 515 swamp pools; 17 roads (A 0.0 km, B 1.8 km, C 10.0 km), 0 bridges; road widths B 5.25-5.25 m, C 2.5-3.5 m; 113,259 trees, shrubs and plants; 1,867 rocks (682 boulders).
+
+Things to try:
+
+- The inselbergs are soft circle masks (Primitive, Falloff) holding a raise and ridged noise: move one with its X / Y, or change Size (the flat core) and Falloff (the flanks).
+- The tanks are circle masks lowering the ground a few metres; the Water node fills them. Drowned Trees comes before the Water node (Foliage keeps clear of earlier water only), so its dead trees stand in the tanks.
+- Jeep Tracks: the C class has no Decal Material, so the tracks show the red laterite painted under them (C Terrain Material dz_red_earth) with tyre tracks over it; C Mud % turns the dips into rutted wallows painted with dz_muddy_track.
+- Bridges are off: the tracks cross the river and villus on low causeways.
+- Ground Cover: the dz_* materials are under Project in the Asset Browser. Select a layer and press Solo to see where it paints: villu grass on the tank shores, leaf litter under the forest, red earth patches on the open plains, rubble and granite on the inselbergs.
+- File > Tree Editor: dz_palu, dz_weera, dz_burutha, dz_divul, dz_andara and dz_dead, plus Kumbuk, neem and golden shower from the Sri Lankan Lowlands set.

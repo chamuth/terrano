@@ -606,53 +606,15 @@ def trunk(D, length, radius, *, taper=0.6, flare=0.6, flare_h=0.8, lean=3.0, noi
                  Far_Segments=segs[2])
 
 
-def limbs(D, parent, count, angle, length, *, seed=2, radius_pct=72.0, gravity=0.1, rise=0.06, noise=0.3,
-          taper=0.75, mode="Tip", first=0.0, last=100.0, angle_var=10.0, sides=(9, 6, 4), segs=(10, 5, 3),
-          name="Limbs"):
-    return D.add("Branch", parent, name, seed, Mode=mode, Count={"v": float(count), "var": 0.6},
-                 First_pct=first, Last_pct=last, Azimuth="Even", Rotation_Jitter=25.0, Position_Jitter=0.5,
-                 Length={"v": length, "var": length * 0.18}, Length_pct=0.0,
-                 Start_Angle={"v": angle, "var": angle_var, "curve": FLAT},
-                 Gravity={"v": gravity, "var": gravity * 0.3}, Rise={"v": rise}, Noise={"v": noise, "curve": FLAT},
-                 Radius=0.0, Radius_pct=radius_pct, Radius_By_Length=0.4, Taper=taper, Wind_Weight=0.1,
-                 Sides=sides[0], Mid_Sides=sides[1], Far_Sides=sides[2], Segments=segs[0], Mid_Segments=segs[1],
-                 Far_Segments=segs[2])
-
-
-def boughs(D, parent, count, *, seed=3, first=20.0, last=95.0, angle=55.0, length=0.0, length_pct=45.0,
-           crown=None, gravity=0.3, rise=0.05, noise=0.3, radius_pct=50.0, mode="Absolute", mid_keep=55.0,
-           far_keep=20.0, sides=(5, 4, 3), segs=(6, 3, 2), angle_curve=None, name="Boughs", azimuth="Golden"):
-    return D.add("Branch", parent, name, seed, Mode=mode, Count={"v": float(count), "var": count * 0.12},
-                 First_pct=first, Last_pct=last, Azimuth=azimuth, Rotation_Jitter=18.0, Position_Jitter=0.7,
-                 Length={"v": length, "var": length * 0.2} if length else 0.0,
-                 Length_pct={"v": length_pct, "var": length_pct * 0.18, "curve": crown or FLAT},
-                 Start_Angle={"v": angle, "var": 10.0, "curve": angle_curve or [[0, 1], [1, 0.8]]},
-                 Gravity={"v": gravity, "var": gravity * 0.3}, Rise=rise, Noise={"v": noise, "curve": FLAT},
-                 Radius=0.0, Radius_pct=radius_pct, Radius_By_Length=0.7, Taper=0.85, Wind_Weight=0.35,
-                 Sides=sides[0], Mid_Sides=sides[1], Far_Sides=sides[2], Segments=segs[0], Mid_Segments=segs[1],
-                 Far_Segments=segs[2], Mid_Keep_pct=mid_keep, Far_Keep_pct=far_keep)
-
-
-def twigs(D, parent, count, length, *, seed=4, angle=48.0, gravity=0.3, first=25.0, last=96.0, name="Twigs",
-          length_pct=10.0, mode="Proportional"):
-    return D.add("Branch", parent, name, seed, Mode=mode, Count={"v": float(count), "var": count * 0.2},
-                 First_pct=first, Last_pct=last, Azimuth="Alternate", Rotation_Jitter=30.0, Position_Jitter=0.8,
-                 Length={"v": length, "var": length * 0.3},
-                 Length_pct={"v": length_pct, "curve": [[0, 1], [1, 0.4]]},
-                 Start_Angle={"v": angle, "var": 10.0, "curve": FLAT}, Gravity={"v": gravity, "curve": FLAT},
-                 Rise=0.04, Noise={"v": 0.35, "curve": FLAT}, Radius_pct=45.0, Radius_By_Length=0.0, Taper=0.8,
-                 Wind_Weight=0.3, Sides=3, Mid_Sides=3, Far_Sides=3, Segments=2, Mid_Segments=1, Far_Segments=1,
-                 Min_Radius=0.008, Mid_Keep_pct=0.0, Far_Keep_pct=0.0)
-
-
 def leaves(D, parent, name, size, *, seed, material="leaves", mode="Interval", interval=0.3, count=1.0, first=20.0,
            last=100.0, orientation="Cluster", spread=0.55, hang=0.0, start=0.0, start_var=20.0, mid=50.0, far=22.0,
-           knockout=0.0, var=0.18, size_curve=None, normal_bend=0.55):
+           knockout=0.0, var=0.18, size_curve=None, normal_bend=0.55, sky=0.0, puff=0.0, cull=0.0):
     return D.add("Leaf", parent, name, seed, Mode=mode, Count={"v": float(count), "var": 0.0}, First_pct=first,
                  Last_pct=last, Interval=interval, Azimuth="Golden", Rotation_Jitter=30.0, Position_Jitter=1.0,
                  Knockout_pct=knockout, Size={"v": size, "var": size * var, "curve": size_curve or FLAT},
                  Orientation=orientation, Spread=spread, Hang=hang, Start_Angle={"v": start, "var": start_var},
-                 Material=material, Far_Material="", Mid_Keep_pct=mid, Far_Keep_pct=far, Normal_Bend=normal_bend)
+                 Material=material, Far_Material="", Mid_Keep_pct=mid, Far_Keep_pct=far, Normal_Bend=normal_bend,
+                 Sky_Influence=sky, Parent_Puffiness=puff, Overlap_Cull_pct=cull)
 
 
 def fruit(D, parent, name, *, seed, shape, length, width_pct, material="fruit", mode="Tip", count=1.0,
@@ -671,6 +633,142 @@ def cap(D, parent, seed):
 
 def round_crown():
     return [[0, 0.75], [0.25, 1.0], [0.6, 0.85], [0.85, 0.55], [1, 0.25]]
+
+
+RAMP = [[0, 0], [1, 1]]
+
+
+def _up(start):
+    return [[0, 0], [start, 0], [1, 1]]
+
+
+def _lod(sides, segs, keep=(100.0, 100.0)):
+    return dict(Sides=sides[0], Mid_Sides=sides[1], Far_Sides=sides[2], Segments=segs[0],
+                Mid_Segments=segs[1], Far_Segments=segs[2], Mid_Keep_pct=keep[0], Far_Keep_pct=keep[1])
+
+
+def broadleaf(L, *, bole, R, H, limbs=4.0, limb_angle=35.0, limb_reach=1.0, limb_droop=0.15, kink=1.4,
+              leader=False, side_limbs=2.0, boughs=4.0, bough_angle=45.0, bough_pct=55.0, branches=7.0,
+              branch_angle=50.0, branch_pct=45.0, droop=0.35, crown=None, twigs=4.0, twig_len=0.7,
+              twig_angle=50.0, interval=0.32, hang=0.15, spread=0.55, sky=0.35, flare=0.35, buttress=5,
+              buttress_depth=0.35, roots=0.0, lobes=0, squash=1.0, lean=3.0, sink=0.4, bough_rise=0.04,
+              limb_first=None, limb_mode=None, limb_pct=40.0, outer=35.0, relief=1.0, twist=25.0, extra=None):
+    """
+    A broadleaf crown grown like SpeedTree's broadleaf templates (and real decurrent trees): a bole that
+    forks (or a leader for excurrent crowns) into crooked limbs (Early Noise kinks, arching under gravity),
+    each splitting into boughs, branches and twigs, so the structure thins over five orders instead of
+    sticks ending in tufts. Leaf sprays sit along the outer twigs and branches (a shell with depth and
+    holes) rather than in balls at the tips. Returns (Doc, ids).
+    """
+    D = Doc(Sink=sink)
+    crown = crown or round_crown()
+    # Bark relief on the big wood (SpeedTree's displacement): furrowed ridges in a spiral grain, gnarls,
+    # swelling and creases where branches leave
+    limb_relief = dict(Ridges=relief * 0.1, Ridge_Spacing=0.08, Ridge_Twist=twist, Ridge_Wander=0.6,
+                       Gnarl=relief * 0.16, Gnarl_Scale=0.45, Fork_Swell=0.8, Wrinkles=relief * 0.09)
+    t = D.add("Branch", D.root, "Trunk", 1, Mode="Parent", Count=1.0, Azimuth="Random", Rotation_Jitter=0.0,
+              Length={"v": H if leader else bole, "var": (H if leader else bole) * 0.1}, Length_pct=0.0,
+              Start_Angle={"v": lean, "var": lean * 0.6, "curve": FLAT}, Gravity=0.0, Rise={"v": 0.02, "curve": FLAT},
+              Noise={"v": 0.06, "curve": FLAT}, Late_Noise={"v": 0.12, "curve": RAMP}, Late_Turbulence=0.6,
+              Late_Smooth=0.3, Early_Noise={"v": 0.6 if leader else 0.3, "curve": _up(0.3)}, Early_Threshold=0.4,
+              Radius={"v": R, "var": R * 0.08}, Radius_pct=0.0, Radius_By_Length=0.0,
+              Taper=0.9 if leader else 0.35, Flare=flare, Flare_Height=round(max(0.35, R * 1.2), 2),
+              Squash=squash, Buttress=buttress, Buttress_Depth=buttress_depth, Buttress_Jitter=0.6,
+              Lobes=lobes, Lobe_Depth={"v": 0.08, "curve": [[0, 1], [0.3, 0.3], [1, 0.1]]},
+              Roughness=0.03, Roughness_Scale=round(max(R * 1.2, 0.15), 2), Wind_Weight=0.0,
+              Ridges=relief * 0.13, Ridge_Spacing=round(max(0.1, R * 0.4), 3), Ridge_Twist=twist, Ridge_Wander=0.6,
+              Gnarl=relief * 0.13, Gnarl_Scale=round(max(0.4, R * 1.6), 2), Fork_Swell=0.8, Wrinkles=relief * 0.1,
+              **_lod((30, 12, 6), (36, 12, 5)))
+    if roots:
+        D.add("Roots", t, "Roots", 9, Count={"v": roots, "var": 1.0}, Length=round(max(0.6, R * 3.0), 2),
+              Radius_pct=42.0, Ground_Depth=0.5, Early_Noise=0.8, Sides=5, Mid_Sides=4, Segments=5,
+              Mid_Segments=3)
+    weld = dict(Weld_Lower=0.31, Weld_Spread=0.4)
+    if leader:
+        lm = D.add("Branch", t, "Limbs", 2, Mode=limb_mode or "Absolute", Count={"v": limbs, "var": limbs * 0.1},
+                   First_pct=limb_first if limb_first is not None else 22.0, Last_pct=96.0, Azimuth="Golden",
+                   Rotation_Jitter=20.0, Position_Jitter=0.7, Length=0.0,
+                   Length_pct={"v": limb_pct, "var": limb_pct * 0.15, "curve": crown},
+                   Start_Angle={"v": limb_angle, "var": 10.0, "curve": [[0, 1.1], [1, 0.6]]},
+                   Gravity={"v": limb_droop, "var": limb_droop * 0.3, "curve": RAMP}, Rise=0.03,
+                   Noise={"v": 0.15, "curve": FLAT}, Early_Noise={"v": kink, "curve": FLAT}, Early_Threshold=0.3,
+                   Late_Noise={"v": 0.25, "curve": RAMP}, Late_Turbulence=0.9, Radius=0.0, Radius_pct=45.0,
+                   Radius_By_Length=0.8, Taper=0.85, Wind_Weight=0.1, Gnarl=relief * 0.08, Gnarl_Scale=0.4,
+                   Fork_Swell=0.5, **weld, **_lod((7, 4, 3), (9, 4, 2), (100.0, 60.0)))
+    side = None
+    if not leader:
+        reach = (H - bole) * limb_reach
+        lm = D.add("Branch", t, "Limbs", 2, Mode="Tip", Count={"v": limbs, "var": 0.7}, Azimuth="Even",
+                   Rotation_Jitter=25.0, Length={"v": reach, "var": reach * 0.15}, Length_pct=0.0,
+                   Start_Angle={"v": limb_angle, "var": 10.0, "curve": FLAT},
+                   Gravity={"v": limb_droop, "var": limb_droop * 0.4, "curve": RAMP}, Rise={"v": 0.07, "curve": FLAT},
+                   Noise={"v": 0.15, "curve": FLAT}, Early_Noise={"v": kink * 0.8, "curve": FLAT}, Early_Threshold=0.3,
+                   Late_Noise={"v": 0.3, "curve": RAMP}, Late_Turbulence=0.9, Late_Smooth=0.3, Radius=0.0,
+                   Radius_pct=74.0, Radius_By_Length=0.3, Taper=0.82, Wind_Weight=0.08, Roughness=0.02,
+                   **limb_relief, **weld, **_lod((16, 8, 4), (26, 9, 3)))
+        if side_limbs:
+            # A limb or two off the bole below the fork (no crown splits into a clean star)
+            side = D.add("Branch", t, "Side Limbs", 12, Mode="Absolute", Count={"v": side_limbs, "var": 0.8},
+                  First_pct=55.0, Last_pct=92.0, Azimuth="Golden", Rotation_Jitter=40.0,
+                  Length={"v": reach * 0.55, "var": reach * 0.12}, Length_pct=0.0,
+                  Start_Angle={"v": limb_angle + 15.0, "var": 10.0}, Gravity={"v": limb_droop, "curve": RAMP},
+                  Rise={"v": 0.1, "curve": FLAT}, Noise={"v": 0.15, "curve": FLAT},
+                  Early_Noise={"v": kink * 0.8, "curve": FLAT}, Early_Threshold=0.3, Late_Noise={"v": 0.3, "curve": RAMP},
+                  Late_Turbulence=0.9, Late_Smooth=0.3, Radius=0.0, Radius_pct=48.0, Radius_By_Length=0.3, Taper=0.85,
+                  Wind_Weight=0.1, **limb_relief, **weld, **_lod((12, 6, 3), (18, 7, 2)))
+    parents = [lm] + ([side] if side else [])
+    ids = {"trunk": t, "limbs": lm, "boughs": [], "branches": [], "twigs": []}
+    for i, par in enumerate(parents):
+        sfx = "" if i == 0 else " (side)"
+        bo = D.add("Branch", par, "Boughs" + sfx, 3 + 10 * i, Mode="Proportional",
+                   Count={"v": boughs, "var": boughs * 0.2}, First_pct=18.0, Last_pct=92.0, Azimuth="Alternate",
+                   Rotation_Jitter=35.0, Position_Jitter=0.8, Length=0.0,
+                   Length_pct={"v": bough_pct, "var": bough_pct * 0.18, "curve": [[0, 1], [0.6, 0.85], [1, 0.45]]},
+                   Start_Angle={"v": bough_angle, "var": 12.0, "curve": FLAT},
+                   Gravity={"v": droop, "var": droop * 0.3, "curve": RAMP}, Rise=bough_rise,
+                   Noise={"v": 0.2, "curve": FLAT}, Early_Noise={"v": kink * 0.9, "curve": FLAT}, Early_Threshold=0.3,
+                   Late_Noise={"v": 0.25, "curve": RAMP}, Late_Turbulence=1.0, Radius=0.0, Radius_pct=62.0,
+                   Radius_By_Length=0.6, Taper=0.85, Wind_Weight=0.2, Weld_Lower=0.25, Weld_Spread=0.35,
+                   Gnarl=relief * 0.14, Gnarl_Scale=0.35, Fork_Swell=0.6, Ridge_Twist=twist,
+                   **_lod((8, 5, 3), (10, 4, 2), (80.0, 35.0)))
+        br = D.add("Branch", bo, "Branches" + sfx, 4 + 10 * i, Mode="Proportional",
+                   Count={"v": branches, "var": branches * 0.2}, First_pct=15.0, Last_pct=96.0, Azimuth="Alternate",
+                   Rotation_Jitter=35.0, Position_Jitter=0.8, Length=0.4,
+                   Length_pct={"v": branch_pct, "var": branch_pct * 0.2, "curve": [[0, 1], [1, 0.35]]},
+                   Start_Angle={"v": branch_angle, "var": 12.0, "curve": FLAT},
+                   Gravity={"v": droop * 0.8, "curve": FLAT}, Rise=0.03, Noise={"v": 0.3, "curve": FLAT},
+                   Early_Noise={"v": kink * 0.7, "curve": FLAT}, Early_Threshold=0.35, Radius=0.0, Radius_pct=50.0,
+                   Radius_By_Length=0.5, Taper=0.85, Wind_Weight=0.3, **_lod((4, 3, 3), (3, 2, 1), (40.0, 0.0)),
+                   Min_Radius=0.012)
+        tw = D.add("Branch", br, "Twigs" + sfx, 5 + 10 * i, Mode="Proportional",
+                   Count={"v": twigs, "var": twigs * 0.25}, First_pct=20.0, Last_pct=95.0, Azimuth="Alternate",
+                   Rotation_Jitter=40.0, Position_Jitter=0.9, Length={"v": twig_len, "var": twig_len * 0.3},
+                   Length_pct={"v": 8.0, "curve": [[0, 1], [1, 0.4]]},
+                   Start_Angle={"v": twig_angle, "var": 12.0, "curve": FLAT}, Gravity={"v": droop * 0.6, "curve": FLAT},
+                   Rise=0.04, Noise={"v": 0.35, "curve": FLAT}, Radius_pct=50.0, Radius_By_Length=0.0, Taper=0.8,
+                   Wind_Weight=0.3, Skin="Spine Only", Mid_Keep_pct=0.0, Far_Keep_pct=0.0)
+        ids["boughs"].append(bo)
+        ids["branches"].append(br)
+        ids["twigs"].append(tw)
+        cap(D, bo, 6 + 10 * i)
+    cap(D, lm, 7)
+    s = L["leaves"]
+    leaves(D, lm, "Limb Tips", s, seed=19, mode="Tip", count=3.0, start=25.0, start_var=25.0, hang=hang,
+           spread=spread, sky=sky)
+    lv = dict(hang=hang, spread=spread, sky=sky)
+    for i, (br, tw) in enumerate(zip(ids["branches"], ids["twigs"])):
+        sfx = "" if i == 0 else " (side)"
+        leaves(D, tw, "Twig Leaves" + sfx, s, seed=20 + 10 * i, interval=interval, first=15.0, **lv)
+        leaves(D, tw, "Tip Leaves" + sfx, s, seed=21 + 10 * i, mode="Tip", count=1.0, start=10.0, start_var=25.0,
+               **lv)
+        leaves(D, br, "Branch Leaves" + sfx, s, seed=22 + 10 * i, interval=interval * 1.6, first=100.0 - outer,
+               **lv)
+        # Every bough ends in leaves too (bare sticks above the crown read as dead wood)
+        leaves(D, ids["boughs"][i], "Bough Tips" + sfx, s, seed=23 + 10 * i, mode="Tip", count=2.0, start=20.0,
+               start_var=25.0, **lv)
+    if extra:
+        extra(D, ids)
+    return D, ids
 
 
 # =============================================================================================
@@ -719,195 +817,153 @@ def g_puwak(L):
 
 
 def g_na(L):
-    D = Doc(Sink=0.4)
-    t = trunk(D, 17.0, 0.32, taper=0.85, flare=0.5, flare_h=0.9, lean=2.0, noise=0.08)
-    b = boughs(D, t, 36, first=22.0, last=97.0, angle=72.0, length_pct=32.0,
-               crown=[[0, 1.0], [0.3, 0.9], [0.7, 0.55], [1, 0.12]], gravity=0.55, rise=0.0, noise=0.2,
-               angle_curve=[[0, 1], [1, 0.55]], radius_pct=40.0)
-    tw = twigs(D, b, 9, 0.7, angle=55.0, gravity=0.5)
-    cap(D, b, 5)
-    s = L["leaves"]
-    leaves(D, tw, "Tip Leaves", s, seed=11, mode="Tip", count=1.0, start=10.0, start_var=25.0)
-    leaves(D, tw, "Twig Leaves", s, seed=6, interval=0.3, first=10.0, spread=0.5, hang=0.15)
-    leaves(D, b, "Bough Leaves", s, seed=7, interval=s * 0.4, first=35.0, hang=0.1)
-    leaves(D, tw, "Red Flush", L["flush"], seed=8, mode="Tip", knockout=65.0, material="flush", hang=0.9,
-           mid=50.0, far=10.0)
-    leaves(D, tw, "Flowers", L["flowers"], seed=9, mode="Tip", knockout=80.0, material="flowers", mid=30.0, far=0.0)
-    leaves(D, t, "Top", s, seed=10, mode="Tip", count=4.0, start=25.0, start_var=20.0)
+    """Ironwood: a straight leader through a dense, narrow cone of short drooping limbs."""
+    def extra(D, ids):
+        tw = ids["twigs"][0]
+        leaves(D, tw, "Red Flush", L["flush"], seed=40, mode="Tip", knockout=60.0, material="flush", hang=0.9,
+               mid=50.0, far=10.0)
+        leaves(D, tw, "Flowers", L["flowers"], seed=41, mode="Tip", knockout=80.0, material="flowers", mid=30.0,
+               far=0.0)
+        leaves(D, ids["trunk"], "Top", L["leaves"], seed=42, mode="Tip", count=4.0, start=25.0, start_var=20.0)
+    D, _ = broadleaf(L, bole=0.0, R=0.32, H=17.0, leader=True, limbs=40.0, limb_first=20.0, limb_pct=30.0,
+                     limb_angle=75.0, limb_droop=0.35, crown=[[0, 1.0], [0.3, 0.92], [0.7, 0.55], [1, 0.12]],
+                     kink=0.6, boughs=3.0, bough_pct=55.0, branches=5.0, branch_pct=50.0, droop=0.4, twigs=4.0,
+                     twig_len=0.6, interval=0.28, hang=0.25, buttress=4, extra=extra)
     return D.doc
 
 
 def g_kohomba(L):
-    D = Doc(Sink=0.4)
-    t = trunk(D, 4.5, 0.36, taper=0.35, flare=0.5, lean=4.0, noise=0.15)
-    lm = limbs(D, t, 4, 32.0, 9.5, gravity=0.05, rise=0.04, noise=0.35)
-    b = boughs(D, lm, 9, first=25.0, last=97.0, angle=52.0, length_pct=45.0, crown=round_crown(), gravity=0.35,
-               noise=0.35)
-    tw = twigs(D, b, 10, 0.8, angle=50.0, gravity=0.45)
-    cap(D, lm, 5)
-    s = L["leaves"]
-    leaves(D, tw, "Tip Leaves", s, seed=11, mode="Tip", count=1.0, start=10.0, start_var=25.0)
-    leaves(D, tw, "Twig Leaves", s, seed=6, interval=0.25, first=15.0, hang=0.25, spread=0.6)
-    leaves(D, b, "Bough Leaves", s, seed=7, interval=s * 0.4, first=45.0, hang=0.2)
+    """Neem: the trunk forks at ~4 m into ascending crooked limbs under an airy, rounded crown."""
+    D, _ = broadleaf(L, bole=4.0, R=0.34, H=14.0, limbs=4.0, limb_angle=30.0, limb_reach=0.85, limb_droop=0.1,
+                     boughs=5.0, bough_pct=55.0, branches=8.0, branch_pct=45.0, droop=0.3, twigs=6.0,
+                     twig_len=0.7, interval=0.28)
     return D.doc
 
 
 def g_kumbuk(L):
-    D = Doc(Sink=0.5)
-    t = trunk(D, 9.0, 0.6, taper=0.35, flare=0.5, flare_h=1.0, lean=3.0, noise=0.12, squash=0.88,
-              sides=(14, 9, 6))
-    lm = limbs(D, t, 3, 28.0, 14.0, gravity=0.15, rise=0.06, noise=0.25)
-    b = boughs(D, lm, 11, first=25.0, last=97.0, angle=60.0, length_pct=42.0, crown=round_crown(), gravity=0.7,
-               noise=0.3)
-    tw = twigs(D, b, 7, 0.8, angle=45.0, gravity=0.7)
-    cap(D, lm, 5)
-    s = L["leaves"]
-    leaves(D, tw, "Tip Leaves", s, seed=11, mode="Tip", count=1.0, start=10.0, start_var=25.0)
-    leaves(D, tw, "Twig Leaves", s, seed=6, interval=0.3, first=10.0, hang=0.3)
-    leaves(D, b, "Bough Leaves", s, seed=7, interval=s * 0.4, first=40.0, hang=0.25)
+    """Kumbuk: a tall pale buttressed bole, a few big limbs and long boughs drooping at their ends."""
+    D, _ = broadleaf(L, bole=8.0, R=0.6, H=24.0, limbs=4.0, limb_angle=34.0, limb_reach=0.8, limb_droop=0.25,
+                     side_limbs=2.5, boughs=6.0, bough_angle=55.0, bough_pct=60.0, branches=7.0, branch_pct=45.0,
+                     droop=0.7, twigs=6.0, twig_len=0.8, interval=0.26, hang=0.3, buttress=6, buttress_depth=0.6,
+                     flare=0.5, squash=0.9, sink=0.5)
     return D.doc
 
 
 def g_amba(L):
-    D = Doc(Sink=0.4)
-    t = trunk(D, 3.2, 0.45, taper=0.3, flare=0.6, lean=4.0, noise=0.18)
-    lm = limbs(D, t, 4, 40.0, 9.5, gravity=0.15, rise=0.05, noise=0.4, radius_pct=78.0)
-    b = boughs(D, lm, 12, first=18.0, last=97.0, angle=55.0, length_pct=52.0, crown=round_crown(), gravity=0.3,
-               noise=0.35, mid_keep=50.0)
-    tw = twigs(D, b, 6, 0.8, angle=45.0, gravity=0.3)
-    cap(D, lm, 5)
-    s = L["leaves"]
-    leaves(D, tw, "Leaf Whorls", s, seed=6, mode="Tip", count=1.0, hang=0.05, spread=0.6)
-    leaves(D, tw, "Twig Leaves", s, seed=7, interval=0.3, first=20.0, hang=0.1)
-    leaves(D, b, "Bough Leaves", s, seed=8, interval=s * 0.4, first=35.0)
-    leaves(D, tw, "Young Leaves", L["flush"], seed=9, mode="Tip", knockout=82.0, material="flush", hang=0.95,
-           mid=40.0, far=0.0)
-    fruit(D, tw, "Mangoes", seed=10, shape="Drupe", length=0.12, width_pct=72.0, mode="Tip", knockout=91.0,
-          cluster=2, spread=1.0, stalk=0.3, hang=1.0, sides=7, rings=5, mid=40.0)
+    """Mango: a short trunk under four heavy limbs and a dense, dark dome of leaf whorls."""
+    def extra(D, ids):
+        tw = ids["twigs"][0]
+        leaves(D, tw, "Young Leaves", L["flush"], seed=40, mode="Tip", knockout=80.0, material="flush", hang=0.95,
+               mid=40.0, far=0.0)
+        fruit(D, tw, "Mangoes", seed=41, shape="Drupe", length=0.12, width_pct=72.0, mode="Tip", knockout=96.0,
+              cluster=2, spread=1.0, stalk=0.3, hang=1.0, sides=7, rings=5, mid=40.0)
+    D, _ = broadleaf(L, bole=2.6, R=0.45, H=14.0, limbs=4.0, limb_angle=42.0, limb_reach=0.8, limb_droop=0.18,
+                     side_limbs=1.5, boughs=6.0, bough_angle=50.0, bough_pct=55.0, branches=8.0, branch_pct=45.0,
+                     droop=0.3, twigs=6.0, twig_len=0.7, interval=0.24, hang=0.1, spread=0.6, sky=0.45,
+                     crown=round_crown(), extra=extra)
     return D.doc
 
 
 def g_del(L):
-    D = Doc(Sink=0.4)
-    t = trunk(D, 15.0, 0.36, taper=0.85, flare=0.5, lean=2.0, noise=0.1)
-    b = boughs(D, t, 16, first=25.0, last=95.0, angle=55.0, length_pct=36.0,
-               crown=[[0, 0.85], [0.3, 1.0], [0.75, 0.7], [1, 0.3]], gravity=0.15, rise=0.06, noise=0.25,
-               radius_pct=45.0)
-    tw = twigs(D, b, 4, 0.8, angle=40.0, gravity=0.05, first=40.0)
-    cap(D, b, 5)
-    cap(D, tw, 6)
-    s = L["leaves"]
-    leaves(D, tw, "Leaf Rosettes", s, seed=7, mode="Tip", count=2.0, start=25.0, start_var=25.0, spread=0.7)
-    leaves(D, b, "Bough Tips", s, seed=8, mode="Tip", count=3.0, start=30.0, start_var=25.0)
-    leaves(D, b, "Bough Leaves", s, seed=9, interval=s * 0.4, first=55.0)
-    fruit(D, tw, "Breadfruit", seed=10, shape="Sphere", length=0.2, width_pct=92.0, mode="Tip", knockout=55.0,
-          stalk=0.12, hang=0.8, sides=10, rings=7, mid=50.0, far=0.0)
+    """Breadfruit: a leader with stout, upturned boughs ending in rosettes of huge lobed leaves."""
+    def extra(D, ids):
+        tw, br = ids["twigs"][0], ids["branches"][0]
+        leaves(D, tw, "Leaf Rosettes", L["leaves"], seed=40, mode="Tip", count=2.0, start=25.0, start_var=25.0,
+               spread=0.7)
+        cap(D, br, 41)
+        fruit(D, tw, "Breadfruit", seed=42, shape="Sphere", length=0.2, width_pct=92.0, mode="Tip", knockout=93.0,
+              stalk=0.12, hang=0.8, sides=10, rings=7, mid=50.0, far=0.0)
+    D, _ = broadleaf(L, bole=0.0, R=0.36, H=15.0, leader=True, limbs=14.0, limb_first=25.0, limb_pct=38.0,
+                     limb_angle=55.0, limb_droop=0.05, crown=[[0, 0.85], [0.3, 1.0], [0.75, 0.7], [1, 0.3]],
+                     kink=1.0, boughs=3.0, bough_angle=40.0, bough_pct=50.0, branches=4.0, branch_pct=40.0,
+                     droop=0.05, bough_rise=0.06, twigs=3.0, twig_len=0.6, twig_angle=40.0, interval=0.45,
+                     outer=50.0, extra=extra)
     return D.doc
 
 
 def g_mara(L):
-    D = Doc(Sink=0.5)
-    t = trunk(D, 3.2, 0.75, taper=0.3, flare=0.9, flare_h=1.2, lean=4.0, noise=0.12, sides=(14, 9, 6))
-    lm = D.add("Branch", t, "Limbs", 2, Mode="Tip", Count={"v": 5.0, "var": 0.8}, Azimuth="Even",
-               Rotation_Jitter=20.0, Length={"v": 17.0, "var": 2.5}, Length_pct=0.0,
-               Start_Angle={"v": 58.0, "var": 12.0}, Gravity={"v": 0.45, "var": 0.15},
-               Rise={"v": 0.15, "curve": [[0, 1], [0.5, 0.25], [1, 0]]}, Noise={"v": 0.45, "curve": FLAT},
-               Radius=0.0, Radius_pct=72.0, Radius_By_Length=0.4, Taper=0.75, Wind_Weight=0.08, Sides=10,
-               Mid_Sides=6, Far_Sides=4, Segments=12, Mid_Segments=6, Far_Segments=3)
-    b = boughs(D, lm, 12, first=22.0, last=97.0, angle=58.0, length_pct=36.0, gravity=0.5, rise=0.06, noise=0.35,
-               crown=[[0, 0.8], [0.5, 1.0], [1, 0.6]])
-    tw = twigs(D, b, 6, 0.9, angle=50.0, gravity=0.25)
-    cap(D, lm, 5)
-    s = L["leaves"]
-    leaves(D, tw, "Tip Leaves", s, seed=11, mode="Tip", count=1.0, start=10.0, start_var=25.0)
-    leaves(D, tw, "Twig Leaves", s, seed=6, interval=0.25, first=10.0, spread=0.5)
-    leaves(D, b, "Bough Leaves", s, seed=7, interval=s * 0.4, first=35.0)
-    leaves(D, tw, "Flowers", L["flowers"], seed=8, mode="Tip", knockout=45.0, material="flowers", mid=50.0, far=15.0,
-           orientation="Upright")
+    """Rain tree: a massive short trunk, long sinuous limbs arching out to an umbrella twice as wide as tall."""
+    def extra(D, ids):
+        leaves(D, ids["twigs"][0], "Flowers", L["flowers"], seed=40, mode="Tip", knockout=45.0, material="flowers",
+               mid=50.0, far=15.0, orientation="Upright")
+    D, _ = broadleaf(L, bole=3.0, R=0.75, H=18.0, limbs=5.0, limb_angle=55.0, limb_reach=1.15, limb_droop=0.4,
+                     kink=1.6, side_limbs=1.5, boughs=5.0, bough_angle=50.0, bough_pct=55.0, branches=7.0,
+                     branch_pct=45.0, droop=0.35, bough_rise=0.08, twigs=6.0, twig_len=0.8, interval=0.28,
+                     crown=[[0, 0.8], [0.5, 1.0], [1, 0.6]], flare=0.5, buttress=6, buttress_depth=0.45, sink=0.5,
+                     extra=extra)
     return D.doc
 
 
 def g_ehela(L):
-    D = Doc(Sink=0.3)
-    t = trunk(D, 3.8, 0.26, taper=0.35, flare=0.4, lean=5.0, noise=0.2)
-    lm = limbs(D, t, 3, 35.0, 7.0, gravity=0.1, noise=0.4)
-    b = boughs(D, lm, 8, first=25.0, last=97.0, angle=55.0, length_pct=50.0, crown=round_crown(), gravity=0.35,
-               noise=0.4)
-    tw = twigs(D, b, 5, 0.6, angle=50.0, gravity=0.3)
-    cap(D, lm, 5)
-    s = L["leaves"]
-    leaves(D, tw, "Tip Leaves", s, seed=11, mode="Tip", count=1.0, start=10.0, start_var=25.0)
-    leaves(D, tw, "Twig Leaves", s, seed=6, interval=0.3, first=20.0, hang=0.15)
-    leaves(D, tw, "Raceme Tips", L["flowers"], seed=12, mode="Tip", count=4.0, material="flowers", hang=1.0,
-           spread=0.3, mid=60.0, far=30.0, var=0.25)
-    leaves(D, tw, "Racemes", L["flowers"], seed=7, interval=0.08, first=15.0, material="flowers", hang=1.0,
-           spread=0.25, mid=60.0, far=30.0, var=0.25)
-    leaves(D, b, "Bough Racemes", L["flowers"], seed=8, interval=0.5, first=45.0, material="flowers", hang=1.0,
-           spread=0.25, mid=60.0, far=30.0, var=0.25)
-    fruit(D, b, "Pods", seed=9, shape="Pod", length=0.45, width_pct=4.5, mode="Interval", interval=1.2,
-          first=40.0, knockout=55.0, stalk=0.04, hang=1.0, bend=0.25, sides=5, rings=8, mid=40.0)
+    """Golden shower: a short crooked trunk, an open crown hung with long yellow racemes and black pods."""
+    def extra(D, ids):
+        tw, br = ids["twigs"][0], ids["branches"][0]
+        f = L["flowers"]
+        leaves(D, tw, "Raceme Tips", f, seed=40, mode="Tip", count=3.0, material="flowers", hang=1.0, spread=0.3,
+               mid=60.0, far=30.0, var=0.25)
+        leaves(D, tw, "Racemes", f, seed=41, interval=0.2, first=15.0, material="flowers", hang=1.0, spread=0.25,
+               mid=60.0, far=30.0, var=0.25)
+        leaves(D, br, "Branch Racemes", f, seed=42, interval=0.5, first=45.0, material="flowers", hang=1.0,
+               spread=0.25, mid=60.0, far=30.0, var=0.25)
+        fruit(D, br, "Pods", seed=43, shape="Pod", length=0.45, width_pct=4.5, mode="Interval", interval=1.2,
+              first=40.0, knockout=55.0, stalk=0.04, hang=1.0, bend=0.25, sides=5, rings=8, mid=40.0)
+    D, _ = broadleaf(L, bole=3.2, R=0.26, H=11.0, limbs=3.0, limb_angle=30.0, limb_reach=0.9, limb_droop=0.12,
+                     kink=1.8, side_limbs=1.0, boughs=5.0, bough_pct=55.0, branches=7.0, branch_pct=45.0, droop=0.3,
+                     bough_rise=0.06,
+                     twigs=5.0, twig_len=0.6, interval=0.32, lean=6.0, extra=extra)
     return D.doc
 
 
 def g_kaha_mara(L):
-    D = Doc(Sink=0.4)
-    t = trunk(D, 4.0, 0.42, taper=0.35, flare=0.6, lean=3.0, noise=0.15)
-    lm = limbs(D, t, 3, 38.0, 10.0, gravity=0.15, noise=0.3)
-    b = boughs(D, lm, 11, first=25.0, last=97.0, angle=62.0, length_pct=50.0,
-               crown=[[0, 0.85], [0.5, 1.0], [1, 0.55]], gravity=0.35, rise=0.04, noise=0.3)
-    tw = twigs(D, b, 7, 0.7, angle=50.0, gravity=0.25)
-    cap(D, lm, 5)
-    s = L["leaves"]
-    leaves(D, tw, "Tip Leaves", s, seed=11, mode="Tip", count=1.0, start=10.0, start_var=25.0)
-    leaves(D, tw, "Twig Leaves", s, seed=6, interval=0.3, first=10.0, spread=0.5)
-    leaves(D, b, "Bough Leaves", s, seed=7, interval=s * 0.4, first=35.0)
-    leaves(D, b, "Bough Panicles", L["flowers"], seed=12, interval=0.6, first=50.0, material="flowers",
-           orientation="Upright", spread=0.3, mid=60.0, far=30.0)
-    leaves(D, tw, "Panicles", L["flowers"], seed=8, mode="Tip", knockout=0.0, material="flowers",
-           orientation="Upright", spread=0.3, mid=60.0, far=30.0)
-    fruit(D, tw, "Pods", seed=9, shape="Flat Pod", length=0.08, width_pct=28.0, mode="Tip", knockout=80.0,
-          cluster=3, spread=1.2, stalk=0.05, hang=0.9, sides=6, rings=5, mid=30.0)
+    """Yellow-flame tree: a forked dark trunk under a broad umbrella of fine leaves and upright panicles."""
+    def extra(D, ids):
+        tw, br = ids["twigs"][0], ids["branches"][0]
+        f = L["flowers"]
+        leaves(D, br, "Branch Panicles", f, seed=40, interval=0.6, first=50.0, material="flowers",
+               orientation="Upright", spread=0.3, mid=60.0, far=30.0)
+        leaves(D, tw, "Panicles", f, seed=41, mode="Tip", material="flowers", orientation="Upright", spread=0.3,
+               mid=60.0, far=30.0)
+        fruit(D, tw, "Pods", seed=42, shape="Flat Pod", length=0.08, width_pct=28.0, mode="Tip", knockout=96.0,
+              cluster=3, spread=1.2, stalk=0.05, hang=0.9, sides=6, rings=5, mid=30.0)
+    D, _ = broadleaf(L, bole=3.8, R=0.42, H=15.0, limbs=3.0, limb_angle=36.0, limb_reach=0.9, limb_droop=0.12,
+                     side_limbs=1.5, boughs=6.0, bough_angle=55.0, bough_pct=55.0, branches=8.0, branch_pct=45.0,
+                     droop=0.3, twigs=6.0, twig_len=0.7, interval=0.3, crown=[[0, 0.85], [0.5, 1.0], [1, 0.55]],
+                     extra=extra)
     return D.doc
 
 
 def g_tabebuia(L):
-    D = Doc(Sink=0.4)
-    t = trunk(D, 4.2, 0.36, taper=0.35, flare=0.5, lean=3.0, noise=0.15)
-    lm = limbs(D, t, 4, 33.0, 9.0, gravity=0.08, noise=0.35)
-    b = boughs(D, lm, 9, first=25.0, last=97.0, angle=52.0, length_pct=45.0, crown=round_crown(), gravity=0.25,
-               noise=0.35)
-    tw = twigs(D, b, 6, 0.6, angle=45.0, gravity=0.2)
-    cap(D, lm, 5)
-    s = L["leaves"]
-    leaves(D, tw, "Tip Leaves", s, seed=11, mode="Tip", count=1.0, start=10.0, start_var=25.0)
-    leaves(D, tw, "Twig Leaves", s, seed=6, interval=0.3, first=30.0, knockout=60.0)
-    leaves(D, tw, "Flowers", L["flowers"], seed=7, interval=0.14, first=20.0, material="flowers", mid=60.0,
-           far=40.0, spread=0.7)
-    leaves(D, b, "Bough Flowers", L["flowers"], seed=12, interval=0.5, first=40.0, material="flowers", mid=50.0,
-           far=30.0, spread=0.7)
-    leaves(D, tw, "Tip Flowers", L["flowers"], seed=8, mode="Tip", count=3.0, material="flowers", mid=70.0,
-           far=40.0, start=20.0)
+    """Pink tabebuia: a forked trunk, a loose rounded crown, pink trumpets along and at the ends of the twigs."""
+    def extra(D, ids):
+        tw, br = ids["twigs"][0], ids["branches"][0]
+        f = L["flowers"]
+        leaves(D, tw, "Flowers", f, seed=40, interval=0.24, first=20.0, material="flowers", mid=60.0, far=40.0,
+               spread=0.7)
+        leaves(D, br, "Branch Flowers", f, seed=41, interval=0.5, first=40.0, material="flowers", mid=50.0,
+               far=30.0, spread=0.7)
+        leaves(D, tw, "Tip Flowers", f, seed=42, mode="Tip", count=2.0, material="flowers", mid=70.0, far=40.0,
+               start=20.0)
+    D, _ = broadleaf(L, bole=4.0, R=0.36, H=15.0, limbs=4.0, limb_angle=33.0, limb_reach=0.85, limb_droop=0.12,
+                     boughs=5.0, bough_pct=55.0, branches=7.0, branch_pct=45.0, droop=0.25, twigs=5.0, twig_len=0.6,
+                     interval=0.36, extra=extra)
     return D.doc
 
 
 def g_asoka(L):
-    D = Doc(Sink=0.3)
-    t = trunk(D, 2.4, 0.2, taper=0.35, flare=0.4, lean=4.0, noise=0.2)
-    lm = limbs(D, t, 3, 30.0, 5.5, gravity=0.15, noise=0.35)
-    b = boughs(D, lm, 10, first=20.0, last=97.0, angle=62.0, length_pct=55.0, crown=round_crown(), gravity=0.6,
-               noise=0.35)
-    tw = twigs(D, b, 6, 0.55, angle=50.0, gravity=0.55)
-    cap(D, lm, 5)
-    s = L["leaves"]
-    leaves(D, tw, "Tip Leaves", s, seed=11, mode="Tip", count=1.0, start=10.0, start_var=25.0)
-    leaves(D, tw, "Twig Leaves", s, seed=6, interval=0.3, first=10.0, hang=0.35)
-    leaves(D, b, "Bough Leaves", s, seed=7, interval=s * 0.4, first=30.0, hang=0.3)
-    leaves(D, tw, "Young Leaves", L["flush"], seed=8, mode="Tip", knockout=70.0, material="flush", hang=1.0,
-           mid=40.0, far=0.0)
-    leaves(D, b, "Flower Heads", L["flowers"], seed=9, interval=0.7, first=15.0, material="flowers", mid=60.0,
-           far=20.0, spread=0.8)
-    leaves(D, lm, "Limb Flowers", L["flowers"], seed=10, interval=0.9, first=30.0, material="flowers", mid=40.0,
-           far=0.0)
+    """Asoka: a small, dense tree; drooping leaves, limp pink young leaves, orange-red flower heads on the wood."""
+    def extra(D, ids):
+        tw, bo = ids["twigs"][0], ids["boughs"][0]
+        leaves(D, tw, "Young Leaves", L["flush"], seed=40, mode="Tip", knockout=70.0, material="flush", hang=1.0,
+               mid=40.0, far=0.0)
+        leaves(D, bo, "Flower Heads", L["flowers"], seed=41, interval=0.6, first=15.0, material="flowers", mid=60.0,
+               far=20.0, spread=0.8)
+        leaves(D, ids["limbs"], "Limb Flowers", L["flowers"], seed=42, interval=0.9, first=30.0, material="flowers",
+               mid=40.0, far=0.0)
+    D, _ = broadleaf(L, bole=2.0, R=0.2, H=8.0, limbs=4.0, limb_angle=22.0, limb_reach=0.95, limb_droop=0.05,
+                     side_limbs=1.5, boughs=6.0, bough_angle=45.0, bough_pct=55.0, branches=7.0, branch_pct=50.0,
+                     droop=0.35, bough_rise=0.08, twigs=5.0, twig_len=0.55, interval=0.24, hang=0.45,
+                     crown=[[0, 0.7], [0.4, 1.0], [1, 0.5]], buttress=3,
+                     extra=extra)
     return D.doc
 
 
