@@ -54,7 +54,7 @@ def scene(keep=True):
     root.add_child(roads)
     fol = FoliageEntity()
     root.add_child(fol)
-    gc = GroundCoverEntity()
+    gc = GroundCoverEntity().ensure_layers()
     root.add_child(gc)
     side = RoadsideEntity()
     root.add_child(side)
@@ -161,7 +161,7 @@ class TestGroundMaterials(unittest.TestCase):
         gen = GeneratorEntity("Generator")
         gen.set_property("Amplitude", 30.0)
         root.add_child(gen)
-        gc = GroundCoverEntity()
+        gc = GroundCoverEntity().ensure_layers()
         for i in range(2, 9):
             gc.set_property(f"L{i} Enabled", False)
         gc.set_property("L2 Enabled", True)            # Grass2 on 40% (noise), Grass elsewhere
