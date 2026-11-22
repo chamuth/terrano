@@ -15,15 +15,17 @@ Every edit is a snapshot on the window's own undo stack (slider drags merge into
 the variants into the project's assets; a Foliage tier naming the tree scatters all of them.
 """
 import copy
+import os
 import time
 
 import numpy as np
 from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtGui import QKeySequence, QShortcut, QUndoCommand, QUndoStack
-from PyQt6.QtWidgets import (QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout,
+from PyQt6.QtWidgets import (QComboBox, QDialog, QFormLayout, QGroupBox, QHBoxLayout,
                              QInputDialog, QLabel, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton,
-                             QScrollArea, QSpinBox, QSplitter, QStackedWidget, QTabWidget, QToolButton,
+                             QScrollArea, QSplitter, QStackedWidget, QTabWidget, QToolButton,
                              QVBoxLayout, QWidget)
+from src.ui.widgets.value_field import SpinBox, DoubleSpinBox
 
 from src.trees import graph, library as lib
 from src.trees.generator import WIND_PARAMS
@@ -43,7 +45,8 @@ MERGE_SECONDS = 1.5
 BUDGETS = (6000, 2000, 600)          # triangles per detail level beyond which the counts turn amber
 REFERENCES = [("", "No scale reference"), ("human", "Human (1.9 m)"), ("car", "Car"),
               ("both", "Human and car")]
-MODES = [("lit", "Lit"), ("textured", "Unlit"), ("wind", "Wind colours"), ("wireframe", "Wireframe")]
+MODES = [("lit", "Lit"), ("real", "Real (as in game)"), ("textured", "Unlit"), ("wind", "Wind colours"),
+         ("wireframe", "Wireframe")]
 EDIT_MODES = [("generators", "Edit generators"), ("nodes", "Edit nodes")]
 DRAG_DEG_PER_PX = 0.4
 
@@ -165,7 +168,13 @@ class TreeEditorDialog(QDialog):
         self.preview = TreePreview(self.service, self.project)
         self.preview.node_clicked.connect(self._node_clicked)
         self.preview.node_dragged.connect(self._node_dragged)
-        cl.addWidget(self.preview, 1)
+        # Real view: the tree on a plot of ground in the level preview's renderer (shadows, sky light, AO,
+        # TAA), made when first shown
+        self.view_stack = QStackedWidget()
+        self.view_stack.addWidget(self.preview)
+        self.real_view = None
+        self._real = {"ref": None, "model": None, "key": None, "serial": 0, "plot": None}
+        cl.addWidget(self.view_stack, 1)
         self.stats = QLabel("")
         self.stats.setObjectName("hint")
         self.stats.setWordWrap(True)
@@ -254,7 +263,7 @@ class TreeEditorDialog(QDialog):
                              "when none is selected", self.randomize)
         row.addSpacing(12)
         row.addWidget(QLabel("Variant"))
-        self.variant = QSpinBox()
+        self.variant = SpinBox()
         self.variant.setRange(0, lib.MAX_VARIANTS - 1)
         self.variant.valueChanged.connect(lambda _v: self._schedule())
         row.addWidget(self.variant)
@@ -267,6 +276,9 @@ class TreeEditorDialog(QDialog):
             self.view_mode.addItem(label, key)
         self.view_mode.setToolTip("Wind colours: what BeamNG's forest wind reads (blue = branch bending, red = "
                                   "leaf flutter, green = phase)")
+        from src.ui.real_viewport import available
+        if available()[0] and os.environ.get("QT_QPA_PLATFORM") != "offscreen":
+            self.view_mode.setCurrentIndex(self.view_mode.findData("real"))     # as the game draws it
         self.view_mode.currentIndexChanged.connect(lambda _i: self._show())
         row.addWidget(self.view_mode)
         self.reference = QComboBox()
@@ -291,6 +303,8 @@ class TreeEditorDialog(QDialog):
     def _edit_mode_changed(self, _i=None):
         nodes = self.edit_mode.currentData() == "nodes"
         self.preview.pick_mode = nodes
+        if nodes and self.view_mode.currentData() == "real":
+            self.view_mode.setCurrentIndex(self.view_mode.findData("lit"))      # picking needs the editor view
         if nodes:
             self._select(("node", "") if not (self._selected and self._selected[0] == "node") else self._selected)
         elif self._selected and self._selected[0] == "node":
@@ -325,14 +339,14 @@ class TreeEditorDialog(QDialog):
         self.reset_template.clicked.connect(self._reset_to_template)
         trow.addWidget(self.reset_template)
         form.addRow("Template", trow)
-        self.variants = QSpinBox()
+        self.variants = SpinBox()
         self.variants.setRange(1, lib.MAX_VARIANTS)
         self.variants.setToolTip("Forest items built: <name>_v0 .. <name>_v<n-1>, each grown with its own seed.")
         self.variants.valueChanged.connect(lambda v: self.apply("Variants", lambda d: d.update(variants=int(v)),
                                                                 "variants"))
         form.addRow("Variants", self.variants)
         srow = QHBoxLayout()
-        self.seed = QSpinBox()
+        self.seed = SpinBox()
         self.seed.setRange(0, 999999)
         self.seed.setKeyboardTracking(False)
         self.seed.valueChanged.connect(lambda v: self.apply("Seed", lambda d: d.update(seed=int(v)), "seed"))
@@ -347,7 +361,7 @@ class TreeEditorDialog(QDialog):
         wf = QFormLayout(box)
         self.wind_fields = {}
         for key, lo, hi, tip in WIND_PARAMS:
-            f = QDoubleSpinBox()
+            f = DoubleSpinBox()
             f.setRange(lo, hi)
             f.setDecimals(3)
             f.setSingleStep(0.01)
@@ -636,8 +650,13 @@ class TreeEditorDialog(QDialog):
         if model is None or self.tree is None:
             return
         lod = self.lod.currentIndex()
-        self.preview.show_model(model, self.tree, lod, self.view_mode.currentData(), self._selected, frame,
-                                reference=self.reference.currentData())
+        if self.view_mode.currentData() == "real" and self._show_real(model, frame):
+            pass
+        else:
+            self.view_stack.setCurrentWidget(self.preview)
+            mode = self.view_mode.currentData()
+            self.preview.show_model(model, self.tree, lod, "lit" if mode == "real" else mode, self._selected, frame,
+                                    reference=self.reference.currentData())
         parts = []
         for i, (size, _m) in enumerate(model.lods):
             n = model.triangles(i)
@@ -652,6 +671,61 @@ class TreeEditorDialog(QDialog):
         self.stats.setText(f"Height {model.height:.1f} m, crown radius {model.crown_radius:.1f} m. "
                            f"Triangles {' / '.join(parts)} at {sizes} px, then a billboard below "
                            f"{model.billboard} px.{warn}")
+
+    def _show_real(self, model, frame=False):
+        """Show the model in the Real view (False when it can't run: no moderngl / OpenGL 3.3)."""
+        from src.ui.real_viewport import available
+        ok, reason = available()
+        if not ok:
+            self.stats.setText(reason)
+            return False
+        from src.preview import studio
+        if self.real_view is None:
+            from src.ui.real_viewport import RealViewport
+            self.real_view = RealViewport()
+            self.real_view.status_changed.connect(lambda text: text and self.status.setText(text))
+            self.view_stack.addWidget(self.real_view)
+        rv, st = self.real_view, self._real
+        if rv.error:
+            self.stats.setText(rv.error)
+            return False
+        cat = self.service.catalog if self.service is not None else None
+        rv.set_catalog(cat)
+        self.view_stack.setCurrentWidget(rv)
+        ref_kind = self.reference.currentData()
+        key = (id(model), ref_kind, id(cat))
+        if key == st["key"] and not frame:
+            return True
+        old = st["ref"]
+        if model is not st["model"] or old is None or id(cat) != (st["key"] or (0, 0, 0))[2]:
+            st["serial"] += 1
+            ref = f"tree-editor:{st['serial']}"
+            doc = copy.deepcopy(self.tree)
+            vfs = cat.vfs if cat is not None else None
+            rv.shape_sources[ref] = lambda m=model, d=doc, r=ref: studio.tree_shape(m, d, vfs, r)
+        else:
+            ref = old
+        if st["plot"] is None or st["plot"][0] != id(cat):
+            st["plot"] = (id(cat), studio.plot_terrain(cat))
+        terrain = st["plot"][1]
+        human = model.crown_radius + 2.0 if ref_kind in ("human", "both") else None
+        scene = studio.studio_scene(ref, terrain, human_at=human)
+        first = st["model"] is None
+        if frame or first:
+            S = terrain.size
+            h = max(model.height, 1.0)
+            # Looking away from the sun (front-lit, a little from the side so the crown has modelling)
+            sun = scene.sky.sun_dir
+            rv.camera.yaw = (float(np.degrees(np.arctan2(-sun[0], -sun[1]))) + 35.0) % 360.0
+            rv.camera.pitch = -3.0
+            rv.camera.fov = 45.0
+            rv.show_scene(scene, (S / 2, S / 2, h * 0.48), max(h, 2.0 * model.crown_radius) * 1.9)
+        else:
+            rv.show_scene(scene)
+        if old is not None and old != ref:
+            rv.drop_shape(old)
+        st.update(ref=ref, model=model, key=key)
+        return True
 
     # -- actions ---------------------------------------------------------------------------------
     def _ask_name(self, title, default):

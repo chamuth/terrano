@@ -16,6 +16,7 @@ from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QVBoxLayout, QWidget
 from vispy import scene
 from vispy.geometry import MeshData
+from vispy.gloo import Texture2D
 from vispy.util import keys
 from vispy.visuals.filters import TextureFilter, WireframeFilter
 
@@ -68,7 +69,8 @@ class TreePreview(QWidget):
         self._refs = {}
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        self.canvas = SafeSceneCanvas(keys=None, bgcolor="#8ea3b8", show=False)
+        # 4x MSAA: thin twigs and card edges crawl without it
+        self.canvas = SafeSceneCanvas(keys=None, bgcolor="#8ea3b8", show=False, config={"samples": 4})
         self.view = self.canvas.central_widget.add_view()
         self.view.camera = scene.TurntableCamera(fov=35, elevation=12, azimuth=35)
         self.canvas.native.setMinimumSize(320, 360)
@@ -191,7 +193,11 @@ class TreePreview(QWidget):
                 uv = m.uvs.copy()
                 uv[:, 1] = 1.0 - uv[:, 1]                       # Collada v up -> image rows
                 mesh.color = (1, 1, 1, 1)
-                mesh.attach(TextureFilter(tex, uv))
+                tf = TextureFilter(tex, uv)
+                # Repeat (bark UVs run over several tiles: clamped, they smeared into rings) and filter
+                # linearly (nearest made leaf cards sparkle)
+                tf.fshader["u_texture"] = Texture2D(tex, interpolation="linear", wrapping="repeat")
+                mesh.attach(tf)
                 if leaf:
                     mesh.attach(AlphaTestFilter())
             elif slot.get("kind") == "fruit" or (slot and not materials.maps(slot)):

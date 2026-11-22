@@ -11,8 +11,9 @@ Edits live in the document (`edits`, keyed by the node's path), are undoable, an
 long as the generators above the node keep their Count / Mode. The list below shows every edited node.
 """
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtWidgets import (QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
+from PyQt6.QtWidgets import (QFormLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
                              QPushButton, QVBoxLayout, QWidget)
+from src.ui.widgets.value_field import SpinBox, DoubleSpinBox
 
 from src.trees import graph
 from src.ui import icons, theme
@@ -56,7 +57,7 @@ class NodePanel(QWidget):
         form = QFormLayout()
         self.fields = {}
         for key, label, suffix, tip in FIELDS:
-            f = QDoubleSpinBox()
+            f = DoubleSpinBox()
             lo, hi = graph.EDIT_RANGES[key]
             f.setRange(lo, hi)
             f.setDecimals(1)

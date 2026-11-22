@@ -4,8 +4,8 @@ presets. x runs 0..1 (along the parent between First and Last, or along the node
 """
 from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QPainter, QPainterPath, QPen
-from PyQt6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
-                             QDoubleSpinBox)
+from PyQt6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget)
+from src.ui.widgets.value_field import SpinBox, DoubleSpinBox
 
 from src.trees import curves
 
@@ -154,7 +154,7 @@ class CurveDialog(QDialog):
         self.preset.activated.connect(self._preset)
         row.addWidget(self.preset)
         row.addWidget(QLabel("Range"))
-        self.ymax = QDoubleSpinBox()
+        self.ymax = DoubleSpinBox()
         self.ymax.setRange(1.0, 10.0)
         self.ymax.setSingleStep(0.5)
         self.ymax.setValue(ymax)
