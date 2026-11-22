@@ -164,6 +164,143 @@ class TestUndo(unittest.TestCase):
         self.assertEqual(ent.manual["props"], [])
 
 
+class TestGizmoAndLiveEdits(unittest.TestCase):
+    """The translate gizmo, live drags that regenerate nothing, and the pass-through heightmap version."""
+
+    def test_axis_drag_math(self):
+        from src.ui import gizmo
+        origin = np.array([0.0, 10.0, 0.0])
+        # Camera above and south of the origin looking north-down; the ray slides east by 5 m
+        eye = np.array([0.0, 60.0, -80.0])
+        r0 = origin - eye
+        r1 = origin + np.array([5.0, 0.0, 0.0]) - eye
+        drag = gizmo.AxisDrag("X", origin, eye, r0)
+        self.assertAlmostEqual(drag.offset(eye, r1), 5.0, places=6)
+        up = gizmo.AxisDrag("Z", origin, eye, r0)      # Z is up: the ray aimed 3 m higher
+        self.assertAlmostEqual(up.offset(eye, origin + np.array([0.0, 3.0, 0.0]) - eye), 3.0, places=6)
+        self.assertIsNone(gizmo.closest_param(origin, gizmo.AXES["Y"], eye, gizmo.AXES["Y"]))   # parallel
+
+    def test_pick_and_screen_length(self):
+        from src.ui import gizmo
+
+        def project(p):          # a top-down orthographic view: 2 px per metre
+            p = np.atleast_2d(p)
+            return np.column_stack([100 + 2 * p[:, 0], 100 - 2 * p[:, 2]])
+        o = np.zeros(3)
+        length = gizmo.screen_length(project, o, px=80)
+        self.assertAlmostEqual(length, 40.0)
+        self.assertEqual(gizmo.pick((100, 100), project, o, length), "C")
+        self.assertEqual(gizmo.pick((150, 101), project, o, length), "X")
+        self.assertEqual(gizmo.pick((101, 40), project, o, length), "Y")
+        self.assertIsNone(gizmo.pick((160, 160), project, o, length))
+        xy, col = gizmo.arrow_triangles(project, o, length, hover="X")
+        self.assertEqual(len(xy) % 3, 0)
+        self.assertEqual(len(xy), len(col))
+
+    def editor(self, ent, hm):
+        from PyQt6.QtGui import QUndoStack
+        from src.ui.prop_editor import PropEditController
+        from src.core.foliage import bilinear_heights
+        live = []
+        ed = PropEditController(QUndoStack(), lambda: None, on_live=live.append)
+        ed.height_fn = lambda x, z: bilinear_heights(hm, np.column_stack([x, z]), SIZE)
+        ed.attach(ent)
+        return ed, live
+
+    def test_gizmo_drags_live_then_commit_once(self):
+        hm = slope(0.1)
+        ent = props({"asset": SHAPE, "pos": [10.0, 20.0]})
+        run(ent, hm)
+        ed, live = self.editor(ent, hm)
+        ed._select(0)
+        o = ed.gizmo_origin()
+        np.testing.assert_allclose(o, [10.0, ent.lots.lots[0].z, 20.0], atol=1e-6)
+        eye = o + np.array([0.0, 50.0, -60.0])
+        rev = ent._revision
+        self.assertTrue(ed.begin_axis("Y", eye, o - eye))       # Y = north = editor +z
+        ed.drag_axis(eye, o + np.array([0.0, 0.0, 7.0]) - eye)
+        self.assertEqual(live, [0])
+        self.assertEqual(ent._revision, rev, "nothing is committed while dragging")
+        self.assertEqual(ed.selected_prop()["pos"], [10.0, 27.0])
+        li, lot = ed.live_lot(0)
+        np.testing.assert_allclose(lot.origin, [10.0, 27.0])
+        self.assertAlmostEqual(lot.z, 10.0 * 0.1 + 50.0, places=3)
+        ed.end_drag()
+        self.assertEqual(ent.manual["props"][0]["pos"], [10.0, 27.0])
+        self.assertEqual(ed.undo_stack.count(), 1)
+        # Z: the height offset only
+        o = ed.gizmo_origin()
+        self.assertTrue(ed.begin_axis("Z", eye, o - eye))
+        ed.drag_axis(eye, o + np.array([0.0, 2.0, 0.0]) - eye)
+        ed.end_drag()
+        self.assertAlmostEqual(ent.manual["props"][0]["z_offset"], 2.0, places=5)
+        self.assertEqual(ent.manual["props"][0]["pos"], [10.0, 27.0])
+        ed.undo_stack.undo()
+        self.assertEqual(ent.manual["props"][0]["z_offset"], 0.0)
+
+    def test_value_drag_is_one_step(self):
+        hm = slope(0.0)
+        ent = props({"asset": SHAPE, "pos": [0.0, 0.0]})
+        run(ent, hm)
+        ed, live = self.editor(ent, hm)
+        ed._select(0)
+        self.assertTrue(ed.begin_value_drag())
+        for yaw in (5.0, 10.0, 15.0):
+            ed.set_live_value("yaw", yaw)
+        self.assertEqual(ent.manual["props"][0]["yaw"], 0.0)
+        ed.end_drag()
+        self.assertEqual(ent.manual["props"][0]["yaw"], 15.0)
+        self.assertEqual(ed.undo_stack.count(), 1)
+        self.assertEqual(len(live), 3)
+
+    def test_unlevelled_moves_pass_the_version_through(self):
+        hm = slope(0.1)
+        root = TerrainEntity()
+        ent = props({"asset": SHAPE, "pos": [0.0, 0.0]}, **{"Level Ground": "Off"})
+        root.add_child(ent)
+        _out, v1 = ent.process(to_device(hm), terrain_size=SIZE, input_version="v0")
+        self.assertEqual(v1, "v0")
+        ent.set_manual_data({"props": [{"asset": SHAPE, "pos": [30.0, 0.0]}]})
+        _out, v2 = ent.process(to_device(hm), terrain_size=SIZE, input_version="v0")
+        self.assertEqual(v2, "v0")
+        np.testing.assert_allclose(ent.lots.lots[0].origin, [30.0, 0.0])
+        # A levelled template changes the heightmap: its own version
+        tpl = props({"asset": "us_barn", "pos": [0.0, 0.0]})
+        root.add_child(tpl)
+        _out, v3 = tpl.process(to_device(slope(0.05)), terrain_size=SIZE, input_version="v0")
+        self.assertNotEqual(v3, "v0")
+
+    def test_preview_rows_move_without_rebuild(self):
+        from src.preview import scene as ps
+        from src.preview.render import Renderer
+        from src.exporters.buildings import lot_world
+        hm = slope(0.0)
+        ent = props({"asset": SHAPE, "pos": [10.0, 20.0]}, {"asset": SHAPE, "pos": [-30.0, 5.0]})
+        run(ent, hm)
+        sc = ps.build_preview_scene(hm, SIZE, building_entities=[ent])
+        self.assertIn((ent.id, 1), sc.lot_rows)
+        k, row = sc.lot_rows[(ent.id, 1)][0][:2]
+        np.testing.assert_allclose(sc.instances[k].pos[row][:2], [-30.0 + SIZE / 2, 5.0 + SIZE / 2])
+        fake = types.SimpleNamespace(_moved_refs=set())
+        Renderer._prepare_instances(fake, sc)
+        from dataclasses import replace
+        moved = replace(ent.lots.lots[1], origin=np.array([50.0, 60.0]))
+        pos, R = lot_world(moved, SIZE)
+        Renderer.move_lot(fake, sc.lot_rows[(ent.id, 1)], pos, R, 1.0)
+        np.testing.assert_allclose(sc.instances[k].pos[row][:2], [50.0 + SIZE / 2, 60.0 + SIZE / 2])
+        np.testing.assert_allclose(fake._inst[k][1][row, 9:11], [50.0 + SIZE / 2, 60.0 + SIZE / 2])
+        self.assertEqual(fake._moved_refs, {SHAPE})
+        # The other prop's row is untouched; the terrain part doesn't depend on unpainted props
+        k0, row0 = sc.lot_rows[(ent.id, 0)][0][:2]
+        np.testing.assert_allclose(sc.instances[k0].pos[row0][:2], [10.0 + SIZE / 2, 20.0 + SIZE / 2])
+        ent.set_manual_data({"props": [{"asset": SHAPE, "pos": [12.0, 20.0]},
+                                       {"asset": SHAPE, "pos": [-30.0, 5.0]}]})
+        run(ent, hm)
+        sc2 = ps.build_preview_scene(hm, SIZE, building_entities=[ent], previous=sc)
+        self.assertIs(sc2.terrain, sc.terrain)
+        self.assertNotEqual(sc2.keys["buildings"], sc.keys["buildings"])
+
+
 class TestExport(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()

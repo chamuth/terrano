@@ -65,6 +65,7 @@ class EditorWindow(QMainWindow):
         self.update_timer.timeout.connect(self.reprocess_terrain)
 
         # Mask preview is computed on the UI thread; coalesce bursts of change signals
+        self.ground_solo = {}   # Ground Cover id -> (isolated layer id, "Painted" | "Weight"): debug view only
         self.mask_view_timer = QTimer()
         self.mask_view_timer.setSingleShot(True)
         self.mask_view_timer.timeout.connect(self.update_mask_view)
@@ -131,7 +132,9 @@ class EditorWindow(QMainWindow):
         self.site_editor = SiteEditController(self.undo_stack, self.refresh_road_overlay)
         from src.ui.prop_editor import PropEditController
         self.prop_editor = PropEditController(self.undo_stack, self.refresh_road_overlay,
-                                              on_selection=lambda: self.inspector.build_ui())
+                                              on_selection=lambda: self.inspector.build_ui(),
+                                              on_live=self._prop_live)
+        self.prop_editor.height_fn = self.viewport_3d.terrain_height
         self.active_editor = None         # road_editor, site_editor or prop_editor while editing
         # The dock holds a mode toolbar over a stack: the editor view and the (lazily created) Real preview
         from PyQt6.QtWidgets import QStackedWidget
@@ -662,7 +665,8 @@ class EditorWindow(QMainWindow):
         if mode == "real":
             if self.is_drawing_mode:
                 self.stop_drawing()
-            self.stop_road_edit()
+            if self.active_editor is not self.prop_editor:     # props are edited in the Real view too
+                self.stop_road_edit()
             if self.real_viewport is None:
                 from src.ui.real_viewport import RealViewport
                 self.real_viewport = RealViewport()
@@ -683,6 +687,7 @@ class EditorWindow(QMainWindow):
             self.view_stack.setCurrentWidget(self.real_viewport)
             self.view_mode = "real"
             self.schedule_real_preview()
+            self.real_viewport.edit = self.prop_editor if self.active_editor is self.prop_editor else None
             self.real_viewport.setFocus()
         else:
             self.view_stack.setCurrentWidget(self.viewport_3d)
@@ -805,7 +810,8 @@ class EditorWindow(QMainWindow):
         entity = self.inspector.current_entity
         if entity and entity.entity_type == EntityType.GROUND_COVER:
             # Colour preview of the painted materials (recolours instantly; repaints after regeneration)
-            rgb = entity.preview(max_resolution=1024)
+            solo, mode = self.ground_solo.get(entity.id, (None, "Painted"))
+            rgb = entity.preview(max_resolution=1024, solo=solo, mode=mode)
             self.viewport_2d.set_mask(rgb)
             if hasattr(self, 'viewport_3d'):
                 self.viewport_3d.set_mask(rgb)
@@ -1139,12 +1145,18 @@ class EditorWindow(QMainWindow):
                    EntityType.PROPS: self.prop_editor}
         if ent is None or ent.entity_type not in editors:
             return
-        self.set_view_mode("editor")
+        if ent.entity_type != EntityType.PROPS:
+            self.set_view_mode("editor")
         self.is_road_edit_mode = True
         self.active_editor = editors[ent.entity_type]
         self.active_editor.attach(ent)
         self.viewport_3d.road_edit = self.active_editor
-        self.viewport_3d.canvas.native.setFocus()
+        if self.real_viewport is not None:
+            self.real_viewport.edit = self.prop_editor if self.active_editor is self.prop_editor else None
+        if self.view_mode == "real" and self.real_viewport is not None:
+            self.real_viewport.setFocus()
+        else:
+            self.viewport_3d.canvas.native.setFocus()
         self.dock_hierarchy.setDisabled(True)
         self.dock_resources.setDisabled(True)
         if ent.entity_type == EntityType.ROAD:
@@ -1162,6 +1174,10 @@ class EditorWindow(QMainWindow):
             return
         self.is_road_edit_mode = False
         self.viewport_3d.road_edit = None
+        self.viewport_3d.set_gizmo(None)
+        if self.real_viewport is not None:
+            self.real_viewport.edit = None
+            self.real_viewport.update()
         (self.active_editor or self.road_editor).detach()
         self.active_editor = None
         self.dock_hierarchy.setDisabled(False)
@@ -1213,8 +1229,31 @@ class EditorWindow(QMainWindow):
                 y = np.full(len(xz), lot.z + 0.8)
                 rgba = (1.0, 0.62, 0.2, 1.0) if lot.zone in ("fuel", "service") else                     (0.37, 0.82, 0.75, 1.0) if lot.zone == "prop" else (0.95, 0.85, 0.6, 1.0)
                 lines.append((rgba, np.column_stack([xz[:, 0], y, xz[:, 1]])))
-        handles, handle_lines = (self.active_editor or self.road_editor).overlay(vp.terrain_height)
+        self._overlay_cache = (lines, dests)
+        self.refresh_edit_handles()
+
+    def refresh_edit_handles(self):
+        """Edit handles and the prop gizmo over the cached road / lot lines (cheap: called per drag step)."""
+        if not hasattr(self, 'viewport_3d'):
+            return
+        vp = self.viewport_3d
+        lines, dests = getattr(self, "_overlay_cache", ([], []))
+        editor = self.active_editor or self.road_editor
+        handles, handle_lines = editor.overlay(vp.terrain_height)
         vp.set_road_overlay(lines, dests, handles, handle_lines)
+        origin = editor.gizmo_origin() if hasattr(editor, "gizmo_origin") else None
+        vp.set_gizmo(origin, getattr(editor, "hover_axis", None))
+        if self.real_viewport is not None and self.view_mode == "real":
+            self.real_viewport.update()
+
+    def _prop_live(self, index):
+        """A prop is being dragged: move its handle, gizmo and Real view instances; regenerate nothing."""
+        self.refresh_edit_handles()
+        rv = self.real_viewport
+        if rv is not None and self.view_mode == "real":
+            live = self.prop_editor.live_lot(index)
+            if live is not None:
+                rv.move_lot(self.prop_editor.entity.id, *live)
 
     def _register_trees(self):
         """Project trees become usable by name in Foliage item types (src/trees/library.py)."""
@@ -1820,7 +1859,9 @@ EXTRA_SHORTCUTS = [
                       ("Drag handle", "Move point"), ("Del", "Delete selected handle"),
                       ("Backspace", "Remove last point")]),
     ("Properties", [("Ctrl+F", "Search properties"), ("Right-click label", "Reset to default, copy or paste value"),
-                    ("Ctrl+Double-click label", "Reset to default"), ("Wheel", "Changes a value only when focused")]),
+                    ("Ctrl+Double-click label", "Reset to default"), ("Drag a number", "Scrub it (Shift fine, Ctrl snaps)"),
+                    ("Click a number", "Type a value or a sum like 2*5"),
+                    ("Wheel", "Scrolls; never changes a value")]),
 ]
 
 

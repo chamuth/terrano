@@ -65,6 +65,7 @@ class PropsEntity(Entity):
         self.manual = {"props": []}
         self.lots = LotSet()
         self.levelled = []          # indices into lots.lots graded into the terrain
+        self.prop_lots = []         # per manual["props"] entry: its index in lots.lots (None: unknown asset)
         self.warnings = []
         self.terrain_size = 1000.0
         self.signature = ""
@@ -98,6 +99,18 @@ class PropsEntity(Entity):
         # Pad Material is export-only but lands in the lots (layer map paint): key on it here
         return (active.generation, str(self.get_property("Pad Material")))
 
+    def process(self, input_heightmap, mask=None, terrain_size=1000.0, input_version=None,
+                mask_version=None, cancel=None):
+        """
+        Like any node, but when no pad is levelled the heightmap is unchanged, so its version passes
+        through (like Foliage): moving or turning an object then re-runs nothing downstream except the
+        nodes that read the lots themselves (Keep Out, the Lot Pads mask: keyed on `signature`).
+        """
+        out, version = super().process(input_heightmap, mask, terrain_size, input_version, mask_version, cancel)
+        if self.get_property("Enabled") and not self.levelled and not self._children:
+            return input_heightmap, input_version
+        return out, version
+
     def graded_lots(self):
         return [self.lots.lots[i] for i in self.levelled if i < len(self.lots.lots)]
 
@@ -111,28 +124,31 @@ class PropsEntity(Entity):
         size = float(terrain_size)
         catalog = active.get_catalog()
         planner = _Planner(hm, size, self.params(), self.preceding(EntityType.ROAD), catalog=catalog)
-        lots, levelled, warnings = self.plan(planner, hm, size, catalog)
+        lots, levelled, warnings, self.prop_lots = self.plan(planner, hm, size, catalog, mapping=True)
         if levelled:
             heightmap[:] = to_device(planner.grade([lots[i] for i in levelled]))
         self.lots, self.levelled, self.warnings = LotSet(lots), levelled, warnings
         self.terrain_size = size
         self.signature = str(hash(json.dumps(self.lots.to_dict(), sort_keys=True)))
 
-    def plan(self, planner, hm, size, catalog=None):
-        """([Lot], [indices to level], [warnings]) for the hand-placed objects."""
+    def plan(self, planner, hm, size, catalog=None, mapping=False):
+        """([Lot], [indices to level], [warnings]) for the hand-placed objects (+ the prop -> lot index
+        list with mapping=True)."""
         from src.settlements.lots import resolve_lot, footprint
         g = self.get_property
         mode = str(g("Level Ground"))
         face = bool(g("Face Nearest Road"))
         reach = float(g("Face Road Within"))
         pad_mat = str(g("Pad Material")).strip()
-        lots, levelled, unknown = [], [], []
+        lots, levelled, unknown, prop_lots = [], [], [], []
         for p in self.manual["props"]:
             ref = p["asset"].strip()
             t = resolve_lot(ref, catalog, 0.0, forest_items=True) if ref else None
             if t is None:
                 unknown.append(ref or "(empty)")
+                prop_lots.append(None)
                 continue
+            prop_lots.append(len(lots))
             s = max(float(p.get("scale", 1.0)), 1e-3)
             rect = tuple(float(v) * s for v in footprint(t, catalog))
             origin = np.asarray(p["pos"], np.float64)
@@ -162,4 +178,6 @@ class PropsEntity(Entity):
                             scale=s, z_offset=float(p.get("z_offset", 0.0))))
         warnings = [f"{self.name}: unknown assets (not a shape, prefab, lot template or forest item): "
                     + ", ".join(sorted(set(unknown)))] if unknown else []
+        if mapping:
+            return lots, levelled, warnings, prop_lots
         return lots, levelled, warnings

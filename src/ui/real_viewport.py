@@ -4,8 +4,15 @@ Real preview view: the level as BeamNG renders it (src/preview/), in a QOpenGLWi
 Orbit camera (left drag: rotate, right or middle drag / Shift+left: pan, wheel: zoom) and fly
 camera (F toggles; right drag: look, WASD/QE: move, Shift: faster, wheel: speed; eye-height mode
 keeps the camera 1.5 m above the ground like a driver).
+
+Prop editing (`edit` = the PropEditController while a Props node is edited): a left click places or
+selects, the selected object's gizmo arrows (src/ui/gizmo.py) and its handle drag it, left drag elsewhere
+still orbits; Q / E turn and Del deletes in orbit mode. Drags move the object's instances in the renderer
+(Renderer.move_lot) without rebuilding anything; the release commits one undo step.
 """
 import time
+
+import numpy as np
 
 from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal
 from PyQt6.QtGui import QSurfaceFormat
@@ -13,6 +20,16 @@ from PyQt6.QtOpenGLWidgets import QOpenGLWidget
 from PyQt6.QtWidgets import QLabel
 
 from src.preview.camera import Camera
+
+# Flat 2D overlay (prop handles, gizmo) in NDC over the tone-mapped image
+OVERLAY_VS = """#version 330
+in vec2 in_pos; in vec4 in_col; out vec4 v_col;
+void main() { gl_Position = vec4(in_pos, 0.0, 1.0); v_col = in_col; }
+"""
+OVERLAY_FS = """#version 330
+in vec4 v_col; out vec4 f_col;
+void main() { f_col = v_col; }
+"""
 
 
 def available():
@@ -79,6 +96,11 @@ class RealViewport(QOpenGLWidget):
         self._camera_placed = False
         # Image settings (Renderer.settings): tone mapper, auto exposure, compensation, AO, TAA
         self.image_settings = {}
+        self.edit = None              # PropEditController while editing a Props node here
+        self.shape_sources = {}       # Renderer.shape_sources: shapes made in memory (the Tree Editor's tree)
+        self._edit_mode = None        # None | "axis" | "move" | "orbit" during a left press
+        self._press_pos = None
+        self._overlay_prog = None
 
         self.overlay = QLabel(self)
         self.overlay.setObjectName("hint")
@@ -127,6 +149,27 @@ class RealViewport(QOpenGLWidget):
         if self._rebuild_args is not None:
             self.rebuild_timer.start()
 
+    def show_scene(self, scene, center=None, distance=None):
+        """Show a ready-made scene (a studio plot), optionally framing the camera on `center`."""
+        self._pending_scene = scene
+        if center is not None:
+            self.camera.mode = "orbit"
+            self.camera.center = tuple(float(v) for v in center)
+            if distance is not None:
+                self.camera.distance = float(distance)
+            self._camera_placed = True
+        self.update()
+
+    def drop_shape(self, ref):
+        """Forget a shape made in memory (and free its GPU resources)."""
+        self.shape_sources.pop(ref, None)
+        if self.renderer is not None and self.ctx is not None:
+            self.makeCurrent()
+            try:
+                self.renderer.drop_shape(ref)
+            finally:
+                self.doneCurrent()
+
     def showEvent(self, event):
         super().showEvent(event)
         if self._rebuild_args is not None:
@@ -162,6 +205,7 @@ class RealViewport(QOpenGLWidget):
     def _make_renderer(self):
         from src.preview.render import Renderer
         self.renderer = Renderer(self.ctx, self.catalog)
+        self.renderer.shape_sources = self.shape_sources
         self.renderer.settings.update(self.image_settings)
         self.scene = None
 
@@ -203,6 +247,12 @@ class RealViewport(QOpenGLWidget):
             self._status(f"Render error: {e}")
             return
         self._frame_times = (self._frame_times + [time.time() - t0])[-30:]
+        if self.edit is not None and self.edit.active:
+            try:
+                self._draw_edit_overlay(fbo, w, h)
+            except Exception:
+                import traceback
+                traceback.print_exc()
         self._update_overlay()
 
     def _place_camera(self):
@@ -281,15 +331,206 @@ class RealViewport(QOpenGLWidget):
         self._camera_placed = True
         self.update()
 
+    # -- picking (BeamNG frame <-> editor frame) ------------------------------------------------
+    def _size(self):
+        return self.scene.terrain.size if self.scene is not None and self.scene.terrain is not None else None
+
+    def _vp(self):
+        """(view-projection, width, height) as the renderer draws this frame (unjittered), logical pixels."""
+        t = self.scene.terrain
+        eye = self.camera.eye()
+        w, h = max(self.width(), 1), max(self.height(), 1)
+        P = self.camera.projection(w / h, float(t.height_at(eye[0], eye[1])), t.size)
+        return P @ self.camera.view(), w, h
+
+    def project(self, points):
+        """Editor-world points (n, 3) -> widget pixels (n, 2); NaN behind the camera."""
+        s = self._size()
+        p = np.atleast_2d(np.asarray(points, np.float64))
+        if s is None:
+            return np.full((len(p), 2), np.nan)
+        vp, w, h = self._vp()
+        b = np.column_stack([p[:, 0] + s / 2, p[:, 2] + s / 2, p[:, 1], np.ones(len(p))])
+        c = b @ vp.T
+        cw = np.where(np.abs(c[:, 3]) < 1e-12, 1e-12, c[:, 3])
+        out = np.column_stack([(c[:, 0] / cw * 0.5 + 0.5) * w, (0.5 - c[:, 1] / cw * 0.5) * h])
+        out[c[:, 3] <= 1e-9] = np.nan
+        return out
+
+    def ray(self, px, py):
+        """(origin, direction) of the camera ray through a widget pixel, in the editor's world frame."""
+        s = self._size()
+        vp, w, h = self._vp()
+        inv = np.linalg.inv(vp)
+        x, y = 2.0 * px / w - 1.0, 1.0 - 2.0 * py / h
+        a = inv @ np.array([x, y, -1.0, 1.0])
+        b = inv @ np.array([x, y, 1.0, 1.0])
+        a, b = a[:3] / a[3], b[:3] / b[3]
+
+        def to_ed(v):
+            return np.array([v[0] - s / 2, v[2], v[1] - s / 2])
+        o = to_ed(a)
+        return o, to_ed(b) - o
+
+    def pick_ground(self, px, py):
+        """Editor-world (x, y, z) where the ray through a pixel hits the rendered terrain, or None."""
+        if self._size() is None:
+            return None
+        t = self.scene.terrain
+        s = t.size
+        o, d = self.ray(px, py)
+        length = np.linalg.norm(d)
+        d = d / max(length, 1e-12)
+        far = min(length, 6.0 * s)
+        ts = np.linspace(0.0, far, 2048)
+        pts = o[None, :] + ts[:, None] * d[None, :]
+        inside = (np.abs(pts[:, 0]) <= s / 2) & (np.abs(pts[:, 2]) <= s / 2)
+        g = t.height_at(pts[:, 0] + s / 2, pts[:, 2] + s / 2)
+        below = inside & (pts[:, 1] <= g)
+        k = int(np.argmax(below)) if below.any() else -1
+        if k <= 0:
+            return None
+        lo, hi = ts[k - 1], ts[k]
+        for _ in range(24):
+            m = 0.5 * (lo + hi)
+            p = o + m * d
+            if p[1] <= float(t.height_at(p[0] + s / 2, p[2] + s / 2)):
+                hi = m
+            else:
+                lo = m
+        p = o + hi * d
+        return np.array([p[0], float(t.height_at(p[0] + s / 2, p[2] + s / 2)), p[2]])
+
+    def pick_radius(self):
+        """Hit radius (m) for prop handles: about 12 px at the orbit distance."""
+        d = self.camera.distance if self.camera.mode == "orbit" else 50.0
+        return max(d * 0.015, 1.0)
+
+    def move_lot(self, entity_id, lot_index, lot):
+        """Move a lot's objects in the renderer (live prop drag): no rebuild."""
+        if self.renderer is None or self.scene is None:
+            return
+        rows = self.scene.lot_rows.get((entity_id, lot_index))
+        if rows:
+            from src.exporters.buildings import lot_world
+            pos, R = lot_world(lot, self.scene.terrain.size)
+            self.renderer.move_lot(rows, pos, R, float(getattr(lot, "scale", 1.0)))
+        self.update()
+
+    def _gizmo(self):
+        """(origin, length) of the selected prop's gizmo on screen, or (None, None)."""
+        from src.ui import gizmo
+        o = self.edit.gizmo_origin() if self.edit is not None and self._size() is not None else None
+        if o is None:
+            return None, None
+        return o, gizmo.screen_length(self.project, o)
+
+    def _draw_edit_overlay(self, fbo, w, h):
+        """Prop handles and the selected prop's gizmo, flat on top of the tone-mapped image."""
+        from src.ui import gizmo
+        import moderngl
+        xy, col = [], []
+        handles, _lines = self.edit.overlay(None)
+        if handles:
+            pts = self.project(np.array([hd[1] for hd in handles]))
+            for (rgba, _p, size), c in zip(handles, pts):
+                if not np.all(np.isfinite(c)):
+                    continue
+                r = size * 0.35
+                xy += [c + np.array(v) for v in ((-r, -r), (r, -r), (r, r), (-r, -r), (r, r), (-r, r))]
+                col += [rgba] * 6
+        o, length = self._gizmo()
+        if o is not None and length is not None:
+            gxy, gcol = gizmo.arrow_triangles(self.project, o, length, self.edit.hover_axis)
+            xy += list(gxy)
+            col += list(gcol)
+        if not xy:
+            return
+        lw, lh = max(self.width(), 1), max(self.height(), 1)
+        p = np.asarray(xy, np.float32)
+        ndc = np.column_stack([p[:, 0] / lw * 2.0 - 1.0, 1.0 - p[:, 1] / lh * 2.0])
+        data = np.hstack([ndc, np.asarray(col, np.float32)]).astype("f4")
+        ctx = self.ctx
+        if self._overlay_prog is None:
+            self._overlay_prog = ctx.program(
+                vertex_shader=OVERLAY_VS, fragment_shader=OVERLAY_FS)
+        vbo = ctx.buffer(data.tobytes())
+        vao = ctx.vertex_array(self._overlay_prog, [(vbo, "2f 4f", "in_pos", "in_col")])
+        fbo.use()
+        ctx.viewport = (0, 0, w, h)
+        ctx.disable(moderngl.DEPTH_TEST | moderngl.CULL_FACE)
+        ctx.enable(moderngl.BLEND)
+        ctx.blend_func = moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA
+        vao.render(moderngl.TRIANGLES)
+        vao.release()
+        vbo.release()
+
+    # -- mouse -----------------------------------------------------------------------------------
+    def _edit_active(self):
+        return (self.edit is not None and self.edit.active and self.camera.mode != "fly"
+                and self._size() is not None)
+
     def mousePressEvent(self, e):
         self._last_mouse = e.position()
         self._buttons = e.buttons()
         self.setFocus()
+        self._edit_mode = None
+        shift = bool(e.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+        if e.button() == Qt.MouseButton.LeftButton and self._edit_active() and not shift:
+            from src.ui import gizmo
+            px, py = e.position().x(), e.position().y()
+            self._press_pos = (px, py)
+            o, length = self._gizmo()
+            part = gizmo.pick((px, py), self.project, o, length) if o is not None else None
+            r = self.pick_radius()
+            if part in ("X", "Y", "Z") and self.edit.begin_axis(part, *self.ray(px, py)):
+                self._edit_mode = "axis"
+            elif part == "C" and self.edit.begin_drag(None, r):
+                self._edit_mode = "move"
+            else:
+                hit = self.pick_ground(px, py)
+                on_prop = hit is not None and self.edit.hit_test((hit[0], hit[2]), r) is not None
+                if on_prop and self.edit.begin_drag((hit[0], hit[2]), r):
+                    self._edit_mode = "move"
+                else:
+                    self._edit_mode = "orbit"
+            self.update()
 
     def mouseReleaseEvent(self, e):
         self._buttons = e.buttons()
+        if e.button() == Qt.MouseButton.LeftButton and self._edit_mode is not None and self.edit is not None:
+            mode, self._edit_mode = self._edit_mode, None
+            if mode in ("axis", "move"):
+                self.edit.end_drag()
+            elif mode == "orbit" and self._press_pos is not None:
+                px, py = e.position().x(), e.position().y()
+                if np.hypot(px - self._press_pos[0], py - self._press_pos[1]) < 5:     # a click
+                    hit = self.pick_ground(px, py)
+                    self.edit.click(None if hit is None else (hit[0], hit[2]), 1, self.pick_radius())
+            self._press_pos = None
+            self.update()
 
     def mouseMoveEvent(self, e):
+        if self._edit_mode in ("axis", "move") and self.edit is not None:
+            px, py = e.position().x(), e.position().y()
+            if self._edit_mode == "axis":
+                self.edit.drag_axis(*self.ray(px, py))
+            else:
+                hit = self.pick_ground(px, py)
+                if hit is not None:
+                    self.edit.drag((hit[0], hit[2]))
+            self.update()
+            return
+        if not e.buttons() and self._edit_active():             # hover highlight of the gizmo arrows
+            from src.ui import gizmo
+            o, length = self._gizmo()
+            part = None
+            if o is not None:
+                part = gizmo.pick((e.position().x(), e.position().y()), self.project, o, length)
+            if part != self.edit.hover_axis:
+                self.edit.hover_axis = part
+                self.update()
+            return
         if self._last_mouse is None:
             return
         d = e.position() - self._last_mouse
@@ -319,6 +560,11 @@ class RealViewport(QOpenGLWidget):
 
     def keyPressEvent(self, e):
         k = e.key()
+        if self._edit_active() and not e.isAutoRepeat():
+            names = {Qt.Key.Key_Q: "Q", Qt.Key.Key_E: "E", Qt.Key.Key_Delete: "Delete"}
+            if k in names and self.edit.key(names[k]):
+                self.update()
+                return
         if k == Qt.Key.Key_F and not e.isAutoRepeat():
             self.set_fly(self.camera.mode != "fly")
             self.fly_toggled(self.camera.mode == "fly")
