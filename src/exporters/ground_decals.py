@@ -59,7 +59,7 @@ def plan_ground_decals(entity, size, rects=None, seed=0, road_distance=None):
         cells = np.flatnonzero(ok)
         if len(cells) == 0:
             continue
-        rng = np.random.default_rng([int(seed) & 0xFFFFFFFF, i, 9])
+        rng = np.random.default_rng([int(seed) & 0xFFFFFFFF, int(layer.seed_offset), 9])   # stable layer id
         area_ha = len(cells) * cell * cell / 10000.0
         count = int(rng.poisson(layer.decal_rate * area_ha))
         per_layer.append((i, layer, cells, count, rng))

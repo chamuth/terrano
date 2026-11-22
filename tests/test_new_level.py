@@ -104,7 +104,7 @@ class TestNewLevel(unittest.TestCase):
         fol.set_property("Shrubs Item Types", "crate_item")
         fol.set_property("Clutter Item Types", "no_such_item")
         root.add_child(fol)
-        gc = GroundCoverEntity()
+        gc = GroundCoverEntity().ensure_layers()
         gc.set_property("L1 Material", "Grass")
         gc.set_property("L2 Material", "ModDirt")
         gc.set_property("L1 Grass", "lvl_a/meadow, nowhere/nothing")
