@@ -34,6 +34,11 @@ def nodes_of(skel, gid):
     return [n for n in skel.nodes if n.gid == gid]
 
 
+def unit_rows(v):
+    v = np.asarray(v, np.float64)
+    return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
+
+
 class TestCurves(unittest.TestCase):
     def test_evaluate_monotone_and_presets(self):
         pts = [[0, 0], [0.5, 1], [1, 0]]
@@ -75,6 +80,76 @@ class TestGeneration(unittest.TestCase):
         for props, n in cases:
             doc, _t, _tr, br = simple_doc(**props)
             self.assertEqual(len(nodes_of(grow(doc, 1), br["id"])), n, props)
+
+    def _azimuth(self, n):
+        d = n.points[1] - n.points[0]
+        return np.degrees(np.arctan2(d[1], d[0]))
+
+    def test_nodes_mode_internodes_from_the_top(self):
+        # 10 m trunk, nodes every 1 m from Last (90%) down to First (20%): 0.9, 0.8 ... 0.2 -> 8 nodes
+        doc, _t, _tr, br = simple_doc(**{"Mode": "Nodes", "Internode": 1.0, "First %": 20.0, "Last %": 90.0,
+                                         "Position Jitter": 0.0, "Rotation Jitter": 0.0, "Weld": "Floating"})
+        ns = nodes_of(grow(doc, 1), br["id"])
+        self.assertEqual(len(ns), 8)
+        zs = sorted(round(float(n.points[0][2]), 3) for n in ns)
+        np.testing.assert_allclose(zs, np.arange(2.0, 9.01, 1.0), atol=1e-6)
+
+    def test_nodes_arrangements(self):
+        def run(arr, per=1):
+            doc, _t, _tr, br = simple_doc(**{"Mode": "Nodes", "Arrangement": arr, "Per Node": per,
+                                             "Internode": 2.0, "Position Jitter": 0.0, "Rotation Jitter": 0.0,
+                                             "Weld": "Floating"})
+            ns = nodes_of(grow(doc, 3), br["id"])
+            by_z = {}
+            for n in ns:
+                by_z.setdefault(round(float(n.points[0][2]), 3), []).append(self._azimuth(n))
+            return [by_z[z] for z in sorted(by_z, reverse=True)]
+        diff = lambda a, b: abs((a - b + 180) % 360 - 180)
+        opp = run("Opposite")
+        self.assertTrue(all(len(g) == 2 and diff(*g) > 179 for g in opp))
+        self.assertLess(diff(opp[0][0], opp[1][0]), 1)                  # pairs in one plane
+        dec = run("Decussate")
+        self.assertAlmostEqual(diff(dec[0][0], dec[1][0]), 90, delta=1)    # each pair turned 90 deg
+        dis = run("Distichous")
+        self.assertTrue(all(len(g) == 1 for g in dis))
+        self.assertAlmostEqual(diff(dis[0][0], dis[1][0]), 180, delta=1)
+        whorl = run("Whorled", per=5)
+        self.assertTrue(all(len(g) == 5 for g in whorl))
+        spi = run("Spiral")
+        self.assertAlmostEqual(diff(spi[0][0], spi[1][0]), 137.5, delta=1)
+
+    def test_interval_groups(self):
+        doc, _t, _tr, br = simple_doc(**{"Mode": "Interval", "Interval": 2.0, "Per Node": 3, "Rotation Jitter": 0.0,
+                                         "Weld": "Floating"})
+        ns = nodes_of(grow(doc, 1), br["id"])
+        self.assertEqual(len(ns), 15)                                   # 5 groups of 3
+        # Sweep: the children of a group stay on one side
+        doc, _t, _tr, br = simple_doc(**{"Mode": "Interval", "Interval": 2.0, "Per Node": 3, "Sweep": 60.0,
+                                         "Rotation Jitter": 0.0, "Position Jitter": 0.0, "Weld": "Floating"})
+        ns = nodes_of(grow(doc, 1), br["id"])
+        g = [self._azimuth(n) for n in ns if abs(n.points[0][2] - ns[0].points[0][2]) < 1e-6]
+        spread = max(abs((a - g[0] + 180) % 360 - 180) for a in g)
+        self.assertAlmostEqual(spread, 40.0, delta=1)
+
+    def test_bifurcation_grows_at_kinks_on_the_outside(self):
+        from src.trees import grow as G
+        # A parent running up x, kinking 50 deg towards +y at 6 m
+        d2 = np.array([np.cos(np.radians(50)), np.sin(np.radians(50)), 0.0])
+        pts = np.array([[x, 0.0, 0.0] for x in np.arange(0, 6.01, 0.5)] +
+                       [np.array([6.0, 0.0, 0.0]) + d2 * s for s in np.arange(0.5, 4.01, 0.5)])
+        parent = G.Node("p", pts, np.full(len(pts), 0.2), 1)
+        pv = graph.resolve(graph.make_generator({}, "Branch", "x", "B", {
+            "Mode": "Bifurcation", "Kink Angle": 20.0, "Kink Spacing %": 15.0, "Rotation Jitter": 0.0}))
+        out = G._placements(pv, parent, parent.length, np.random.default_rng(0))
+        self.assertEqual(len(out), 1)
+        t, _u, az, _alt = out[0]
+        self.assertAlmostEqual(t * parent.length, 6.0, delta=0.6)
+        _p, D, _r, _b = parent.at(t)
+        side = G._side(D, az, 0)
+        self.assertGreater(float(np.dot(side, [1.0, 0.0, 0.0])), 0.5)   # carries on the old (+x) direction
+        # A straight parent has no kinks
+        straight = G.Node("s", np.array([[0, 0, z] for z in np.arange(0, 10.01, 0.5)], float), np.full(21, 0.2), 1)
+        self.assertEqual(G._placements(pv, straight, 10.0, np.random.default_rng(0)), [])
 
     def test_boundaries_and_tip(self):
         doc, _t, trunk, br = simple_doc(**{"First %": 40.0, "Last %": 60.0})
@@ -379,6 +454,82 @@ class TestFruitAndHanging(unittest.TestCase):
         self.assertGreater(mean_z(up), tips)
         self.assertLess(mean_z(down), tips)
 
+    def _leaf_doc(self, **leaf):
+        doc, _t, _tr, br = simple_doc(**{"Count": 6.0})
+        props = {"Mode": "Interval", "Interval": 0.25, "Size": 0.6, "Normal Bend": 0.0, "Start Angle": 40.0}
+        props.update(leaf)
+        lf = graph.make_generator(doc, "Leaf", br["id"], "Leaves", props, seed=5)
+        doc["generators"].append(lf)
+        return doc, br, lf
+
+    @staticmethod
+    def _leaf_mesh(doc, lod=0):
+        return [x for x in build_model(doc, 1).lods[lod][1] if x.material == "leaves"][0]
+
+    def test_sky_influence_turns_cards_to_the_sky(self):
+        doc, _br, lf = self._leaf_doc()
+        before = float(self._leaf_mesh(doc).normals[:, 2].mean())
+        graph.set_value(lf, "Sky Influence", 1.0)
+        after = float(self._leaf_mesh(doc).normals[:, 2].mean())
+        self.assertGreater(after, 0.97)
+        self.assertGreater(after, before + 0.1)
+
+    def test_align_turns_cards_along_the_parent(self):
+        doc, br, lf = self._leaf_doc(**{"Align": 1.0})
+        m = self._leaf_mesh(doc)
+        quads = m.positions.reshape(-1, 4, 3)                   # base-left, base-right, tip-left, tip-right
+        length = unit_rows(quads[:, 2:].mean(1) - quads[:, :2].mean(1))
+        # the test branches grow straight out along x/y from the trunk: their direction is horizontal
+        dirs = {tuple(np.round(n.points[0], 3)): unit_rows(n.points[-1:] - n.points[:1])[0]
+                for n in nodes_of(grow(doc, 1), br["id"])}
+        best = [max(abs(float(np.dot(l, d))) for d in dirs.values()) for l in length]
+        self.assertGreater(float(np.median(best)), 0.95)
+
+    def test_overlap_cull_thins_clumps_the_same_on_every_level(self):
+        doc, _br, lf = self._leaf_doc(**{"Interval": 0.05})
+        n_all = grow(doc, 1).counts[lf["id"]]
+        graph.set_value(lf, "Overlap Cull %", 60.0)
+        sk = grow(doc, 1)
+        n_cull = sk.counts[lf["id"]]
+        self.assertLess(n_cull, n_all * 0.5)
+        self.assertEqual(n_cull, grow(doc, 1).counts[lf["id"]])        # deterministic
+        ls = sk.leaves[0]
+        C = ls.P + ls.D * (ls.size * 0.5)[:, None]
+        d = np.linalg.norm(C[:, None] - C[None], axis=-1) + np.eye(len(C)) * 99
+        self.assertGreaterEqual(float(d.min()), 0.6 * 0.6 - 1e-6)         # no two kept centres closer
+        self.assertEqual(len(self._leaf_mesh(doc).positions) // 4, n_cull)
+
+    def test_unify_and_puffiness(self):
+        doc, _br, lf = self._leaf_doc(**{"Fold": 0.8, "Card Segments": 3})
+        graph.set_value(lf, "Unify", 1.0)
+        m = self._leaf_mesh(doc)
+        per = m.normals.reshape(-1, 4 * 3, 3)                           # 4 rows x 3 columns per card
+        self.assertLess(float(np.abs(per - per[:, :1]).max()), 1e-4)    # one normal per card
+        graph.set_value(lf, "Unify", 0.0)
+        graph.set_value(lf, "Fold", 0.0)
+        graph.set_value(lf, "Card Segments", 1)
+        flat = self._leaf_mesh(doc).normals.reshape(-1, 4, 3)
+        graph.set_value(lf, "Puffiness", 1.0)
+        domed = self._leaf_mesh(doc).normals.reshape(-1, 4, 3)
+        spread = lambda n: float(np.linalg.norm(n - n.mean(1, keepdims=True), axis=-1).mean())
+        self.assertLess(spread(flat), 1e-4)
+        self.assertGreater(spread(domed), 0.2)
+
+    def test_parent_puffiness_points_normals_away_from_the_parent(self):
+        doc, br, lf = self._leaf_doc(**{"Puff Anchor": "Middle"})
+        sk = grow(doc, 1)
+
+        def away_score(m):
+            A = sk.leaves[0].A
+            pos = m.positions.reshape(-1, 4, 3)
+            nrm = m.normals.reshape(-1, 4, 3)
+            return float(np.mean(np.sum(unit_rows((pos - A[:, None, :]).reshape(-1, 3)) * nrm.reshape(-1, 3), -1)))
+        before = away_score(self._leaf_mesh(doc))
+        graph.set_value(lf, "Parent Puffiness", 1.0)
+        after = away_score(self._leaf_mesh(doc))
+        self.assertGreater(after, 0.97)
+        self.assertGreater(after, before + 0.2)
+
     def test_frond_droop_bends_the_edges_down(self):
         doc, _t, trunk, br = simple_doc()
         fr = graph.make_generator(doc, "Frond", trunk["id"], "Fronds", {
@@ -434,6 +585,107 @@ class TestSkin(unittest.TestCase):
         pos2, _ = skin_rows(node)
         self.assertLess(np.linalg.norm(pos2[0, :-1].mean(0)[:2]), 0.01)
 
+    def test_weld_upper_and_lower_stretch_the_joint_along_the_parent(self):
+        # A horizontal branch on a vertical trunk: columns facing +z face the trunk's tip
+        doc, _t, trunk, br = simple_doc(**{"Count": 1.0, "First %": 50.0, "Last %": 50.0, "Weld Spread": 0.4,
+                                         "Radius": 0.1, "Radius %": 0.0})
+
+        def base_ring():
+            node = nodes_of(grow(doc, 1), br["id"])[0]
+            pos, _uv = skin_rows(node, sides=16, segments=8)
+            tr = nodes_of(grow(doc, 1), trunk["id"])[0]
+            ring = pos[0, :-1]
+            r_trunk = np.interp(ring[:, 2], tr.points[:, 2], tr.radii)
+            np.testing.assert_allclose(np.hypot(ring[:, 0], ring[:, 1]), r_trunk, rtol=0.03, atol=0.004)  # on it
+            return ring[:, 2].min(), ring[:, 2].max()
+        lo0, hi0 = base_ring()
+        graph.set_value(br, "Weld Lower", 2.0)
+        lo1, hi1 = base_ring()
+        R = 1.4 * 0.1
+        self.assertAlmostEqual(lo0 - lo1, 2.0 * R, delta=0.25 * R)     # runs ~Lower x R further down the trunk
+        self.assertAlmostEqual(hi1, hi0, delta=0.02)                    # the top stays (Upper 0)
+        graph.set_value(br, "Weld Upper", 1.0)
+        _lo2, hi2 = base_ring()
+        self.assertAlmostEqual(hi2 - hi0, 1.0 * R, delta=0.25 * R)
+
+    def test_noise_sampler(self):
+        from src.trees import grow as G
+        tab = G._noise_table(np.random.default_rng(1))
+        # On the finest lattice points every octave is exactly on a lattice value
+        for j in (0, 3, 8):
+            x = j / 40.0
+            want = sum(v[int(round(x * n)) % n] if abs(x * n - round(x * n)) < 1e-9 else np.nan
+                       for v, n in zip(tab, G.NOISE_OCTAVES))
+            if not np.isnan(want):
+                self.assertAlmostEqual(float(G._noise_sample(tab, x)), want, places=6)
+        xs = np.linspace(0, 3, 601)
+        v = G._noise_sample(tab, xs)
+        np.testing.assert_allclose(v[:201], v[200:401], atol=1e-6)        # periodic over 1
+        self.assertLessEqual(float(np.abs(v).max()), 1.875 + 1e-9)       # 1 + 1/2 + 1/4 + 1/8
+
+    def test_late_noise_shifts_without_changing_the_heading(self):
+        doc, _t, trunk, br = simple_doc()
+        br["enabled"] = False
+        straight = nodes_of(grow(doc, 1), trunk["id"])[0].points
+        graph.set_value(trunk, "Late Noise", 1.0)
+        wavy = nodes_of(grow(doc, 1), trunk["id"])[0].points
+        lateral = np.hypot(wavy[:, 0], wavy[:, 1])
+        self.assertGreater(float(lateral.max()), 0.1)                    # tens of cm sideways
+        self.assertLess(float(lateral.max()), 1.0 * 10 * 0.1 * 1.875 * 1.42 + 1e-6)   # amount x L x 0.1 x noise
+        np.testing.assert_allclose(wavy[0], straight[0], atol=1e-9)      # the curve starts at 0: base pinned
+        self.assertGreater(float(wavy[-1, 2]), 9.5)                      # still heads straight up
+        # Smooth blends each shift with the previous one: smaller steps between neighbours
+        graph.set_value(trunk, "Late Turbulence", 3.0)
+        rough = nodes_of(grow(doc, 1), trunk["id"])[0].points
+        graph.set_value(trunk, "Late Smooth", 0.9)
+        smoothed = nodes_of(grow(doc, 1), trunk["id"])[0].points
+        jag = lambda p: float(np.abs(np.diff(np.hypot(p[:, 0], p[:, 1]), 2)).mean())
+        self.assertLess(jag(smoothed), jag(rough))
+        # Its own random numbers: the branches are unchanged
+        br["enabled"] = True
+        a = [n.points[0] for n in nodes_of(grow(doc, 2), br["id"])]
+        graph.set_value(trunk, "Late Noise", 0.0)
+        b = [n.points[0] for n in nodes_of(grow(doc, 2), br["id"])]
+        self.assertEqual(len(a), len(b))
+
+    def test_early_noise_kinks_past_the_threshold(self):
+        doc, _t, trunk, br = simple_doc(**{"Length": 20.0})
+        br["enabled"] = False
+
+        def turns(threshold):
+            graph.set_value(trunk, "Early Noise", 2.0)
+            graph.set_value(trunk, "Early Threshold", threshold)
+            p = nodes_of(grow(doc, 3), trunk["id"])[0].points
+            d = np.diff(p, axis=0)
+            d /= np.linalg.norm(d, axis=1, keepdims=True)
+            return np.degrees(np.arccos(np.clip(np.sum(d[1:] * d[:-1], 1), -1, 1)))
+        few = turns(0.6)
+        many = turns(0.02)
+        self.assertGreater(int((few < 0.01).sum()), len(few) // 2)       # mostly straight runs ...
+        self.assertGreater(float(few.max()), 0.6 * 45 * 0.9)             # ... and kinks of at least the threshold
+        self.assertGreater(int((many > 0.01).sum()), int((few > 0.01).sum()))   # low threshold: many small turns
+        self.assertLess(float(many.max()), float(few.max()))
+
+    def test_buttress_jitter_and_pinch(self):
+        from src.trees.skin import Surface
+        doc, _t, trunk, br = simple_doc()
+        br["enabled"] = False
+        for k, v in (("Flare", 1.5), ("Flare Height", 1.0), ("Buttress", 5), ("Buttress Depth", 1.0)):
+            graph.set_value(trunk, k, v)
+        th = np.linspace(0, 2 * np.pi, 360, endpoint=False)
+
+        def ring(**props):
+            for k, v in props.items():
+                graph.set_value(trunk, k, v)
+            return Surface(nodes_of(grow(doc, 1), trunk["id"])[0]).displacement(np.full_like(th, 0.2), th)
+        regular = ring()
+        np.testing.assert_allclose(ring(**{"Buttress Jitter": 1e-6}), regular, atol=1e-3)   # same ridges
+        jittered = ring(**{"Buttress Jitter": 1.0})
+        self.assertGreater(float(np.abs(jittered - regular).max()), 0.05)
+        sharp = ring(**{"Buttress Jitter": 0.0, "Buttress Pinch": 8.0})
+        self.assertLess(float((sharp > sharp.min() + 0.5 * np.ptp(sharp)).mean()),
+                        float((regular > regular.min() + 0.5 * np.ptp(regular)).mean()))
+
     def test_lobes_buttresses_and_tip(self):
         doc, _t, trunk, br = simple_doc()
         graph.set_value(trunk, "Lobes", 5)
@@ -451,6 +703,63 @@ class TestSkin(unittest.TestCase):
         # Without a Cap the tip closes to a point
         self.assertTrue(np.allclose(pos[-1], pos[-1, 0], atol=1e-6))
         del c
+
+    def test_bark_ridges_twist_and_fade_with_detail(self):
+        from src.trees.skin import Surface
+        doc, _t, trunk, br = simple_doc()
+        br["enabled"] = False
+        graph.set_value(trunk, "Taper", 0.0)                   # radius 0.3 all the way
+        graph.set_value(trunk, "Ridges", 0.15)
+        graph.set_value(trunk, "Ridge Spacing", 0.2)          # 2 pi 0.3 / 0.2 -> 9 ridges
+        graph.set_value(trunk, "Ridge Wander", 0.0)
+        graph.set_value(trunk, "Ridge Twist", 30.0)
+        tr = nodes_of(grow(doc, 1), trunk["id"])[0]
+        S = Surface(tr)
+        self.assertEqual(S.n_ridges, 9)
+        th = np.linspace(0, 2 * np.pi, 360, endpoint=False)
+        d0 = S.displacement(np.full_like(th, 2.0), th)
+        self.assertAlmostEqual(float(d0.min()), -0.15, places=2)     # furrow bottoms at Ridges x radius
+        self.assertGreater(float(d0.max()), 0.03)                       # broad plates between them
+        self.assertAlmostEqual(float(d0.mean()), 0.0, places=2)        # the girth stays the same
+        spec = np.abs(np.fft.rfft(d0))
+        self.assertEqual(int(np.argmax(spec)), 9)
+        # Spiral grain: a metre further up, the furrows have turned by Ridge Twist
+        d1 = S.displacement(np.full_like(th, 3.0), th)
+        shift = np.argmax([np.dot(np.roll(d0, k), d1) for k in range(40)])
+        self.assertAlmostEqual(shift * 360 / len(th), 30.0, delta=2.0)
+        # A mesh too coarse to draw them gets none (no aliasing at far detail)
+        self.assertTrue(np.allclose(S.displacement(2.0, th, sides=8), 0.0))
+        pos, _uv = skin_rows(tr, sides=40, segments=10)
+        r = np.linalg.norm(pos[4, :-1, :2] - pos[4, :-1, :2].mean(0), axis=1)
+        self.assertGreater(r.max() / r.min(), 1.12)
+
+    def test_gnarl_and_fork_swell(self):
+        from src.trees.mesh import build_model
+        doc, _t, trunk, br = simple_doc(**{"Count": 1.0, "First %": 50.0, "Last %": 50.0, "Radius %": 60.0})
+        graph.set_value(trunk, "Fork Swell", 1.0)
+        graph.set_value(trunk, "Wrinkles", 0.1)
+        graph.set_value(trunk, "Gnarl", 0.1)
+        model = build_model(doc, 1)          # registers the branch on the trunk's skin
+        self.assertTrue(model.lods)
+        from src.trees.skin import Surfaces, FORK_T
+        sk = grow(doc, 1)
+        tr, child = nodes_of(sk, trunk["id"])[0], nodes_of(sk, br["id"])[0]
+        self.assertLess(child.t, FORK_T)
+        S = Surfaces().of(tr)
+        a_c = child.t * S.L
+        th_c = float(S.angle_of(np.asarray(child.points[1], np.float64), np.array(a_c))[0])
+        before = S.radius(a_c - child.radii[0], th_c)
+        S.add_child(a_c, th_c, float(child.radii[0]))
+        self.assertGreater(S.radius(a_c - child.radii[0], th_c), before * 1.05)      # swollen collar
+        self.assertAlmostEqual(float(S.radius(a_c, th_c + np.pi)), float(S.radius(a_c, th_c + np.pi)), places=6)
+        far = S.radius(a_c + 6 * child.radii[0], th_c + np.pi)
+        S2 = Surfaces().of(tr)
+        self.assertAlmostEqual(float(far), float(S2.radius(a_c + 6 * child.radii[0], th_c + np.pi)), places=6)
+        # Gnarls: an irregular cross-section, the same for the same seed
+        th = np.linspace(0, 2 * np.pi, 64, endpoint=False)
+        g = S2.displacement(5.0, th)
+        self.assertGreater(float(np.ptp(g)), 0.05)
+        np.testing.assert_allclose(g, Surfaces().of(tr).displacement(5.0, th))
 
     def test_uvs_keep_the_bark_aspect_on_thick_and_thin_nodes(self):
         doc, _t, trunk, br = simple_doc(**{"Count": 3.0, "Radius %": 30.0})

@@ -31,8 +31,10 @@ from src.trees import curves
 
 FORMAT = 2
 
-MODES = ["Absolute", "Proportional", "Steps", "Phyllotaxy", "Interval", "Flood", "Parent", "Tip"]
+MODES = ["Absolute", "Proportional", "Steps", "Phyllotaxy", "Nodes", "Interval", "Bifurcation", "Flood", "Parent",
+         "Tip"]
 AZIMUTHS = ["Golden", "Alternate", "Even", "Random"]
+ARRANGEMENTS = ["Spiral", "Distichous", "Opposite", "Decussate", "Whorled"]
 SKINS = ["Tube", "Frond", "Spine Only"]
 ORIENTATIONS = ["Cluster", "Herringbone", "Upright"]
 ENVELOPES = ["None", "Clip", "Fill"]
@@ -66,14 +68,37 @@ def P(name, kind, default, lo=None, hi=None, group="", tip="", options=None, cur
 GENERATION = [
     P("Mode", "enum", "Absolute", group="Generation", options=MODES,
       tip="How nodes are placed on each parent node. Absolute: Count nodes. Proportional: Count on parent "
-          "nodes at least 60% as long as the longest, fewer on shorter ones. Steps: whorls of Per Step nodes. Phyllotaxy: Count "
-          "nodes on the golden angle. Interval: one every Interval metres. Flood: Count at random spots. "
-          "Parent: Count at the parent's base. Tip: Count at the parent's tip."),
+          "nodes at least 60% as long as the longest, fewer on shorter ones. Steps: whorls of Per Step nodes. "
+          "Phyllotaxy: Count nodes on the golden angle. Nodes: a node every Internode metres from the tip down, "
+          "arranged like real shoots (spiral, distichous, opposite, decussate, whorled). Interval: Per Node "
+          "children every Interval metres. Bifurcation: children where the parent's spine kinks, carrying on "
+          "its old direction (sympodial growth). Flood: Count at random spots. Parent: Count at the parent's "
+          "base. Tip: Count at the parent's tip."),
     P("Count", "float", 10.0, 0, 400, "Generation", "Nodes per parent node (Absolute, Proportional, "
       "Phyllotaxy, Flood, Parent, Tip).", var=True),
     P("Steps", "int", 6, 1, 100, "Generation", "Whorls per parent node (Steps mode)."),
     P("Per Step", "int", 3, 1, 20, "Generation", "Nodes in each whorl (Steps mode)."),
     P("Interval", "float", 0.5, 0.02, 20, "Generation", "Distance between nodes (m, Interval mode)."),
+    P("Arrangement", "enum", "Spiral", group="Generation", options=ARRANGEMENTS,
+      tip="Nodes mode: Spiral: one child per node, each 137.5 deg on. Distichous: one per node, alternating "
+          "sides in one plane (elm, beech twigs). Opposite: pairs in one plane. Decussate: pairs, each pair "
+          "turned 90 deg (maple, ash). Whorled: Per Node children around each node (pines)."),
+    P("Internode", "float", 0.4, 0.01, 20, "Generation", "Distance between nodes along the parent (m, Nodes "
+      "mode), counted down from the Last boundary.", curve="parent"),
+    P("Per Node", "int", 1, 1, 24, "Generation", "Children at each node (Interval mode, Whorled "
+      "arrangement), spread evenly over Sweep."),
+    P("Sweep", "float", 360.0, 10, 360, "Generation", "Share of the circle the children of one node spread "
+      "over (deg): under 360 puts them on one side (Interval, Whorled, Even azimuth)."),
+    P("Spiral", "float", 0.0, -180, 180, "Generation", "Extra turn from each node to the next (deg; Nodes, "
+      "Interval with Per Node > 1)."),
+    P("Stagger", "bool", False, group="Generation", tip="Every other node is turned by half a slot, so "
+      "children of neighbouring nodes don't line up (Interval with Per Node > 1, Whorled)."),
+    P("Kink Angle", "float", 25.0, 2, 120, "Generation", "Bifurcation: how sharply the parent's spine must turn "
+      "for a child to grow there (deg). The parent needs kinks: give it Jink or strong Noise."),
+    P("Kink Spacing %", "float", 12.0, 1, 100, "Generation", "Bifurcation: closest two children may be, and "
+      "the stretch of spine each turn is measured over (% of the parent's length)."),
+    P("Kink Align", "float", 0.0, 0, 1, "Generation", "Bifurcation: turns the children from the outside of "
+      "each bend towards alternating left and right of the parent, in one plane."),
     P("First %", "float", 0.0, 0, 100, "Generation", "Lowest point on the parent where nodes grow."),
     P("Last %", "float", 100.0, 0, 100, "Generation", "Highest point on the parent where nodes grow."),
     P("Azimuth", "enum", "Golden", group="Generation", options=AZIMUTHS,
@@ -108,6 +133,21 @@ SPINE = [
       "Twist it coils (gnarled junipers, sinuous limbs).", curve="profile", var=True),
     P("Curl Twist", "float", 0.0, -180, 180, "Spine", "Turns the curl's direction around the spine as it grows "
       "(deg per metre): S-curves and corkscrews."),
+    P("Late Noise", "float", 0.0, 0, 3, "Spine", "SpeedTree's late noise: shifts the finished spine sideways "
+      "by smooth noise, up to about a tenth of its length per unit, fading in over the first few base radii "
+      "so the joint stays clean. Sinuous trunks and limbs that still head the same way.", curve="profile",
+      var=True, default_curve=[[0, 0], [1, 1]]),
+    P("Late Turbulence", "float", 0.5, 0, 4, "Spine", "Late Noise: how many waves along the node (the noise "
+      "repeats every 1 / turbulence of it)."),
+    P("Late Smooth", "float", 0.0, 0, 1, "Spine", "Late Noise: smooths the shifts along the node."),
+    P("Early Noise", "float", 0.0, 0, 3, "Spine", "SpeedTree's early noise: random turns that build up as "
+      "the spine grows and are let out in one go once they pass Early Threshold, giving straight runs and "
+      "sudden kinks (what Bifurcation branches from).", curve="profile", var=True,
+      default_curve=[[0, 0], [1, 1]]),
+    P("Early Turbulence", "float", 0.5, 0, 4, "Spine", "Early Noise: how quickly the turning changes along "
+      "the node."),
+    P("Early Threshold", "float", 0.5, 0, 4, "Spine", "Early Noise: how much turning (x 45 deg) builds up "
+      "before the spine kinks: low values bend smoothly, high values make few sharp kinks."),
     P("Jink", "float", 0.0, 0, 2, "Spine", "Sudden kinks every few segments."),
     P("Break Chance %", "float", 0.0, 0, 100, "Spine", "Chance the node is broken off part way."),
     P("Force Strength", "float", 1.0, 0, 5, "Spine", "How strongly the scene's forces bend this "
@@ -156,6 +196,10 @@ WELD = [
     P("Weld Length", "float", 1.6, 0, 8, "Weld", "Length of the collar (x the branch radius)."),
     P("Weld Spread", "float", 0.35, 0, 2, "Weld", "How much wider the branch is where it meets its parent "
       "(x its radius)."),
+    P("Weld Upper", "float", 0.0, 0, 3, "Weld", "Stretches the joint up along the parent (x the weld radius) "
+      "on the side facing the parent's tip, as SpeedTree's welding does (its broadleaf boughs: 0)."),
+    P("Weld Lower", "float", 0.0, 0, 3, "Weld", "Stretches the joint down along the parent on the side "
+      "facing its base: the bark runs down the trunk below a bough (SpeedTree's broadleaf boughs: 0.31)."),
 ]
 
 DISPLACEMENT = [
@@ -165,11 +209,32 @@ DISPLACEMENT = [
     P("Lobe Twist", "float", 0.0, -120, 120, "Displacement", "Spirals the ridges (deg per metre)."),
     P("Buttress", "int", 0, 0, 10, "Displacement", "Gathers the root flare into this many buttresses."),
     P("Buttress Depth", "float", 0.7, 0, 2, "Displacement", "How sharply the flare gathers into buttresses."),
+    P("Buttress Jitter", "float", 0.0, 0, 1, "Displacement", "Irregular buttresses: random spacing, size and "
+      "reach for each (SpeedTree's flare noise)."),
+    P("Buttress Pinch", "float", 3.0, 1, 8, "Displacement", "How narrow each buttress ridge is (higher: thin "
+      "blades with hollows between)."),
     P("Roughness", "float", 0.0, 0, 0.4, "Displacement", "Irregular bumps and hollows over the skin (x radius)."),
     P("Roughness Scale", "float", 0.5, 0.05, 6, "Displacement", "Size of the irregularities (m)."),
     P("Burls", "float", 0.0, 0, 3, "Displacement", "Swellings (burls, old wounds) per metre."),
     P("Burl Size", "float", 1.2, 0.2, 5, "Displacement", "Burl width (x radius)."),
     P("Burl Height", "float", 0.25, 0, 1.5, "Displacement", "Burl height (x radius)."),
+    # Bark relief (SpeedTree's displacement / gnarl look): real geometry, faded out where a detail level has
+    # too few sides to draw it
+    P("Ridges", "float", 0.0, 0, 0.4, "Displacement", "Depth of the bark's ridges and furrows (x radius): "
+      "narrow furrows between broad plates running along the wood."),
+    P("Ridge Spacing", "float", 0.12, 0.02, 2, "Displacement", "Distance between ridges around the skin (m); "
+      "thick wood gets more of them."),
+    P("Ridge Twist", "float", 0.0, -180, 180, "Displacement", "Spiral grain: the ridges turn around the axis "
+      "(deg per metre, scaled up on thin nodes so a twig twists as visibly as the trunk)."),
+    P("Ridge Wander", "float", 0.35, 0, 1, "Displacement", "How much the ridges meander, merge and fade along "
+      "the wood (0: straight even flutes)."),
+    P("Gnarl", "float", 0.0, 0, 0.5, "Displacement", "Lumps, hollows and twisted bulges over the skin "
+      "(x radius), coherent noise that spirals with the ridges."),
+    P("Gnarl Scale", "float", 0.6, 0.05, 6, "Displacement", "Size of the gnarls along the wood (m)."),
+    P("Fork Swell", "float", 0.0, 0, 1.5, "Displacement", "The wood swells where a child node leaves it "
+      "(x the child's radius), as branch junctions grow."),
+    P("Wrinkles", "float", 0.0, 0, 0.3, "Displacement", "Creases in rings around each child node's base on "
+      "this node's skin (x radius), like bark folding around a branch."),
 ]
 
 TEXTURE = [
@@ -208,6 +273,26 @@ LEAF = [
       "foliage shades like one volume."),
     P("Hang", "float", 0.0, 0, 1, "Leaves", "Turns cards to hang down from their stem: 1 hangs straight "
       "down (racemes, limp young leaves, catkins)."),
+    P("Sky Influence", "float", 0.0, 0, 1, "Leaf Orientation", "Turns each card's face towards the sky, as "
+      "leaves turn to the light (SpeedTree's broadleaf templates use 0.7-1).", curve="parent"),
+    P("Face Out", "float", 0.0, 0, 1, "Leaf Orientation", "Turns each card's face away from its parent "
+      "branch, so sprays open outwards.", curve="parent"),
+    P("Align", "float", 0.0, 0, 1, "Leaf Orientation", "Turns each card's length along its parent "
+      "branch (leaves pointing towards the tip)."),
+    P("Overlap Cull %", "float", 0.0, 0, 100, "Leaf Orientation", "Removes cards whose centre lies within "
+      "this % of a card length from a card kept before them (thins clumps, saves triangles; the same "
+      "cards on every detail level)."),
+    P("Wrinkle", "float", 0.0, 0, 0.3, "Leaf Mesh", "Random bumps across the card (x its length; needs "
+      "Card Segments > 1 to show along it)."),
+    P("Parent Puffiness", "float", 0.0, 0, 1, "Leaf Lighting", "Bends the normals away from an anchor on "
+      "the parent branch, so each spray shades like one rounded clump instead of flat cards."),
+    P("Puff Anchor", "enum", "Middle", group="Leaf Lighting", options=("Middle", "Base", "Tip", "Nearest"),
+      tip="Where on the parent branch the puffiness centre sits. Nearest: the point each card grows from "
+          "(rounds the sprays around their twig)."),
+    P("Puffiness", "float", 0.0, 0, 1, "Leaf Lighting", "Bends each card's normals away from its own "
+      "centre: cards look slightly domed."),
+    P("Unify", "float", 0.0, 0, 1, "Leaf Lighting", "Gives every vertex of a card the card's average "
+      "normal: folded and curled cards shade as one leaf."),
     P("Card Segments", "int", 1, 1, 8, "Leaf Mesh", "Rows of each card at near detail: more rows bend "
       "smoothly (middle detail uses half, far detail one)."),
     P("Curvature", "float", 0.0, -1.5, 1.5, "Leaf Mesh", "Bends the cards along their length (+ curls the tip "

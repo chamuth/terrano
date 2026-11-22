@@ -350,5 +350,71 @@ class TestRenderSmoke(unittest.TestCase):
             ctx.release()
 
 
+class TestStudio(unittest.TestCase):
+    """The Tree Editor's Real view: an in-memory tree on a studio plot."""
+
+    def _model(self):
+        from src.trees import library as lib
+        from src.trees.mesh import build_model
+        tree = lib.new_tree("studio_oak", "oak", variants=1, seed=3)
+        return tree, build_model(tree, lib.variant_seed(tree, 0))
+
+    def test_tree_shape(self):
+        from src.preview import studio
+        tree, model = self._model()
+        sd = studio.tree_shape(model, tree, None, "tree-editor:1")
+        self.assertIsNone(sd.error)
+        self.assertEqual([d for d, _ in sd.lods], [d for d, _ in model.lods])
+        self.assertEqual(sd.billboard, model.billboard)
+        for (_d, groups), (_s, meshes) in zip(sd.lods, model.lods):
+            by_mat = {m.material: m for m in meshes}
+            for g in groups:
+                m = by_mat[g.material]
+                self.assertEqual(len(g.positions), 3 * len(m.faces))     # triangle lists, like dae shapes
+                f0 = int(m.faces[0][0])
+                np.testing.assert_allclose(g.uvs[0], [m.uvs[f0][0], 1.0 - m.uvs[f0][1]], atol=1e-6)
+        self.assertAlmostEqual(float(sd.bounds[1][2]), float(model.bounds()[1][2]), places=3)
+        sc = studio.studio_scene("tree-editor:1", studio.plot_terrain(None), human_at=5.0)
+        self.assertEqual([i.ref for i in sc.instances], ["tree-editor:1", studio.HUMAN])
+        np.testing.assert_allclose(sc.instances[0].pos[0], [studio.PLOT_SIZE / 2] * 2 + [0.0])
+
+    def test_render_in_memory_tree(self):
+        try:
+            import moderngl
+            ctx = moderngl.create_standalone_context(require=330)
+        except Exception as e:
+            self.skipTest(f"no OpenGL 3.3: {e}")
+        import time
+        from src.preview import studio
+        from src.preview.render import Renderer
+        tree, model = self._model()
+        W = H = 160
+        fbo = ctx.framebuffer(ctx.renderbuffer((W, H), 4), ctx.depth_renderbuffer((W, H)))
+        r = Renderer(ctx, None)
+        try:
+            ref = "tree-editor:1"
+            r.shape_sources[ref] = lambda: studio.tree_shape(model, tree, None, ref)
+            S = studio.PLOT_SIZE
+            c = cam_mod.Camera(center=(S / 2, S / 2, model.height * 0.5), distance=model.height * 2.0, yaw=0,
+                               pitch=-3)
+            r.set_scene(studio.studio_scene(ref, studio.plot_terrain(None)))
+            t0 = time.time()
+            while (r.busy or ref not in r._shapes) and time.time() - t0 < 20:
+                r.render(c, W, H, fbo)
+                time.sleep(0.02)
+            r.render(c, W, H, fbo)
+            self.assertIn(ref, r._shapes)
+            with_tree = r.stats["triangles"]
+            self.assertGreater(with_tree, 2 * 32 * 32)          # more than the plot's own triangles
+            r.drop_shape(ref)
+            self.assertNotIn(ref, r._shapes)
+            self.assertNotIn(ref, r.shape_sources)
+            r.render(c, W, H, fbo)
+            self.assertLess(r.stats["triangles"], with_tree)
+        finally:
+            r.release()
+            ctx.release()
+
+
 if __name__ == "__main__":
     unittest.main()

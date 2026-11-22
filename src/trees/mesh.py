@@ -242,6 +242,25 @@ def _fruits(fb, sb, fs, lod, rng):
                    sc.reshape(-1, 4), _grid_faces(2, 4))
 
 
+def _per_leaf(value, u):
+    """A Leaf property per card: its parent curve evaluated at each card's position in the boundaries."""
+    if value.curve is None:
+        return np.full(len(u), float(value.v))
+    return np.array([value.at(x) for x in u], np.float64)
+
+
+def _swing(a, b, k, *vecs):
+    """Rotate the rows of vecs by k x the rotation that turns unit rows a onto b (k scalar or per row)."""
+    a = np.asarray(a, np.float64)
+    b = unit(np.asarray(b, np.float64))
+    ax = np.cross(a, b)
+    s = np.linalg.norm(ax, axis=1)
+    c = np.sum(a * b, axis=1)
+    ang = np.arctan2(s, c) * np.broadcast_to(np.asarray(k, np.float64), s.shape)
+    ax = np.where(s[:, None] > 1e-8, ax / np.maximum(s, 1e-12)[:, None], perp(a))
+    return [unit(rotate(v, ax, ang)) for v in vecs]
+
+
 def _cards(builder, ls, card_list, keep, scale_up, flat_bias, rng, center, segments=1):
     """Cards of one Leaf generator (vectorised): flat quads, or bent / folded / twisted leaf meshes."""
     n = len(ls.P)
@@ -289,6 +308,18 @@ def _cards(builder, ls, card_list, keep, scale_up, flat_bias, rng, center, segme
     face_n = unit(np.cross(side, up))
     flip = np.sum(face_n * (outward + Z * 0.5), axis=1) < 0
     face_n[flip] *= -1
+    # Orientation relative to the parent and the sky (SpeedTree's Local Orientation): whole card frames
+    # turn, so the texture stays upright on the card
+    O, Dp, A_pt, U = ls.O[idx], ls.Dp[idx], ls.A[idx], ls.u[idx]
+    align = float(pv["Align"].v)
+    if align > 0:
+        up, side, face_n = _swing(up, Dp, align, up, side, face_n)
+    face_k = _per_leaf(pv["Face Out"], U)
+    if np.any(face_k > 0):
+        up, side, face_n = _swing(face_n, O, face_k, up, side, face_n)
+    sky_k = _per_leaf(pv["Sky Influence"], U)
+    if np.any(sky_k > 0):
+        up, side, face_n = _swing(face_n, np.broadcast_to(Z, face_n.shape), sky_k, up, side, face_n)
     aspect = np.array([c["aspect"] for c in card_list])[choice]
     stem = np.array([c["stem"] for c in card_list])[choice]
     quads = np.array([c["quad"] for c in card_list], np.float64)[choice]          # (k, 4, 2)
@@ -326,6 +357,12 @@ def _cards(builder, ls, card_list, keep, scale_up, flat_bias, rng, center, segme
     lift = fold * 0.45 * np.abs(xs)
     pos = (centre[:, :, None, :] + side_rows[:, :, None, :] * xs[:, None, :, None]
            + nrm_rows[:, :, None, :] * lift[:, None, :, None])                  # (k, r+1, c, 3)
+    wrinkle = float(pv["Wrinkle"].v)
+    if wrinkle > 0:
+        # Bumps along the card normal; the stem stays put (random numbers drawn last: the card choices,
+        # rolls and tilts above stay the same with or without wrinkles)
+        bumps = rng.normal(0, 1, (len(ls.P),) + pos.shape[1:3])[idx]
+        pos = pos + nrm_rows[:, :, None, :] * (bumps * fy[None, :, None] * wrinkle * L[:, None, None])[..., None]
     # Cards never dip into the ground (low drooping boughs): lift them to it
     low = pos[..., 2].reshape(k, -1).min(1)
     lift_up = np.where((low < 0.0) & (P[:, 2] > -0.05), -low, 0.0)
@@ -336,10 +373,28 @@ def _cards(builder, ls, card_list, keep, scale_up, flat_bias, rng, center, segme
     uv = ((1 - FY) * ((1 - FX) * q[:, None, None, 0] + FX * q[:, None, None, 1])
           + FY * ((1 - FX) * q[:, None, None, 3] + FX * q[:, None, None, 2]))
     radial = unit(pos - center)
-    fn = nrm_rows[:, :, None, :]
+    fn = np.broadcast_to(nrm_rows[:, :, None, :], pos.shape).copy()
     if fold:
         tilt = np.sign(xs)[:, None, :, None] * fold * 0.4
         fn = unit(fn - side_rows[:, :, None, :] * tilt)
+    if wrinkle > 0 and rows > 1:
+        geo = unit(np.cross(np.gradient(pos, axis=2), np.gradient(pos, axis=1)))
+        geo[np.sum(geo * fn, -1) < 0] *= -1
+        fn = geo
+    # Leaf lighting (SpeedTree's Lighting group): unify, per-card puffiness, parent puffiness
+    unify = float(pv["Unify"].v)
+    if unify > 0:
+        avg = unit(fn.reshape(k, -1, 3).mean(1))
+        fn = unit(fn * (1 - unify) + avg[:, None, None, :] * unify)
+    puff = float(pv["Puffiness"].v)
+    if puff > 0:
+        c_back = pos.reshape(k, -1, 3).mean(1) - face_n * (0.5 * L)[:, None]
+        fn = unit(fn * (1 - puff) + unit(pos - c_back[:, None, None, :]) * puff)
+    ppuff = float(pv["Parent Puffiness"].v)
+    if ppuff > 0:
+        away = unit(pos - A_pt[:, None, None, :])
+        away[np.sum(away * fn, -1) < -0.95] = fn[np.sum(away * fn, -1) < -0.95]   # no flip through the card
+        fn = unit(fn * (1 - ppuff) + away * ppuff)
     nrm = unit(fn * (1 - flat_bias) + radial * flat_bias)
     col = np.zeros(pos.shape[:3] + (4,))
     col[..., 0] = fy[None, :, None]
@@ -423,6 +478,16 @@ def build_model(doc, seed, cards_for=None):
     center = leaf_pts.mean(0) if leaf_pts is not None else np.array([0.0, 0.0, H * 0.6])
     center[:2] = 0.0 if leaf_pts is None else center[:2]
     mid_min, far_min = float(tv["Mid Min Radius"].v), float(tv["Far Min Radius"].v)
+    # Child nodes leaving a skin that swells or creases around them
+    from src.trees.skin import FORK_T
+    for n in skel.nodes:
+        if n.parent is None or n.t >= FORK_T or n.skin == "Spine Only" or n.parent.skin != "Tube":
+            continue
+        Sp = surfaces.of(n.parent)
+        if Sp.wants_children:
+            a_c = n.t * Sp.L
+            th_c = Sp.angle_of(np.asarray(n.points[min(1, len(n.points) - 1)], np.float64), np.array(a_c))[0]
+            Sp.add_child(a_c, float(th_c), float(n.radii[0]))
     for lod, size in enumerate(detail_sizes(H, float(tv["Detail Scale %"].v) / 100.0)):
         builders = {}
 
@@ -445,7 +510,7 @@ def build_model(doc, seed, cards_for=None):
             rings = 0
             if node.cap:
                 rings = (node.cap[1], max(1, node.cap[1] - 1), 1 if node.cap[2] else 0)[lod]
-            skin(b(node.material), node, surfaces, sides, segs, rings, weld_rows=(2, 1, 0)[lod],
+            skin(b(node.material), node, surfaces, sides, segs, rings, weld_rows=(2, 1, 0)[lod], fine=lod == 0,
                  aspect=aspects.setdefault(node.material, mats.slot_aspect(slots.get(node.material) or
                                                                           slots.get("bark") or {})))
         for ls in skel.leaves:

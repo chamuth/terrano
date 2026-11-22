@@ -99,8 +99,43 @@ class Surface:
             for _ in range(n):
                 self.burls.append((rng.uniform(0.05, 0.95) * self.L, rng.uniform(0, 2 * np.pi),
                                    size * rng.uniform(0.6, 1.4), height * rng.uniform(0.5, 1.2)))
+        # Buttress shape: Pinch narrows the ridges; Jitter gives each buttress its own angle, size and reach
+        # (drawn after everything above, and only when used, so other shapes keep their random numbers)
+        self.buttress_pinch = float(getattr(val("Buttress Pinch"), "v", 3.0) or 3.0)
+        jit = float(getattr(val("Buttress Jitter"), "v", 0.0) or 0.0)
+        nb = self.buttress
+        self.buttress_lobes = None
+        if nb and jit > 0:
+            slot = 2 * np.pi / nb
+            self.buttress_lobes = [(-self.buttress_phase / nb + slot * i + jit * slot * rng.uniform(-0.45, 0.45),
+                                    1.0 + jit * rng.uniform(-0.6, 0.4), 1.0 + jit * rng.uniform(-0.5, 0.8))
+                                   for i in range(nb)]
         self.r_ref = float(np.interp(0.3 * self.L, self.arc, self.radii))
         self.r_ref = max(min(self.r_ref, float(self.radii.max())), 1e-3)
+        # Bark relief: ridges, gnarls, fork swells and wrinkles (own random stream: older shapes keep theirs)
+        rr = np.random.default_rng([int(node.dseed) & 0x7FFFFFFF, 4099])
+        self.ridges = float(getattr(val("Ridges"), "v", 0.0) or 0.0)
+        tw = math.radians(float(getattr(val("Ridge Twist"), "v", 0.0) or 0.0))
+        # Equal spiral angle on thick and thin wood: the twist per metre grows as the radius shrinks
+        self.twist = tw * float(np.clip(0.3 / self.r_ref, 0.25, 6.0))
+        self.wander = float(getattr(val("Ridge Wander"), "v", 0.35) or 0.0)
+        self.n_ridges = 0
+        if self.ridges > 0:
+            spacing = max(float(getattr(val("Ridge Spacing"), "v", 0.12) or 0.12), 0.01)
+            self.n_ridges = int(max(3, round(2 * np.pi * self.r_ref / spacing)))
+            cell = max(spacing * 4.0, self.r_ref * 1.5)
+            self._warp = _Noise2(rr, max(3, self.n_ridges // 2), self.L, cell)
+            self._depth = _Noise2(rr, max(3, self.n_ridges // 3), self.L, cell * 1.5)
+        self.gnarl = float(getattr(val("Gnarl"), "v", 0.0) or 0.0)
+        self.gnarl_cells = 0
+        if self.gnarl > 0:
+            gs = max(float(getattr(val("Gnarl Scale"), "v", 0.6) or 0.6), 0.02)
+            self.gnarl_cells = int(max(3, round(2 * np.pi * self.r_ref / gs)))
+            self._g1 = _Noise2(rr, self.gnarl_cells, self.L, gs)
+            self._g2 = _Noise2(rr, self.gnarl_cells * 2, self.L, gs * 0.5)
+        self.fork_swell = float(getattr(val("Fork Swell"), "v", 0.0) or 0.0)
+        self.wrinkles = float(getattr(val("Wrinkles"), "v", 0.0) or 0.0)
+        self.children = []                  # [(arc, angle, radius)] of child nodes leaving this skin
 
     # -- spine --
     def sample(self, a):
@@ -120,21 +155,81 @@ class Surface:
         return (P.reshape(shp + (3,)), T.reshape(shp + (3,)), N.reshape(shp + (3,)), B.reshape(shp + (3,)),
                 r.reshape(shp))
 
+    @property
+    def wants_children(self):
+        return self.fork_swell > 0 or self.wrinkles > 0
+
+    def add_child(self, a, th, rc):
+        self.children.append((float(a), float(th), float(max(rc, 1e-3))))
+
+    def _relief(self, a, th, sides=None, fine=True):
+        """Bark relief (relative radius change): spiral ridges with furrows, gnarls, swells and wrinkles
+        around child nodes. `sides`: the mesh's sides, to fade out what it is too coarse to draw (None = all)."""
+        d = np.zeros(a.shape)
+        if self.n_ridges or self.gnarl_cells:
+            ths = th - self.twist * a                  # spiral grain
+        if self.n_ridges:
+            k = 1.0 if sides is None else float(np.clip((sides / self.n_ridges - 1.5) / 1.0, 0.0, 1.0))
+            if k > 0:
+                n = self.n_ridges
+                phase = n * ths + self.wander * 2.2 * self._warp(a, ths)
+                fur = (0.5 - 0.5 * np.cos(phase)) ** 4             # narrow furrows between broad plates
+                m = 70.0 / 256.0                                    # mean of sin^8
+                depth = np.clip(1.0 + self.wander * 0.9 * self._depth(a, ths), 0.15, 1.8)
+                d = d + k * self.ridges * depth * (m - fur) / (1.0 - m)
+        if self.gnarl_cells:
+            k = 1.0 if sides is None else float(np.clip((sides / self.gnarl_cells - 1.5) / 1.5, 0.0, 1.0))
+            if k > 0:
+                g = self._g1(a, ths)
+                if sides is None or sides >= 3 * self.gnarl_cells:
+                    g = g + 0.45 * self._g2(a, ths)
+                d = d + k * self.gnarl * g
+        if self.children:
+            r = np.interp(np.clip(a, 0, self.L), self.arc, self.radii)
+            for ca, cth, rc in self.children:
+                da = a - ca
+                if not np.any(np.abs(da) < 5.0 * rc):
+                    continue
+                ds = r * np.angle(np.exp(1j * (th - cth)))          # around, in metres
+                if self.fork_swell > 0:
+                    # The wood swells towards the child, reaching further below it (the collar) than above
+                    sw = np.exp(-(da / (2.4 * rc)) ** 2 * np.where(da < 0, 0.6, 1.0) - (ds / (1.5 * rc)) ** 2)
+                    d = d + self.fork_swell * (rc / np.maximum(r, 1e-4)) * sw
+                if self.wrinkles > 0 and fine:
+                    # Creases in rings around the base, strongest just above it (the branch bark ridge)
+                    dist = np.sqrt(da * da + ds * ds)
+                    win = np.exp(-((dist - 1.6 * rc) / (1.4 * rc)) ** 2) * (0.55 + 0.45 * np.tanh(da / rc))
+                    d = d + self.wrinkles * win * np.cos(2 * np.pi * dist / (0.55 * rc))
+        return d
+
     # -- displacement --
-    def displacement(self, a, th):
+    def displacement(self, a, th, sides=None, fine=True):
         """Relative radius change at arcs a and angles th (broadcast)."""
         a, th = np.broadcast_arrays(np.asarray(a, np.float64), np.asarray(th, np.float64))
-        d = np.zeros(a.shape)
+        d = self._relief(a, th, sides, fine)
         s = a / self.L
         if self.lobes and self.lobe_depth:
             k = curves.evaluate(self.lobe_curve, s) if self.lobe_curve is not None else 1.0
             d = d + self.lobe_depth * k * np.cos(self.lobes * (th - self.lobe_twist * a) + self.lobe_phase)
         if self.buttress and self.flare > 0 and self.buttress_depth > 0:
             h = np.clip(a - self.ground, 0, None)
-            F = self.flare * np.exp(-h / self.flare_h)
-            frac = F / (1.0 + F)                         # share of the radius that is flare
-            ridge = (0.5 + 0.5 * np.cos(self.buttress * th + self.buttress_phase)) ** 3
-            d = d + frac * self.buttress_depth * (ridge * 2.2 - 0.7)
+            if self.buttress_lobes is None:
+                F = self.flare * np.exp(-h / self.flare_h)
+                frac = F / (1.0 + F)                     # share of the radius that is flare
+                ridge = (0.5 + 0.5 * np.cos(self.buttress * th + self.buttress_phase)) ** self.buttress_pinch
+                d = d + frac * self.buttress_depth * (ridge * 2.2 - 0.7)
+            else:
+                # Each buttress a single ridge in its own window (with no jitter the windows add up to the
+                # regular ridges above), with its own size and reach up the trunk
+                F0 = self.flare * np.exp(-h / self.flare_h)
+                acc = np.zeros(np.broadcast(a, th).shape)
+                for centre, size, reach in self.buttress_lobes:
+                    dth = np.angle(np.exp(1j * (th - centre)))
+                    x = np.clip(self.buttress * dth, -np.pi, np.pi)
+                    F = self.flare * np.exp(-h / (self.flare_h * reach))
+                    acc = acc + (F / (1.0 + F)) * size * (0.5 + 0.5 * np.cos(x)) ** self.buttress_pinch
+                frac0 = F0 / (1.0 + F0)
+                d = d + self.buttress_depth * (np.minimum(acc, 1.5 * frac0 + 1e-9) * 2.2 - 0.7 * frac0)
         if self.waves:
             w = np.zeros(a.shape)
             for m, q, ph, amp in self.waves:
@@ -148,9 +243,9 @@ class Surface:
                 d = d + height * np.exp(-((a - ba) ** 2 + (r * dth) ** 2) / np.maximum(w * w, 1e-9))
         return np.maximum(d, -0.7)
 
-    def radius(self, a, th):
+    def radius(self, a, th, sides=None, fine=True):
         r = np.interp(np.clip(a, 0, self.L), self.arc, self.radii)
-        return r * (1.0 + self.displacement(a, th))
+        return r * (1.0 + self.displacement(a, th, sides, fine))
 
     def angle_of(self, x, a):
         """Angle of world points x around the spine at arcs a, and their radial vectors."""
@@ -166,6 +261,30 @@ class Surface:
         _P, T, N, B, _r = self.sample(a)
         dirs = N * np.cos(th)[..., None] * self.squash + B * np.sin(th)[..., None]
         return P + dirs * R[..., None]
+
+
+class _Noise2:
+    """Smooth value noise in [-1, 1] over (arc, angle): periodic around (`around` cells), `cell` m along."""
+
+    def __init__(self, rng, around, L, cell):
+        self.nu = int(max(2, around))
+        self.cell = float(cell)
+        self.nv = int(L / self.cell) + 3
+        self.g = rng.uniform(-1.0, 1.0, (self.nv, self.nu))
+
+    def __call__(self, a, th):
+        x = np.mod(th / (2 * np.pi), 1.0) * self.nu
+        y = np.clip(np.asarray(a, np.float64) / self.cell, 0, self.nv - 1.001)
+        i0 = np.floor(x).astype(np.intp)
+        j0 = np.floor(y).astype(np.intp)
+        fx, fy = x - i0, y - j0
+        fx, fy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
+        i0 %= self.nu
+        i1 = (i0 + 1) % self.nu
+        g = self.g
+        top = g[j0, i0] * (1 - fx) + g[j0, i1] * fx
+        bot = g[j0 + 1, i0] * (1 - fx) + g[j0 + 1, i1] * fx
+        return (top * (1 - fy) + bot * fy) * 1.6
 
 
 class Surfaces(dict):
@@ -192,7 +311,7 @@ def _exits(S, Sp, t, th, spread):
     if aa < 0.02:                                       # nearly along the parent: nothing to trim
         return np.zeros(len(th))
     dirs0 = S.N[0][None, :] * np.cos(th)[:, None] * S.squash + S.B[0][None, :] * np.sin(th)[:, None]
-    b = P0[None, :] + dirs0 * (r0 * (1.0 + spread))
+    b = P0[None, :] + dirs0 * (r0 * (1.0 + np.broadcast_to(spread, th.shape)))[:, None]
 
     def solve(R):
         u = b - Pa
@@ -215,7 +334,7 @@ def _exits(S, Sp, t, th, spread):
     return np.clip(t2, 0.0, 0.6 * S.L)
 
 
-def _rows(S, e_max, segments):
+def _rows(S, e_max, segments, fine=True):
     """Fractions (0..1) of the span beyond the parent where rings go: evenly by length, plus where the
     radius changes fast (flares, buttresses, collars), so detail is spent where the shape is."""
     a = np.linspace(e_max, S.L, 64)
@@ -227,20 +346,25 @@ def _rows(S, e_max, segments):
     turn = np.arccos(np.clip(np.sum(T[1:] * T[:-1], 1), -1, 1)) / np.maximum(np.diff(a), 1e-9)
     turn = np.concatenate([turn[:1], turn])
     w = 1.0 + 0.6 * np.minimum(dr * (S.L - e_max), 12.0) + 0.5 * np.minimum(turn * (S.L - e_max) / np.pi, 12.0)
+    if fine and (S.wrinkles > 0 or S.fork_swell > 0):
+        # Rings where child nodes leave (the swell and the creases around them need them)
+        for ca, _cth, rc in S.children:
+            w = w + (8.0 if S.wrinkles > 0 else 2.0) * np.exp(-((a - ca) / (2.5 * rc)) ** 2)
     cdf = np.concatenate([[0.0], np.cumsum((w[1:] + w[:-1]) * 0.5 * np.diff(a))])
     cdf /= max(cdf[-1], 1e-9)
     q = np.linspace(0, 1, max(1, segments) + 1)
     return (np.interp(q, cdf, a) - e_max) / max(S.L - e_max, 1e-9)
 
 
-def skin(builder, node, surfaces, sides, segments, cap_rings=0, weld_rows=2, aspect=4.0):
+def skin(builder, node, surfaces, sides, segments, cap_rings=0, weld_rows=2, aspect=4.0, fine=True):
     """Mesh one node's skin into builder (see the module docstring); `aspect` = the bark texture's
     height / width, used when the node's Tile Aspect is 0."""
     S = surfaces.of(node)
     L = S.L
     sides = max(3, int(sides))
     th = 2 * np.pi * np.arange(sides) / sides
-    mode, weld_len, spread = node.weld or ("Floating", 0.0, 0.0)
+    weld = (tuple(node.weld) + (0.0, 0.0))[:5] if node.weld else ("Floating", 0.0, 0.0, 0.0, 0.0)
+    mode, weld_len, spread, upper, lower = weld
     fused = mode == "Fused" and node.parent is not None
     r0 = float(S.radii[0])
     e = np.zeros(sides)
@@ -253,10 +377,10 @@ def skin(builder, node, surfaces, sides, segments, cap_rings=0, weld_rows=2, asp
     span = max(L - float(e.max()), 1e-4)
     if sides <= 3:
         weld_rows = 0                   # twigs: trimmed and snapped, but no collar rows
-    z = float(np.clip(weld_m / span, 0.02, 0.35)) if (spread > 0 and weld_rows) else 0.0
+    z = float(np.clip(weld_m / span, 0.02, 0.35)) if (np.max(spread) > 0 and weld_rows) else 0.0
     head = [0.0, z * 0.35, z][:weld_rows + 1] if z else [0.0]
     start = head[-1]
-    body = _rows(S, float(e.max()), segments)
+    body = _rows(S, float(e.max()), segments, fine)
     u = np.array(head + list(start + (1 - start) * body[1:]))
     A = e[None, :] + (L - e[None, :]) * u[:, None]                      # (rows, sides)
     P, T, N, B, _r = S.sample(A)
@@ -271,8 +395,8 @@ def skin(builder, node, surfaces, sides, segments, cap_rings=0, weld_rows=2, asp
         N /= np.maximum(np.linalg.norm(N, axis=-1, keepdims=True), 1e-9)
         B = np.cross(Tl, N)
     dirs = N * np.cos(th)[None, :, None] * S.squash + B * np.sin(th)[None, :, None]
-    R = S.radius(A, th[None, :])
-    if spread > 0:
+    R = S.radius(A, th[None, :], sides, fine)
+    if np.max(spread) > 0:
         R = R * (1.0 + spread * np.exp(-(A - e[None, :]) / weld_m))
     pos = P + dirs * R[..., None]
     if fused and node.t < FORK_T:
@@ -281,6 +405,16 @@ def skin(builder, node, surfaces, sides, segments, cap_rings=0, weld_rows=2, asp
         Pa, Ta, _n, _b, _rr = Sp.sample(np.array(a_p))
         off = (pos[0] - Pa) @ Ta
         pos[0] = Sp.snap(pos[0], np.clip(a_p + off, 0, Sp.L)) - dirs[0] * 0.002 * r0
+        if upper > 0 or lower > 0:
+            # SpeedTree's weld outline: columns facing the parent's tip are pushed up along it by
+            # Upper x R x w^2, those facing its base down by Lower x R x w^2 (R = the weld radius,
+            # w = how squarely the column faces that way), then put back on the parent's surface
+            weld_r = (1.0 + spread) * r0
+            w = dirs[0] @ Ta
+            shift = (upper * np.clip(w, 0, 1) ** 2 - lower * np.clip(-w, 0, 1) ** 2) * weld_r
+            moved = pos[0] + Ta[None, :] * shift[:, None]
+            off2 = (moved - Pa) @ Ta
+            pos[0] = Sp.snap(moved, np.clip(a_p + off2, 0, Sp.L)) - dirs[0] * 0.002 * r0
         if len(head) >= 3:
             # The first collar ring between the snapped base and the next ring: no fold over a rough parent
             pos[1] = pos[0] * 0.55 + pos[2] * 0.45
