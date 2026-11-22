@@ -82,5 +82,36 @@ class TestMaskDrawing(unittest.TestCase):
         data = to_cpu(loaded_child.mask_data)
         self.assertGreater(data[32, 32], 0.0)
 
+class TestPrimitiveFalloff(unittest.TestCase):
+    """Primitive masks fade out over Falloff metres beyond their edge (0 = hard edge)."""
+
+    def mask(self, shape, falloff):
+        from src.core.backend import to_cpu
+        m = MaskEntity("Mask")
+        m.set_property("Type", "Primitive")
+        m.set_property("Primitive Shape", shape)
+        m.set_property("Size", 200.0)
+        m.set_property("Falloff", falloff)
+        m.set_property("X", 100.0)
+        return np.asarray(to_cpu(m.generate_mask(np.zeros((101, 101), np.float32), 1000.0)))
+
+    def test_hard_edge(self):
+        for shape in ("Circle", "Square"):
+            m = self.mask(shape, 0.0)
+            self.assertEqual(set(np.unique(m).tolist()), {0.0, 1.0})
+            self.assertEqual(m[50, 60], 1.0)          # the centre, 100 m east
+            self.assertEqual(m[50, 75], 0.0)          # 150 m from the centre
+
+    def test_soft_edge(self):
+        for shape in ("Circle", "Square"):
+            m = self.mask(shape, 200.0)
+            self.assertEqual(m[50, 60], 1.0)
+            row = m[50, 60:]                          # outwards from the centre, 10 m per pixel
+            self.assertTrue(np.all(np.diff(row) <= 1e-6), row)
+            self.assertAlmostEqual(float(row[20]), 0.5, delta=0.05)  # half way through the falloff
+            self.assertEqual(float(row[-1]), 0.0)                    # 400 m out: past it
+            self.assertTrue(0.0 < float(row[15]) < 1.0)
+
+
 if __name__ == '__main__':
     unittest.main()

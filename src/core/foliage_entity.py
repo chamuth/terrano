@@ -119,6 +119,8 @@ class FoliageEntity(Entity):
             self.define_property(f"{t} Max Slope", float, d["slope"], 0.0, 90.0, group=grp)
             self.define_property(f"{t} Min Height %", float, 0.0, 0.0, 100.0, group=grp)
             self.define_property(f"{t} Max Height %", float, 100.0, 0.0, 100.0, group=grp)
+            self.define_range(f"{t} Scale", f"{t} Scale Min", f"{t} Scale Max")
+            self.define_range(f"{t} Height %", f"{t} Min Height %", f"{t} Max Height %")
             self.define_property(f"{t} Moisture Preference", float, d["moisture"], -1.0, 1.0, group=grp)
             self.define_property(f"{t} Treeline Effect", float, d["treeline"], 0.0, 1.0, group=grp)
             self.define_property(f"{t} Aspect Preference", float, d.get("aspect", 0.0), -1.0, 1.0, group=grp)

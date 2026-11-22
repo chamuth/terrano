@@ -74,6 +74,8 @@ class SettlementEntity(Entity):
         self.define_property("Max Slope", float, pre["Max Slope"], 0.5, 45.0, group=g)
         self.define_property("Height Min %", float, d.height_min, 0.0, 100.0, group=g)
         self.define_property("Height Max %", float, d.height_max, 0.0, 100.0, group=g)
+        self.define_range("Near (m)", "Near Min", "Near Max")
+        self.define_range("Height %", "Height Min %", "Height Max %")
         self.define_property("Water", str, pre["Water"], options=WATER_OPTIONS, group=g)
         self.define_property("Shore Distance", float, d.shore_distance, 10.0, 10000.0, group=g)
         self.define_property("Valley Preference", float, pre["Valley Preference"], 0.0, 1.0, group=g)

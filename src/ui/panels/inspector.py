@@ -8,7 +8,8 @@ from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QFormLayout, QLineEdit, QChec
 from PyQt6.QtCore import Qt, QSize, QObject, QEvent, QSettings, QCoreApplication
 from PyQt6.QtGui import QKeySequence, QShortcut, QAction
 
-from src.core.commands import PropertyChangeCommand, RenameEntityCommand, ApplyPresetCommand
+from src.core.commands import (PropertyChangeCommand, PropertiesChangeCommand, RenameEntityCommand,
+                               ApplyPresetCommand)
 from src.core.scene import EntityType
 from src.ui import icons
 from src.ui.theme import set_role, MODIFIED
@@ -47,7 +48,8 @@ def format_value(v):
 
 
 class WheelGuard(QObject):
-    """Unfocused spin boxes, sliders and combos pass the wheel to the scroll area instead of changing."""
+    """Unfocused combo boxes (and any Qt spin box or slider) pass the wheel to the scroll area instead of
+    changing. Numeric fields are ValueFields, which ignore the wheel themselves."""
 
     def __init__(self, scroll_area):
         super().__init__(scroll_area)
@@ -134,10 +136,11 @@ class CollapsibleGroup(QWidget):
 class PropertyLabel(QLabel):
     """Row label: highlights values changed from the default; right-click to reset or copy/paste."""
 
-    def __init__(self, inspector, prop_name, text):
+    def __init__(self, inspector, prop_name, text, names=None):
         super().__init__(text)
         self.inspector = inspector
         self.prop_name = prop_name
+        self.names = list(names or [prop_name])   # a range row's label covers its Min and Max
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._menu)
 
@@ -149,23 +152,22 @@ class PropertyLabel(QLabel):
 
     def mouseDoubleClickEvent(self, event):
         if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-            self.inspector.reset_property(self.prop_name)
+            self.inspector.reset_properties(self.names)
 
     def _menu(self, pos):
         ins = self.inspector
         menu = QMenu(self)
-        default = ins.default_of(self.prop_name)
-        reset = menu.addAction(icons.icon("reset"), f"Reset to Default ({format_value(default)})")
-        reset.setEnabled(ins.is_modified(self.prop_name))
-        reset.triggered.connect(lambda: ins.reset_property(self.prop_name))
+        default = " .. ".join(format_value(ins.default_of(n)) for n in self.names)
+        reset = menu.addAction(icons.icon("reset"), f"Reset to Default ({default})")
+        reset.setEnabled(any(ins.is_modified(n) for n in self.names))
+        reset.triggered.connect(lambda: ins.reset_properties(self.names))
         menu.addSeparator()
         copy = menu.addAction(icons.icon("copy"), "Copy Value")
         copy.triggered.connect(lambda: QApplication.clipboard().setText(
-            str(ins.current_entity.get_property(self.prop_name))))
+            ", ".join(str(ins.current_entity.get_property(n)) for n in self.names)))
         paste = menu.addAction(icons.icon("paste"), "Paste Value")
         paste.setEnabled(bool(QApplication.clipboard().text()))
-        paste.triggered.connect(lambda: ins.update_prop(self.prop_name, QApplication.clipboard().text().strip(),
-                                                        merge=False))
+        paste.triggered.connect(lambda: ins.paste_values(self.names, QApplication.clipboard().text()))
         menu.addSeparator()
         reset_group = menu.addAction(icons.icon("reset"), "Reset Group to Defaults")
         reset_group.triggered.connect(lambda: ins.reset_group(self.prop_name))
@@ -184,6 +186,7 @@ class InspectorPanel(QWidget):
         self.property_labels = {}
         self.groups = {}
         self.settings = QSettings(*SETTINGS)
+        self._drag_group = None      # token shared by the edits of one ValueField / RangeField drag
 
         main = QVBoxLayout(self)
         main.setContentsMargins(0, 0, 0, 0)
@@ -329,14 +332,15 @@ class InspectorPanel(QWidget):
         if properties is None:
             print(msg)
             return
-        self.undo_stack.push(ApplyPresetCommand(self.current_entity, item_data.get("name", "Preset"), properties))
+        self.undo_stack.push(ApplyPresetCommand(
+            self.current_entity, item_data.get("name", "Preset"), properties,
+            self.resource_manager.read_preset_extra(self.current_entity, item_data["path"])))
 
     def on_entity_changed(self):
         if not self.current_entity:
             self.build_ui()
             return
-        visible = {n for n, d in self.current_entity.properties.items() if d.get("visible", True)}
-        if visible == set(self.property_widgets.keys()):
+        if self._layout_signature() == getattr(self, "_built_signature", None):
             self.refresh_values()
         else:
             self.build_ui()
@@ -345,6 +349,12 @@ class InspectorPanel(QWidget):
     def refresh_values(self):
         if not self.current_entity:
             return
+        lst = getattr(self, "_layer_list", None)
+        if lst is not None and lst.entity is self.current_entity:
+            try:
+                lst.fill()          # swatches and checkboxes follow colour / enabled edits and undo
+            except RuntimeError:    # deleted with the previous rows
+                self._layer_list = None
         for prop_name, widget in self.property_widgets.items():
             if prop_name not in self.current_entity.properties:
                 continue
@@ -398,9 +408,22 @@ class InspectorPanel(QWidget):
 
     @staticmethod
     def _default_collapsed(title):
-        return (title.startswith("Layer ") and title != "Layer 1") or title == "Export Settings"
+        return title == "Export Settings"
+
+    def _layout_signature(self):
+        """What the rows depend on: the shown properties and their groups (and a node's layer list)."""
+        ent = self.current_entity
+        if ent is None:
+            return None
+        shown = getattr(ent, "inspector_group_shown", None)
+        props = tuple((n, d.get("group")) for n, d in ent.properties.items() if d.get("visible", True)
+                      and (shown is None or n == "Enabled" or shown(d.get("group", "General"))))
+        layers = tuple((l["id"], l["name"]) for l in getattr(ent, "layers", ()) or ())
+        return ent.id, props, layers
 
     def build_ui(self):
+        self._built_signature = self._layout_signature()
+        self._layer_list = None
         self.property_widgets = {}
         self.property_labels = {}
         self.groups = {}
@@ -429,32 +452,50 @@ class InspectorPanel(QWidget):
         if ent.entity_type == EntityType.PROPS and self.editor_window:
             self.scroll_layout.addWidget(self._build_prop_edit_controls())
 
+        if ent.entity_type == EntityType.GROUND_COVER:
+            self.scroll_layout.addWidget(self._build_ground_layer_controls())
+
         collapsed = self._collapsed_groups()
-        defaults = default_values(ent)
+        shown_group = getattr(ent, "inspector_group_shown", None)   # e.g. only the selected Ground Cover layer
+
+        def visible(n):
+            return n in ent.properties and ent.properties[n].get("visible", True)
+        range_max = {hi for _l, lo, hi in ent.ranges.values() if visible(lo) and visible(hi)}
         for prop_name, prop_data in ent.properties.items():
             if not prop_data.get("visible", True) or prop_name == "Enabled":
                 if prop_name == "Enabled" and prop_data.get("visible", True):
                     self.property_widgets[prop_name] = self.enabled_button  # header toggle
                 continue
+            if prop_name in range_max:
+                continue    # drawn with its Min
             group_name = prop_data.get("group", "General")
+            if shown_group is not None and not shown_group(group_name):
+                continue
             if group_name not in self.groups:
                 expanded = (group_name not in collapsed) if collapsed is not None \
                     else not self._default_collapsed(group_name)
                 self.groups[group_name] = CollapsibleGroup(group_name, expanded, self._on_group_toggled)
+            rng = ent.ranges.get(prop_name)
+            if rng is not None and visible(rng[2]):
+                self._add_range_row(rng, prop_data)
+                continue
             widget = self._make_widget(prop_name, prop_data)
             if widget is None:
                 continue
-            label = PropertyLabel(self, prop_name, prop_name)
-            tip = self._tooltip(prop_name, prop_data, defaults.get(prop_name))
+            text = prop_data.get("label") or prop_name
+            label = PropertyLabel(self, prop_name, text)
+            tip = self._tooltip(text, prop_data, self.default_of(prop_name))
             label.setToolTip(tip)
             widget.setToolTip(tip)
-            self.groups[group_name].add_row(label, widget, prop_name)
+            self.groups[group_name].add_row(label, widget, text)
             self.property_widgets[prop_name] = widget
             self.property_labels[prop_name] = label
             self._update_label(prop_name)
             self.wheel_guard.install(widget)
 
-        for key in sorted(self.groups, key=lambda k: (0 if k == "General" else 1, k)):
+        order = getattr(ent, "inspector_group_order", None)
+        rank = order() if order is not None else {}
+        for key in sorted(self.groups, key=lambda k: (0 if k == "General" else 1, rank.get(k, 0), k)):
             self.scroll_layout.addWidget(self.groups[key])
         self.scroll_layout.addStretch()
         self.apply_filter(self.filter_edit.text())
@@ -470,14 +511,10 @@ class InspectorPanel(QWidget):
             w.currentTextChanged.connect(lambda v, p=prop_name: self.update_prop(p, v, merge=False))
             return w
         if dtype in (int, float):
-            from src.ui.widgets.numeric_slider import NumericSlider
-            is_float = dtype == float
-            lo = prop_data.get("min")
-            hi = prop_data.get("max")
-            w = NumericSlider(value=val, min_val=lo if lo is not None else (-999999.0 if is_float else -999999),
-                              max_val=hi if hi is not None else (999999.0 if is_float else 999999),
-                              is_float=is_float)
-            w.valueChanged.connect(lambda v, p=prop_name: self.update_prop(p, v))
+            from src.ui.widgets.value_field import ValueField
+            w = ValueField(val, prop_data.get("min"), prop_data.get("max"), is_float=dtype == float)
+            w.valueChanged.connect(lambda v, p=prop_name: self.update_prop(p, v, group=self._drag_group))
+            self._track_drag(w)
             return w
         if dtype == bool:
             w = QCheckBox()
@@ -512,6 +549,39 @@ class InspectorPanel(QWidget):
             return w
         return None
 
+    def _track_drag(self, w):
+        """One undo step per drag: the edits of a drag share a token (PropertyChangeCommand.group)."""
+        def start():
+            self._drag_group = object()
+
+        def finish():
+            self._drag_group = None
+        w.dragStarted.connect(start)
+        w.dragFinished.connect(finish)
+
+    def _add_range_row(self, rng, lo_data):
+        from src.ui.widgets.value_field import RangeField
+        ent = self.current_entity
+        label_text, lo_name, hi_name = rng
+        w = RangeField(ent.get_property(lo_name), ent.get_property(hi_name), lo_data.get("min"),
+                       lo_data.get("max"), is_float=lo_data["type"] == float)
+        w.rangeChanged.connect(lambda lo, hi, a=lo_name, b=hi_name: self.update_range(a, b, lo, hi))
+        self._track_drag(w)
+        label = PropertyLabel(self, lo_name, label_text, names=[lo_name, hi_name])
+        hi_data = ent.properties[hi_name]
+        tip = "<br>".join([self._tooltip(lo_data.get("label") or lo_name, lo_data, self.default_of(lo_name)),
+                           self._tooltip(hi_data.get("label") or hi_name, hi_data, self.default_of(hi_name))])
+        label.setToolTip(tip)
+        w.setToolTip(tip + "<br><span style='color:#9a9a9a'>Drag a handle or the span; click the left / "
+                           "right half to type</span>")
+        group = lo_data.get("group", "General")
+        self.groups[group].add_row(label, w, f"{label_text} {lo_data.get('label') or lo_name} "
+                                             f"{hi_data.get('label') or hi_name}")
+        for i, n in enumerate((lo_name, hi_name)):
+            self.property_widgets[n] = w.end(i)
+            self.property_labels[n] = label
+        self._update_label(lo_name)
+
     @staticmethod
     def _tooltip(name, data, default):
         parts = [f"<b>{name}</b>"]
@@ -529,19 +599,43 @@ class InspectorPanel(QWidget):
     # Defaults, filter, groups
     # ------------------------------------------------------------------------------------------
     def default_of(self, prop_name):
-        return default_values(self.current_entity).get(prop_name) if self.current_entity else None
+        ent = self.current_entity
+        if ent is None:
+            return None
+        d = default_values(ent)
+        return d[prop_name] if prop_name in d else ent.property_default(prop_name)
 
     def is_modified(self, prop_name):
         ent = self.current_entity
         if ent is None or prop_name not in ent.properties:
             return False
-        d = default_values(ent)
-        return prop_name in d and not same_value(ent.get_property(prop_name), d[prop_name])
+        default = self.default_of(prop_name)
+        return default is not None and not same_value(ent.get_property(prop_name), default)
 
     def _update_label(self, prop_name):
         label = self.property_labels.get(prop_name)
         if label is not None:
-            label.set_modified(self.is_modified(prop_name))
+            label.set_modified(any(self.is_modified(n) for n in label.names))
+
+    def reset_properties(self, names):
+        names = [n for n in names if self.is_modified(n)]
+        if len(names) == 1:
+            self.reset_property(names[0])
+        elif names:
+            self.undo_stack.push(PropertiesChangeCommand(
+                self.current_entity, {n: self.default_of(n) for n in names}, merge=False, label="Reset"))
+
+    def paste_values(self, names, text):
+        text = (text or "").strip()
+        if len(names) == 1:
+            self.update_prop(names[0], text, merge=False)
+            return
+        parts = [p.strip() for p in text.replace(";", ",").split(",")]
+        if len(parts) == len(names):
+            try:
+                self.update_range(names[0], names[1], float(parts[0]), float(parts[1]), merge=False)
+            except ValueError:
+                pass
 
     def reset_property(self, prop_name):
         if self.is_modified(prop_name):
@@ -601,7 +695,39 @@ class InspectorPanel(QWidget):
         line_edit.setText(value)
         self.update_prop(prop_name, value, merge=False)
 
-    def update_prop(self, name, value, merge=True):
+    def update_range(self, lo_name, hi_name, lo, hi, merge=True):
+        """Set a Min .. Max pair as one undo step (merged per drag)."""
+        ent = self.current_entity
+        if not ent or lo_name not in ent.properties or hi_name not in ent.properties:
+            return
+        lo, hi = self._coerce(lo_name, lo), self._coerce(hi_name, hi)
+        if lo is None or hi is None:
+            return
+        lo = min(lo, hi)
+        values = {n: v for n, v in ((lo_name, lo), (hi_name, hi)) if ent.get_property(n) != v}
+        if values:
+            label = ent.ranges.get(lo_name, (lo_name,))[0]
+            self.undo_stack.push(PropertiesChangeCommand(ent, values, merge=merge, group=self._drag_group,
+                                                         label=label))
+
+    def _coerce(self, name, value):
+        """The value cast to the property's type and clamped to its range; None if it doesn't parse."""
+        data = self.current_entity.properties[name]
+        dtype = data["type"]
+        try:
+            if dtype == int:
+                value = int(round(float(value)))
+            elif dtype == float:
+                value = float(value)
+        except (TypeError, ValueError):
+            return None
+        if data.get("min") is not None:
+            value = max(data["min"], value)
+        if data.get("max") is not None:
+            value = min(data["max"], value)
+        return value
+
+    def update_prop(self, name, value, merge=True, group=None):
         ent = self.current_entity
         if not ent or name not in ent.properties:
             return
@@ -624,7 +750,7 @@ class InspectorPanel(QWidget):
         if data.get("options") is not None and str(value) not in [str(o) for o in data["options"]]:
             return
         if ent.get_property(name) != value:
-            self.undo_stack.push(PropertyChangeCommand(ent, name, value, merge=merge))
+            self.undo_stack.push(PropertyChangeCommand(ent, name, value, merge=merge, group=group))
         if name == "Type":
             self.build_ui()
 
@@ -652,6 +778,11 @@ class InspectorPanel(QWidget):
         set_role(btn, "danger" if active else "success")
         btn.clicked.connect(stop if active else start)
         return btn
+
+    def _build_ground_layer_controls(self):
+        from src.ui.widgets.ground_layer_list import GroundLayerList
+        self._layer_list = GroundLayerList(self, self.current_entity, self.editor_window)
+        return self._layer_list
 
     def _build_draw_controls(self):
         ew = self.editor_window
