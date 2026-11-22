@@ -543,6 +543,13 @@ def fruit_texture(kind, size=256, seed=1):
         seam = np.exp(-((u - 0.5) / 0.02) ** 2) + np.exp(-(u / 0.02) ** 2)
         col = col * (1 - seam[..., None] * 0.3)
         hgt = 0.5 - 0.1 * seam
+    elif kind == "wood_apple":       # Limonia: a hard woody shell, grey-brown with pale scurfy speckles
+        col = rgb("#7a6e58")[None, None] * (1 + 0.1 * _noise((h, w), 10, rng)[..., None])
+        scurf = np.clip(_noise((h, w), 1.2, rng) - 1.2, 0, None)
+        col = col * (1 - scurf[..., None] * 0.25) + rgb("#c8c0a8") * scurf[..., None] * 0.25
+        cap = np.clip(1 - t / 0.08, 0, 1)
+        col = col * (1 - cap[..., None] * 0.4) + rgb("#4a3e2a") * cap[..., None] * 0.4
+        hgt = 0.5 + 0.04 * _noise((h, w), 2, rng) - 0.05 * scurf
     else:
         col = rgb("#7a9a2a")[None, None] * np.ones((h, w, 1))
         hgt = np.full((h, w), 0.5)

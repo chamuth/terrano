@@ -1,5 +1,5 @@
 {
-    "id": "5b212016-55aa-411b-a674-ce42da2a0c50",
+    "id": "c69fb1ad-f593-4912-884a-d494e7571109",
     "type": "ROOT",
     "name": "Terrain",
     "custom_name": false,
@@ -15,7 +15,7 @@
     },
     "children": [
         {
-            "id": "5bcb38ca-dc7b-4921-aad6-5444cd4cd1da",
+            "id": "ec855950-008c-4611-9b62-d094c346101d",
             "type": "GENERATOR",
             "name": "Granite Domes",
             "custom_name": true,
@@ -51,7 +51,7 @@
             "children": []
         },
         {
-            "id": "c90b5f44-7c60-44d3-893d-a0973de620a8",
+            "id": "5287b6f4-1629-404c-a363-4ec4b4e42e7a",
             "type": "GENERATOR",
             "name": "Ridges",
             "custom_name": true,
@@ -87,7 +87,7 @@
             "children": []
         },
         {
-            "id": "d0f9a432-7e35-4ad8-aa6c-6a0459a5e69a",
+            "id": "d58867d7-275b-49b2-acab-5c662e9e8d27",
             "type": "FILTER",
             "name": "Erosion",
             "custom_name": false,
@@ -119,6 +119,43 @@
                 "Evaporation": 0.02,
                 "Brush Radius": 2.0,
                 "Gully Resolution": "1024",
+                "Hardness Source": "None",
+                "Hardness Influence": 0.6,
+                "Hardness Noise Scale": 300.0,
+                "Rain Source": "Uniform",
+                "Rain Contrast": 0.8,
+                "Wind Azimuth": 250.0,
+                "Base Level %": 0.0,
+                "Inhibition": 0.0,
+                "Strata Thickness": 12.0,
+                "Thickness Variation": 0.5,
+                "Dip": 8.0,
+                "Dip Azimuth": 120.0,
+                "Strata Warp": 6.0,
+                "Strata Warp Scale": 400.0,
+                "Hard Fraction": 0.45,
+                "Strata Contrast": 0.7,
+                "Strata Strength": 1.0,
+                "Strata Min Slope": 12.0,
+                "Strata Seed": 7,
+                "Repose Angle": 32.0,
+                "Entrainment": 0.5,
+                "Slump Iterations": 12,
+                "Slump Slope Min": 0.0,
+                "Slump Slope Max": 90.0,
+                "Slump Mode": "Smooth",
+                "Quantization": 1.0,
+                "Slump Strength": 1.0,
+                "Slump Resolution": "512",
+                "Slump Seed": 3,
+                "Flow Rain Amount": 1.0,
+                "Rain Density": 0.6,
+                "Feature Size": 30.0,
+                "Warp Distance": 25.0,
+                "Warp Iterations": 6,
+                "Warp Strength": 1.0,
+                "Warp Resolution": "512",
+                "Warp Seed": 11,
                 "Smooth Sigma": 2.0,
                 "Sharpen Sigma": 2.0,
                 "Sharpen Strength": 1.0,
@@ -141,7 +178,7 @@
             "children": []
         },
         {
-            "id": "837b9859-a7c9-4505-87d1-dd1fd9c7e202",
+            "id": "469996cb-6d9c-44af-8afc-baebf1ace04c",
             "type": "WATER",
             "name": "Creeks",
             "custom_name": true,
@@ -171,12 +208,13 @@
                 "Swamp Coverage %": 50.0,
                 "Swamp Scale": 120.0,
                 "Swamp Depth": 0.4,
-                "Block Tile": 32.0
+                "Block Tile": 32.0,
+                "Lake Color": "#2d6cab"
             },
             "children": []
         },
         {
-            "id": "fa21a09d-60bc-459b-9393-2f5aa3585fb3",
+            "id": "44eb622c-c624-4526-9a42-9c277d3d0000",
             "type": "ROAD",
             "name": "Trails",
             "custom_name": true,
@@ -259,10 +297,10 @@
                 "C Centre Line": "None",
                 "C Edge Lines": false,
                 "C Wear": 2.0,
-                "C Mud %": 75.0,
-                "C Mud Length": 100.0,
+                "C Mud %": 25.0,
+                "C Mud Length": 45.0,
                 "C Rut Depth": 0.55,
-                "C Mud Puddles /km": 50.0,
+                "C Mud Puddles /km": 6.0,
                 "Mud Terrain Material": "Mud",
                 "Mud Decal Material": "mud_large",
                 "Rut Decal Material": "mud_furrows",
@@ -313,7 +351,7 @@
             }
         },
         {
-            "id": "58d2a33d-0bd9-4cd4-b127-a4e1b910502f",
+            "id": "35ec850a-f8da-4ad1-a031-42df0ee9a893",
             "type": "MASK",
             "name": "Outside the Mud",
             "custom_name": true,
@@ -345,7 +383,7 @@
             },
             "children": [
                 {
-                    "id": "7571fb4e-7020-4c13-aa21-d58820bdd1f6",
+                    "id": "9c14ed1d-0b42-4cca-9575-f8fabd684564",
                     "type": "MASK",
                     "name": "Away from the Creeks",
                     "custom_name": true,
@@ -377,7 +415,7 @@
                     },
                     "children": [
                         {
-                            "id": "3e1bf4f9-dbbc-4aa9-ab14-2f996bbdec6b",
+                            "id": "06d67530-965e-43b8-885f-8b3e43cd91d7",
                             "type": "GENERATOR",
                             "name": "Rock Steps",
                             "custom_name": true,
@@ -413,7 +451,7 @@
                             "children": []
                         },
                         {
-                            "id": "b09a44e9-fa51-4cff-9608-e8155a692723",
+                            "id": "e4731b9a-62cd-4a5e-96ae-a7788e621049",
                             "type": "GENERATOR",
                             "name": "Embedded Boulders",
                             "custom_name": true,
@@ -453,7 +491,7 @@
             ]
         },
         {
-            "id": "89920a48-cbe5-4e56-9265-6d4c2d8d4d5b",
+            "id": "6d97f725-5307-4dcc-ab06-a87c8fba448b",
             "type": "MASK",
             "name": "On the Trails",
             "custom_name": true,
@@ -485,7 +523,7 @@
             },
             "children": [
                 {
-                    "id": "f875be1a-9af2-4bcf-9c3a-91c92fbad781",
+                    "id": "8c3fe046-36cc-4e99-9178-0ab54898b564",
                     "type": "MASK",
                     "name": "Not in the Mud",
                     "custom_name": true,
@@ -517,7 +555,7 @@
                     },
                     "children": [
                         {
-                            "id": "9d3d4fbd-37cc-480a-b0b6-3d3d83d91886",
+                            "id": "751cae3e-50b2-408b-80c6-3448fc942196",
                             "type": "FOLIAGE",
                             "name": "Trail Rocks",
                             "custom_name": true,
@@ -588,11 +626,11 @@
                                 "Shrubs Seed Radius": 8.0,
                                 "Shrubs Item Types": "tree_beech_bush_a, tree_beech_bush_b, tree_beech_bush_c, tree_douglasfir_bush_a",
                                 "Rocks Enabled": true,
-                                "Rocks Density /ha": 1000.0,
+                                "Rocks Density /ha": 700.0,
                                 "Rocks Spacing": 1.4,
                                 "Rocks Trunk Radius": 0.6,
                                 "Rocks Scale Min": 0.7,
-                                "Rocks Scale Max": 2.24895,
+                                "Rocks Scale Max": 1.5,
                                 "Rocks Habitat": "Anywhere",
                                 "Rocks Max Slope": 75.0,
                                 "Rocks Min Height %": 0.0,
@@ -639,14 +677,14 @@
             ]
         },
         {
-            "id": "1d76cd51-0660-47d6-abb6-9650883814cf",
+            "id": "ddc7a122-2733-4cdc-81a4-afe4c9681d96",
             "type": "FOLIAGE",
             "name": "Pines & Boulders",
             "custom_name": true,
             "properties": {
                 "Enabled": true,
                 "Seed": 1,
-                "Forest Coverage %": 85.0,
+                "Forest Coverage %": 75.0,
                 "Patch Scale": 180.0,
                 "Edge Softness": 0.15,
                 "Treeline (Height %)": 85.0,
@@ -679,7 +717,7 @@
                 "Small Trees Trunk Radius": 1.2,
                 "Small Trees Scale Min": 0.6,
                 "Small Trees Scale Max": 1.25,
-                "Small Trees Habitat": "Anywhere",
+                "Small Trees Habitat": "Forest + Edge",
                 "Small Trees Max Slope": 40.0,
                 "Small Trees Min Height %": 0.0,
                 "Small Trees Max Height %": 100.0,
@@ -697,7 +735,7 @@
                 "Shrubs Trunk Radius": 0.6,
                 "Shrubs Scale Min": 0.5,
                 "Shrubs Scale Max": 1.4,
-                "Shrubs Habitat": "Anywhere",
+                "Shrubs Habitat": "Edge",
                 "Shrubs Max Slope": 45.0,
                 "Shrubs Min Height %": 0.0,
                 "Shrubs Max Height %": 100.0,
@@ -710,7 +748,7 @@
                 "Shrubs Seed Radius": 8.0,
                 "Shrubs Item Types": "tree_douglasfir_bush_a, tree_douglasfir_bush_b, Juniper_bush_large_01, Juniper_bush_medium_01, Juniper_bush_small_01, Juniper_bush_small_02, Juniper_bush_large_dry_01, Juniper_bush_small_dry_01, scraggly_bush, shrub_a, shrub_e, tree_beech_bush_a",
                 "Rocks Enabled": true,
-                "Rocks Density /ha": 600.0,
+                "Rocks Density /ha": 220.0,
                 "Rocks Spacing": 1.5,
                 "Rocks Trunk Radius": 0.6,
                 "Rocks Scale Min": 0.6,
@@ -736,12 +774,12 @@
                 "Rocks Align to Slope": 0.6,
                 "Rocks Boulder Types": "eca_rock_big_narrow, eca_rock_big_wide, eca_rock_medium_1, eca_rock_medium_2, pac_rock_large_1, pac_rock_large_2, pac_rock_large_3, pac_rock_large_4, pac_rock_medium_1, pac_rock_medium_2, pac_rock_medium_3, pac_rock_medium_flat, rocks_nz_jagged_big_narrow, rocks_nz_jagged_big_wide, rocks_nz_jagged_medium_1, rocks_nz_jagged_medium_2, rocks_nz_jagged_sep_medium, rocks_nz_jagged_sep_flat, desert_rocks_large_02, desert_rocks_large_05, desert_rocks_large_07, desert_rocks_medium_01, desert_rocks_medium_03, desert_rocks_medium_05",
                 "Clutter Enabled": true,
-                "Clutter Density /ha": 100.0,
+                "Clutter Density /ha": 40.0,
                 "Clutter Spacing": 2.0,
                 "Clutter Trunk Radius": 0.4,
                 "Clutter Scale Min": 0.6,
                 "Clutter Scale Max": 1.5,
-                "Clutter Habitat": "Anywhere",
+                "Clutter Habitat": "Forest + Edge",
                 "Clutter Max Slope": 40.0,
                 "Clutter Min Height %": 0.0,
                 "Clutter Max Height %": 100.0,
@@ -757,7 +795,7 @@
             "children": []
         },
         {
-            "id": "f5ca1370-111c-416c-9d75-28284ba2c742",
+            "id": "475a243b-76b3-4ee4-9bd0-dc9456e9ef7b",
             "type": "GROUND_COVER",
             "name": "Granite Ground",
             "custom_name": true,
@@ -981,29 +1019,51 @@
                 "L8 Decals /ha": 0.0,
                 "L8 Decal Size": 4.0
             },
-            "children": []
-        }
-    ],
-    "data": {
-        "beamng_level": {
-            "title": "Rock Crawl Trails",
-            "level_id": "rock_crawl_trails",
-            "description": "",
-            "authors": "Chamuth",
-            "sky": "Afternoon",
-            "levels_dir": "C:\\Users\\chamu\\AppData\\Local\\Temp/claude/31b3060b0fa91404/1e100e70-fe5d-4fa8-841b-7e431abe5a5e/scratchpad\\ui_levels",
-            "zip": true,
-            "zip_path": "C:/Users/chamu/AppData/Local/BeamNG/BeamNG.drive/current/mods/repo/rock_crawl_trails.zip",
-            "base_material": "Grass",
-            "resolution": "4096",
-            "content": {
-                "markings": true,
-                "ai_roads": true,
-                "bridges": true,
-                "water": true,
-                "foliage": true,
-                "color_map": true
+            "children": [],
+            "data": {
+                "layers": [
+                    {
+                        "id": 1,
+                        "name": "Grass",
+                        "preset": 0
+                    },
+                    {
+                        "id": 2,
+                        "name": "Meadow",
+                        "preset": 1
+                    },
+                    {
+                        "id": 3,
+                        "name": "Dry Grass",
+                        "preset": 2
+                    },
+                    {
+                        "id": 4,
+                        "name": "Forest Floor",
+                        "preset": 3
+                    },
+                    {
+                        "id": 5,
+                        "name": "Road Verges",
+                        "preset": 4
+                    },
+                    {
+                        "id": 6,
+                        "name": "Mud",
+                        "preset": 5
+                    },
+                    {
+                        "id": 7,
+                        "name": "Rocky Dirt",
+                        "preset": 6
+                    },
+                    {
+                        "id": 8,
+                        "name": "Rock",
+                        "preset": 7
+                    }
+                ]
             }
         }
-    }
+    ]
 }

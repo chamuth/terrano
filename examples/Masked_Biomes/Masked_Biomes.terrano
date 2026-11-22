@@ -1,5 +1,5 @@
 {
-    "id": "151cd15a-8b85-4bb5-bd62-a69b0a2ae8da",
+    "id": "40323027-7011-46cd-9ff2-2c4344cba77b",
     "type": "ROOT",
     "name": "Terrain",
     "custom_name": false,
@@ -15,7 +15,7 @@
     },
     "children": [
         {
-            "id": "af29dbe8-a83a-4a3d-9dbc-8727c31bcf6b",
+            "id": "b2eaab5b-4651-45d5-a43e-fc3058e2190c",
             "type": "GENERATOR",
             "name": "Base Hills",
             "custom_name": true,
@@ -51,7 +51,7 @@
             "children": []
         },
         {
-            "id": "8dca91c8-93d4-41f2-94f7-f0503dc15d8f",
+            "id": "65d7fb17-d655-4c33-be04-01210bc3ed55",
             "type": "MASK",
             "name": "Central Peak",
             "custom_name": true,
@@ -83,7 +83,7 @@
             },
             "children": [
                 {
-                    "id": "d9bd20ae-2b93-4d2a-9937-9f00881f1be5",
+                    "id": "683df42b-3642-4d0b-898d-321fa968819c",
                     "type": "GENERATOR",
                     "name": "Peak Height",
                     "custom_name": true,
@@ -119,7 +119,7 @@
                     "children": []
                 },
                 {
-                    "id": "33c13c0d-54a5-41d2-86ae-4a2b3c88e020",
+                    "id": "64b1129c-fdfe-426a-8f09-2ab2bd5c5fc1",
                     "type": "GENERATOR",
                     "name": "Peak Cone",
                     "custom_name": true,
@@ -157,7 +157,7 @@
             ]
         },
         {
-            "id": "eda7c1ba-8dd6-4db6-830b-1950310b2fdc",
+            "id": "aca69744-84ca-4dad-8a79-2666ce038b52",
             "type": "FILTER",
             "name": "Erosion",
             "custom_name": false,
@@ -189,6 +189,43 @@
                 "Evaporation": 0.02,
                 "Brush Radius": 2.0,
                 "Gully Resolution": "1024",
+                "Hardness Source": "None",
+                "Hardness Influence": 0.6,
+                "Hardness Noise Scale": 300.0,
+                "Rain Source": "Uniform",
+                "Rain Contrast": 0.8,
+                "Wind Azimuth": 250.0,
+                "Base Level %": 0.0,
+                "Inhibition": 0.0,
+                "Strata Thickness": 12.0,
+                "Thickness Variation": 0.5,
+                "Dip": 8.0,
+                "Dip Azimuth": 120.0,
+                "Strata Warp": 6.0,
+                "Strata Warp Scale": 400.0,
+                "Hard Fraction": 0.45,
+                "Strata Contrast": 0.7,
+                "Strata Strength": 1.0,
+                "Strata Min Slope": 12.0,
+                "Strata Seed": 7,
+                "Repose Angle": 32.0,
+                "Entrainment": 0.5,
+                "Slump Iterations": 12,
+                "Slump Slope Min": 0.0,
+                "Slump Slope Max": 90.0,
+                "Slump Mode": "Smooth",
+                "Quantization": 1.0,
+                "Slump Strength": 1.0,
+                "Slump Resolution": "512",
+                "Slump Seed": 3,
+                "Flow Rain Amount": 1.0,
+                "Rain Density": 0.6,
+                "Feature Size": 30.0,
+                "Warp Distance": 25.0,
+                "Warp Iterations": 6,
+                "Warp Strength": 1.0,
+                "Warp Resolution": "512",
+                "Warp Seed": 11,
                 "Smooth Sigma": 2.0,
                 "Sharpen Sigma": 2.0,
                 "Sharpen Strength": 1.0,
@@ -211,7 +248,7 @@
             "children": []
         },
         {
-            "id": "19d04fe3-ea20-4336-8b1f-727c03e9bf4b",
+            "id": "130429f5-0f55-4ddf-9ba8-4872c6a64aac",
             "type": "WATER",
             "name": "Water",
             "custom_name": false,
@@ -246,7 +283,7 @@
             "children": []
         },
         {
-            "id": "28bcd856-4ce3-4bdb-8956-f3809870da92",
+            "id": "0cbb0066-b71e-405c-9def-c5afbf5e3fdb",
             "type": "MASK",
             "name": "Lowlands",
             "custom_name": true,
@@ -278,7 +315,7 @@
             },
             "children": [
                 {
-                    "id": "76897cde-76c2-4bb8-acd4-81a5863d82d4",
+                    "id": "f0051230-cc42-48aa-b716-c650208b16e4",
                     "type": "FOLIAGE",
                     "name": "Broadleaf",
                     "custom_name": true,
@@ -291,6 +328,7 @@
                         "Treeline (Height %)": 85.0,
                         "Treeline Fade %": 5.0,
                         "Road Clearance": 3.0,
+                        "Avoid Roads": true,
                         "Moisture Influence": 0.5,
                         "Water Clearance": 2.0,
                         "Sun Azimuth": 200.0,
@@ -397,7 +435,7 @@
             ]
         },
         {
-            "id": "4df28b68-13bb-4619-b758-a20c422c1224",
+            "id": "1196ce68-7f80-47ba-b525-e4b7fc483b20",
             "type": "MASK",
             "name": "Highlands",
             "custom_name": true,
@@ -429,7 +467,7 @@
             },
             "children": [
                 {
-                    "id": "6d5c67cb-97c8-4618-b3f6-10a42b33135f",
+                    "id": "4f8228a4-b5e5-473b-a5fb-c0033f7861a9",
                     "type": "FOLIAGE",
                     "name": "Conifers",
                     "custom_name": true,
@@ -442,6 +480,7 @@
                         "Treeline (Height %)": 90.0,
                         "Treeline Fade %": 5.0,
                         "Road Clearance": 3.0,
+                        "Avoid Roads": true,
                         "Moisture Influence": 0.5,
                         "Water Clearance": 2.0,
                         "Sun Azimuth": 200.0,
@@ -548,7 +587,7 @@
             ]
         },
         {
-            "id": "93264224-7eca-4e98-89a1-2a3c558276e3",
+            "id": "381f7ba9-b082-4e3b-a57e-1f4bfe87b9ec",
             "type": "GROUND_COVER",
             "name": "Ground",
             "custom_name": true,
@@ -772,7 +811,51 @@
                 "L8 Decals /ha": 0.0,
                 "L8 Decal Size": 4.0
             },
-            "children": []
+            "children": [],
+            "data": {
+                "layers": [
+                    {
+                        "id": 1,
+                        "name": "Grass",
+                        "preset": 0
+                    },
+                    {
+                        "id": 2,
+                        "name": "Meadow",
+                        "preset": 1
+                    },
+                    {
+                        "id": 3,
+                        "name": "Dry Grass",
+                        "preset": 2
+                    },
+                    {
+                        "id": 4,
+                        "name": "Forest Floor",
+                        "preset": 3
+                    },
+                    {
+                        "id": 5,
+                        "name": "Road Verges",
+                        "preset": 4
+                    },
+                    {
+                        "id": 6,
+                        "name": "Mud",
+                        "preset": 5
+                    },
+                    {
+                        "id": 7,
+                        "name": "Rocky Dirt",
+                        "preset": 6
+                    },
+                    {
+                        "id": 8,
+                        "name": "Rock",
+                        "preset": 7
+                    }
+                ]
+            }
         }
     ]
 }
