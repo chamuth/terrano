@@ -225,6 +225,40 @@ class EditGroundLayersCommand(QUndoCommand):
         self._apply(self.old)
 
 
+class EditLevelMediaCommand(QUndoCommand):
+    """Snapshot-based undo for the root's level pictures and spawn points (TerrainEntity.level_media).
+    Nothing regenerates: only `media_changed` is emitted. Edits sharing a `group` token (one value
+    drag in the Level Media panel) merge into one step."""
+
+    ID = 0x4C4D
+
+    def __init__(self, root, old, new, text="Edit Level Media", group=None):
+        super().__init__(text)
+        self.root = root
+        self.old = old          # LevelMedia.snapshot()
+        self.new = new
+        self.group = group
+
+    def id(self):
+        return self.ID
+
+    def mergeWith(self, other):
+        if self.group is None or other.group != self.group or other.root is not self.root:
+            return False
+        self.new = other.new
+        return True
+
+    def _apply(self, snap):
+        self.root.level_media.restore(snap)
+        self.root.media_changed.emit()
+
+    def redo(self):
+        self._apply(self.new)
+
+    def undo(self):
+        self._apply(self.old)
+
+
 class EditRoadDataCommand(QUndoCommand):
     """Snapshot-based undo for hand-placed road data (RoadNetworkEntity.manual)."""
 

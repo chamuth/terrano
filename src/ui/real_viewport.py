@@ -62,6 +62,18 @@ class SceneBuildThread(QThread):
         self.built.emit(scene, self.serial)
 
 
+PICTURE_ASPECT = 4.0 / 3.0       # level previews and spawn pictures (800x600)
+
+
+def picture_rect(w, h, aspect=PICTURE_ASPECT):
+    """(x, y, width, height) of the centred `aspect` rectangle a picture of a w x h view shows."""
+    if w / max(h, 1) >= aspect:
+        pw, ph = h * aspect, float(h)
+    else:
+        pw, ph = float(w), w / aspect
+    return (w - pw) / 2.0, (h - ph) / 2.0, pw, ph
+
+
 class RealViewport(QOpenGLWidget):
     status_changed = pyqtSignal(str)
 
@@ -108,6 +120,7 @@ class RealViewport(QOpenGLWidget):
                                    "border-radius: 3px;")
         self.overlay.move(8, 8)
         self.overlay.hide()
+        self.frame_guide = False      # dim the view outside what a level picture contains
 
         self.timer = QTimer(self)               # redraws while assets load or the camera flies
         self.timer.setInterval(16)
@@ -116,6 +129,74 @@ class RealViewport(QOpenGLWidget):
         self.rebuild_timer.setSingleShot(True)
         self.rebuild_timer.setInterval(500)
         self.rebuild_timer.timeout.connect(self._start_build)
+
+    def set_frame_guide(self, on):
+        """Show the part of the view a captured picture contains (drawn in GL over the image: a Qt
+        widget over a QOpenGLWidget washed the whole view out)."""
+        self.frame_guide = bool(on)
+        self.update()
+
+    # -- pictures ------------------------------------------------------------------------------
+    def picture_camera(self):
+        """Copy of the camera framed as a 4:3 picture of what the frame guide shows (a view narrower
+        than 4:3 gets the vertical field of view of the guide's rectangle)."""
+        import copy
+        import math
+        cam = copy.deepcopy(self.camera)
+        w, h = max(self.width(), 1), max(self.height(), 1)
+        _x, _y, _pw, ph = picture_rect(w, h)
+        if ph < h - 0.5:
+            cam.fov = math.degrees(2.0 * math.atan(math.tan(math.radians(cam.fov) / 2.0) * ph / h))
+        return cam
+
+    def snapshot(self, camera=None, timeout=20.0):
+        """PIL RGB 800x600 picture of the scene from `camera` (default: picture_camera()), rendered at
+        2x with the loaded renderer and downsampled; None without a scene."""
+        from PIL import Image
+        from src.preview.snapshot import PREVIEW_SIZE, SUPERSAMPLE, render_still
+        if self.renderer is None or self.ctx is None:
+            return None
+        if self._pending_scene is not None:        # a rebuilt scene not drawn yet: picture that one
+            self.makeCurrent()
+            try:
+                self.renderer.set_scene(self._pending_scene)
+                self.scene, self._pending_scene = self._pending_scene, None
+            finally:
+                self.doneCurrent()
+        if self.scene is None:
+            return None
+        cam = camera if camera is not None else self.picture_camera()
+        W, H = PREVIEW_SIZE[0] * SUPERSAMPLE, PREVIEW_SIZE[1] * SUPERSAMPLE
+        self.makeCurrent()
+        fbo = None
+        try:
+            fbo = self.ctx.framebuffer(self.ctx.renderbuffer((W, H), 4), self.ctx.depth_renderbuffer((W, H)))
+            img, _now, _ok = render_still(self.renderer, self.ctx, cam, W, H, fbo, time.time(),
+                                          time.time() + timeout)
+        finally:
+            if fbo is not None:
+                for a in list(fbo.color_attachments) + [fbo.depth_attachment]:
+                    if a is not None:
+                        a.release()
+                fbo.release()
+            self.renderer._last_frame = None      # the stills ran on simulated time
+            self.doneCurrent()
+        self.update()
+        return img.resize(PREVIEW_SIZE, Image.Resampling.LANCZOS)
+
+    def set_camera(self, cam):
+        """Show the view from a picture's camera (picture_camera framing: in a view narrower than 4:3
+        the field of view is widened again, so the frame guide shows the picture)."""
+        import copy
+        import math
+        self.camera = copy.deepcopy(cam)
+        w, h = max(self.width(), 1), max(self.height(), 1)
+        _x, _y, _pw, ph = picture_rect(w, h)
+        if ph < h - 0.5:
+            self.camera.fov = math.degrees(2.0 * math.atan(math.tan(math.radians(cam.fov) / 2.0) * h / ph))
+        self._camera_placed = True
+        self.fly_toggled(self.camera.mode == "fly")
+        self.update()
 
     # -- scene ---------------------------------------------------------------------------------
     def schedule_rebuild(self, args, kwargs):
@@ -247,6 +328,8 @@ class RealViewport(QOpenGLWidget):
             self._status(f"Render error: {e}")
             return
         self._frame_times = (self._frame_times + [time.time() - t0])[-30:]
+        if self.frame_guide:
+            self._draw_frame_guide(fbo, w, h)
         if self.edit is not None and self.edit.active:
             try:
                 self._draw_edit_overlay(fbo, w, h)
@@ -444,6 +527,38 @@ class RealViewport(QOpenGLWidget):
             gxy, gcol = gizmo.arrow_triangles(self.project, o, length, self.edit.hover_axis)
             xy += list(gxy)
             col += list(gcol)
+        self._draw_triangles(fbo, w, h, xy, col)
+
+    def _draw_frame_guide(self, fbo, w, h):
+        """Darken the view outside the 4:3 picture rectangle; its border and thirds lines."""
+        lw, lh = max(self.width(), 1), max(self.height(), 1)
+        x, y, pw, ph = picture_rect(lw, lh)
+        xy, col = [], []
+
+        def rect(x0, y0, x1, y1, rgba):
+            if x1 - x0 <= 0.0 or y1 - y0 <= 0.0:
+                return
+            xy.extend([(x0, y0), (x1, y0), (x1, y1), (x0, y0), (x1, y1), (x0, y1)])
+            col.extend([rgba] * 6)
+        shade = (0.0, 0.0, 0.0, 0.45)
+        rect(0, 0, x, lh, shade)
+        rect(x + pw, 0, lw, lh, shade)
+        rect(x, 0, x + pw, y, shade)
+        rect(x, y + ph, x + pw, lh, shade)
+        edge, third = (1.0, 1.0, 1.0, 0.55), (1.0, 1.0, 1.0, 0.22)
+        t = 1.0
+        rect(x, y, x + pw, y + t, edge)
+        rect(x, y + ph - t, x + pw, y + ph, edge)
+        rect(x, y, x + t, y + ph, edge)
+        rect(x + pw - t, y, x + pw, y + ph, edge)
+        for k in (1, 2):
+            rect(x + pw * k / 3 - 0.5, y, x + pw * k / 3 + 0.5, y + ph, third)
+            rect(x, y + ph * k / 3 - 0.5, x + pw, y + ph * k / 3 + 0.5, third)
+        self._draw_triangles(fbo, w, h, xy, col)
+
+    def _draw_triangles(self, fbo, w, h, xy, col):
+        """Flat 2D triangles (widget pixels, RGBA) blended over the tone-mapped image."""
+        import moderngl
         if not xy:
             return
         lw, lh = max(self.width(), 1), max(self.height(), 1)
