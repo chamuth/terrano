@@ -124,6 +124,7 @@ Lit shade(vec3 albedo, vec3 n, vec3 p, float rough, float metal, float ao) {
     // Metallic-roughness PBR: GGX, height-correlated Smith visibility, Schlick Fresnel; sun +
     // sky/ground irradiance and reflections of the sky dome
     rough = clamp(rough, 0.04, 1.0);
+    if (!(dot(n, n) > 1e-6)) n = vec3(0.0, 0.0, 1.0);      // degenerate or NaN normal: no NaN pixels
     vec3 v = normalize(u_eye - p);
     float ndv = max(dot(n, v), 1e-3);
     vec3 f0 = mix(vec3(0.04), albedo, metal);
@@ -169,7 +170,8 @@ mat3 cotangent_frame(vec3 n, vec3 p, vec2 uv) {
 vec3 normal_mapped(vec3 n, vec3 p, vec2 uv, sampler2D map) {
     // BeamNG normal maps: DirectX convention (green down) with v increasing down the image here
     vec3 tn = texture(map, uv).xyz * 2.0 - 1.0;
-    return normalize(cotangent_frame(n, p, uv) * tn);
+    vec3 m = cotangent_frame(n, p, uv) * tn;
+    return dot(m, m) > 1e-8 ? normalize(m) : n;              // flat-grey texels, degenerate uvs
 }
 
 float frame_noise(vec2 px) {
