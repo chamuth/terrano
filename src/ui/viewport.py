@@ -31,6 +31,10 @@ class TerrainViewport(QWidget):
         self.road_edit = None
         self._edit_press = None      # (canvas pos, button) of a potential click
         self._edit_dragging = False
+        self._edit_axis = False       # dragging a gizmo arrow (rays, not terrain picks)
+        self._gizmo_origin = None     # editor-world origin of the translate gizmo, or None
+        self._gizmo_length = None
+        self._gizmo_hover = None
         self.on_click_callback = on_click_callback
         self.on_paint_callback = on_paint_callback
         
@@ -137,6 +141,16 @@ class TerrainViewport(QWidget):
             v.visible = False
             v.set_gl_state('translucent', depth_test=False)  # draw on top of the terrain
         self.show_road_overlay = True
+
+        # Translate gizmo of the selected prop (src/ui/gizmo.py): arrows X / Y / Z and a centre square
+        self.gizmo_arrows = visuals.Arrow(pos=np.zeros((2, 3), np.float32), color=(0, 0, 0, 0), width=3,
+                                          connect='segments', parent=self.view.scene, method='gl',
+                                          arrow_size=14, arrow_type='triangle_30')
+        self.gizmo_centre = visuals.Markers(parent=self.view.scene)
+        for v in (self.gizmo_arrows, self.gizmo_centre):
+            v.visible = False
+            v.set_gl_state('translucent', depth_test=False)
+            v.order = 10
 
         # Foliage overlay: one marker per instance. Drawn on top like the road overlay: the
         # scene's depth precision is too coarse for points sitting a metre above the ground.
@@ -278,6 +292,11 @@ class TerrainViewport(QWidget):
 
     def on_draw(self, event):
         """Sync gizmo camera rotation with main camera"""
+        if self._gizmo_origin is not None:          # keep the translate gizmo's size on screen
+            length = self._gizmo_screen_length()
+            if length is not None and (self._gizmo_length is None
+                                       or abs(length / self._gizmo_length - 1.0) > 0.03):
+                self._draw_gizmo()
         try:
             if hasattr(self.view.camera, 'azimuth'):
                 # Directly copy rotation parameters
@@ -315,6 +334,64 @@ class TerrainViewport(QWidget):
         self.brush_cursor.set_data(pos=pos, connect='strip')
         self.brush_cursor.visible = True
         self.canvas.update()
+
+    # --- Translate gizmo (props) ---------------------------------------------
+
+    def project(self, points):
+        """World points (n, 3) -> canvas pixels (n, 2); NaN for points behind the camera."""
+        tr = self.mesh.get_transform(map_from='visual', map_to='canvas')
+        m = np.atleast_2d(np.asarray(tr.map(np.asarray(points, np.float64)), np.float64))
+        if m.shape[1] == 4:
+            w = m[:, 3:4]
+            xy = m[:, :2] / np.where(np.abs(w) < 1e-12, 1e-12, w)
+            xy[w[:, 0] <= 0] = np.nan
+            return xy
+        return m[:, :2]
+
+    def _gizmo_screen_length(self):
+        from src.ui import gizmo
+        try:
+            return gizmo.screen_length(self.project, self._gizmo_origin)
+        except Exception:
+            return None
+
+    def set_gizmo(self, origin, hover=None):
+        """Show the translate gizmo at an editor-world point (None hides it)."""
+        self._gizmo_origin = None if origin is None else np.asarray(origin, np.float64)
+        self._gizmo_hover = hover
+        self._draw_gizmo()
+
+    def _draw_gizmo(self):
+        from src.ui import gizmo
+        o = self._gizmo_origin
+        length = self._gizmo_screen_length() if o is not None else None
+        self._gizmo_length = length
+        if o is None or length is None:
+            self.gizmo_arrows.visible = self.gizmo_centre.visible = False
+            self.canvas.update()
+            return
+        tips = gizmo.tips(o, length)
+        pos, col, arrows, acol = [], [], [], []
+        for a, tip in tips.items():
+            rgba = gizmo.HOVER if self._gizmo_hover == a else gizmo.COLORS[a]
+            pos += [o, tip]
+            col += [rgba, rgba]
+            arrows.append(np.concatenate([o + (tip - o) * 0.9, tip]))
+            acol.append(rgba)
+        self.gizmo_arrows.set_data(pos=np.asarray(pos, np.float32), color=np.asarray(col, np.float32),
+                                   connect='segments', arrows=np.asarray(arrows, np.float32))
+        self.gizmo_arrows.arrow_color = np.asarray(acol, np.float32)
+        self.gizmo_centre.set_data(pos=np.asarray([o], np.float32),
+                                   face_color=[gizmo.HOVER if self._gizmo_hover == "C" else gizmo.COLORS["C"]],
+                                   edge_color='black', size=12, symbol='square')
+        self.gizmo_arrows.visible = self.gizmo_centre.visible = True
+        self.canvas.update()
+
+    def gizmo_pick(self, canvas_pos):
+        from src.ui import gizmo
+        if self._gizmo_origin is None or self._gizmo_length is None:
+            return None
+        return gizmo.pick(canvas_pos, self.project, self._gizmo_origin, self._gizmo_length)
 
     def _canvas_ray(self, canvas_pos):
         """(origin, direction) of the camera ray through a canvas position, in world space."""
@@ -443,6 +520,16 @@ class TerrainViewport(QWidget):
         if not event.is_dragging and now - getattr(self, "_cursor_t", 0.0) > 0.05:
             self._cursor_t = now
             self.cursor_moved.emit(self.pick_terrain(event.pos, samples=256))
+        if self._edit_dragging and self.road_edit is not None and self._edit_axis:
+            self.road_edit.drag_axis(*self._canvas_ray(event.pos))
+            event.handled = True
+            return
+        if (self.road_edit is not None and not event.is_dragging and self._gizmo_origin is not None
+                and hasattr(self.road_edit, "begin_axis")):
+            hover = self.gizmo_pick(event.pos)
+            if hover != self._gizmo_hover:
+                self._gizmo_hover = hover
+                self._draw_gizmo()
         if self._edit_dragging and self.road_edit is not None:
             hit = self.pick_terrain(event.pos)
             if hit is not None:
@@ -589,6 +676,7 @@ class TerrainViewport(QWidget):
         if self.road_edit is not None:
             if self._edit_dragging:
                 self._edit_dragging = False
+                self._edit_axis = False
                 self.road_edit.end_drag()
                 self.view.camera.interactive = True
                 event.handled = True
@@ -611,6 +699,16 @@ class TerrainViewport(QWidget):
         # Road editing: a press on a handle drags it; otherwise remember it, and a release
         # without movement counts as a click (dragging still orbits/zooms the camera)
         if self.road_edit is not None and event.button in (1, 2) and not event.modifiers:
+            if event.button == 1 and hasattr(self.road_edit, "begin_axis"):
+                part = self.gizmo_pick(event.pos)
+                if part in ("X", "Y", "Z") and self.road_edit.begin_axis(part, *self._canvas_ray(event.pos)):
+                    self._edit_dragging = self._edit_axis = True
+                elif part == "C" and self.road_edit.begin_drag(None, self.pick_radius()):
+                    self._edit_dragging = True
+                if self._edit_dragging:
+                    self.view.camera.interactive = False
+                    event.handled = True
+                    return
             if event.button == 1:
                 hit = self.pick_terrain(event.pos)
                 if hit is not None and self.road_edit.begin_drag((hit[0], hit[2]), self.pick_radius()):

@@ -116,6 +116,7 @@ class PreviewScene:
     keys: dict = field(default_factory=dict)          # part -> input signature
     warnings: list = field(default_factory=list)
     deck_map: np.ndarray = None                       # (n, n) bridge deck surface height, NaN elsewhere
+    lot_rows: dict = field(default_factory=dict)      # (entity id, lot index) -> rows in `instances` (live moves)
 
     def drive_height(self, x, y):
         """Height a vehicle drives at: the terrain, or a bridge deck above it."""
@@ -168,6 +169,17 @@ def _sig(*parts):
         else:
             h.update(repr(p).encode())
     return h.hexdigest()
+
+
+def lot_terrain_signature(ent):
+    """What the terrain part reads from a Buildings / Props node: the pads it paints and grades. A prop
+    without a pad material or levelling moves without rebuilding the terrain."""
+    lots = getattr(ent, "lots", None)
+    rows = lots.to_dict() if lots is not None else []
+    graded = {id(l) for l in (ent.graded_lots() if hasattr(ent, "graded_lots") else [])}
+    keep = [r for r, l in zip(rows, lots.lots if lots is not None else [])
+            if r.get("terrain_material") or r.get("driveways") or id(l) in graded]
+    return (getattr(ent, "id", None), repr(keep))
 
 
 def _ent_sig(ent, attr, *extra):
@@ -425,19 +437,27 @@ def build_roadside(roadside_entities, terrain, catalog):
 
 
 def build_buildings(building_entities, terrain, catalog):
-    """(Instances of every lot's objects, driveway DecalRoads drawn first, under the roads)."""
+    """
+    (Instances of every lot's objects, driveway DecalRoads drawn first (under the roads),
+    {(entity id, lot index): [(index into the Instances list, row, prim pos, prim rotation, prim scale)]}:
+    where each lot's objects are, so the Real view can move a dragged prop without a rebuild).
+    """
     from src.exporters.buildings import preview_instances, building_objects
-    statics, forest = preview_instances(building_entities, terrain.size, catalog)
-    out = []
+    index = {}
+    statics, forest = preview_instances(building_entities, terrain.size, catalog, index=index)
+    out, where = [], {}
     for kind, groups in (("static", statics), ("forest", forest)):
         for ref, rows in groups.items():
+            where[(kind, ref)] = len(out)
             out.append(Instances(ref, np.array([r[0] for r in rows], np.float64),
                                  np.array([r[1] for r in rows], np.float64),
                                  np.array([r[2] for r in rows], np.float64), kind))
+    lot_rows = {key: [(where[(kind, ref)], row, pp, pr, ps) for kind, ref, row, pp, pr, ps in rows]
+                for key, rows in index.items()}
     bx = building_objects(building_entities, terrain.size, GROUP, "preview", catalog, terrain.world_heights,
                           expand=True)
     drives = [o for o in bx.objects if o.get("class") == "DecalRoad"]
-    return out, drives
+    return out, drives, lot_rows
 
 
 def build_water(water_entities, terrain):
@@ -481,7 +501,7 @@ def build_preview_scene(heightmap, size, road_entities=(), foliage_entities=(), 
     k_ter = _sig(hm, float(size), base_material, cat_id,
                  [_ent_sig(e, "road_masks", repr(e.class_params())) for e in road_entities],
                  [_ent_sig(e, "index_map", repr(e.layer_params())) for e in ground_entities],
-                 [_ent_sig(e, "lots") for e in building_entities])
+                 [lot_terrain_signature(e) for e in building_entities])
     step(0.0, "Terrain materials")
     if prev.terrain is not None and prev.keys.get("terrain") == k_ter:
         sc.terrain = prev.terrain
@@ -530,7 +550,7 @@ def build_preview_scene(heightmap, size, road_entities=(), foliage_entities=(), 
                 value = fn()
             except Exception as e:          # one broken part must not hide the rest
                 sc.warnings.append(f"{label}: {e}")
-                value = ([], []) if name in ("roads", "buildings") else []
+                value = ([], []) if name == "roads" else ([], [], {}) if name == "buildings" else []
         setattr(sc, "_part_" + name, value)
         sc.keys[name] = key
     sc.decals, sc.meshroads = sc._part_roads
@@ -540,6 +560,9 @@ def build_preview_scene(heightmap, size, road_entities=(), foliage_entities=(), 
     elif sc.meshroads:
         sc.deck_map = deck_heights(sc.meshroads, t)
     sc.instances = list(sc._part_foliage) + list(sc._part_roadside) + list(sc._part_buildings[0])
+    offset = len(sc._part_foliage) + len(sc._part_roadside)
+    sc.lot_rows = {k: [(offset + i, row, pp, pr, ps) for i, row, pp, pr, ps in rows]
+                   for k, rows in sc._part_buildings[2].items()}
     sc.water = sc._part_water
     sc.grass = sc._part_grass
     step(1.0, "Scene ready")

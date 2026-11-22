@@ -214,20 +214,35 @@ def regrade_lots(heightmap, size, building_entities, road_entities, road_masks=N
     return hm
 
 
-def preview_instances(building_entities, size, catalog=None):
-    """{shape path: [(pos, rows, scale)]} and {forest item: [...]} of every lot, prefabs expanded."""
+def lot_instance_row(pos, R, s, prim_pos, prim_rot, prim_scale):
+    """(position, row-major rotation, scale) of one object of a lot placed at pos / R / scale s."""
+    return (pos + R.T @ (np.asarray(prim_pos, float) * s), (np.asarray(prim_rot, float) @ R).ravel(),
+            np.asarray(prim_scale, float) * s)
+
+
+def preview_instances(building_entities, size, catalog=None, index=None):
+    """
+    {shape path: [(pos, rows, scale)]} and {forest item: [...]} of every lot, prefabs expanded.
+    index: a dict filled with {(entity id, lot index): [(kind, ref, row, prim pos, prim rotation,
+    prim scale)]}, so a lot's rows can be moved later (the Real view's live prop drags).
+    """
     from src.settlements.lots import expand as expand_lot
     statics, forest = {}, {}
     for ent in building_entities:
         lots = getattr(ent, "lots", None)
-        for lot in (lots.lots if lots is not None else []):
+        for li, lot in enumerate(lots.lots if lots is not None else []):
             t = resolve(lot, catalog)
             if t is None:
                 continue
             pos, R = lot_world(lot, size)
             s = float(getattr(lot, "scale", 1.0))
             for prim in expand_lot(t, catalog):
-                row = (pos + R.T @ (prim["pos"] * s), (prim["rotation"] @ R).ravel(),
-                       np.asarray(prim["scale"], float) * s)
-                (statics if prim["kind"] == "shape" else forest).setdefault(prim["ref"], []).append(row)
+                row = lot_instance_row(pos, R, s, prim["pos"], prim["rotation"], prim["scale"])
+                kind = "static" if prim["kind"] == "shape" else "forest"
+                group = (statics if kind == "static" else forest).setdefault(prim["ref"], [])
+                if index is not None:
+                    index.setdefault((getattr(ent, "id", None), li), []).append(
+                        (kind, prim["ref"], len(group), np.asarray(prim["pos"], float),
+                         np.asarray(prim["rotation"], float), np.asarray(prim["scale"], float)))
+                group.append(row)
     return statics, forest
