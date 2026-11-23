@@ -3,7 +3,7 @@ import os
 import numpy as np
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QDockWidget, QStatusBar, QLabel, QProgressBar, QWidget,
                              QMenuBar, QMenu, QInputDialog, QMessageBox, QDialog, QListWidget, QDialogButtonBox, QVBoxLayout, QPushButton,
-                             QToolBar, QUndoView, QTreeWidget, QTreeWidgetItem)
+                             QToolBar, QUndoView, QTreeWidget, QTreeWidgetItem, QSplitter)
 from PyQt6.QtCore import Qt, QTimer, QSettings, QSize, QUrl
 from PyQt6.QtGui import QAction, QActionGroup, QUndoStack, QKeySequence, QDesktopServices
 
@@ -112,10 +112,7 @@ class EditorWindow(QMainWindow):
 
     def init_ui(self):
         # 1. Dock Viewports (No Central Widget)
-        self.setCentralWidget(QWidget()) # Dummy central widget, or None if allowing docks to fill
-        # Ideally, we want Docks to take up space.
-        # Using a dummy central widget with 0 size often helps QMainWindow logic.
-        self.centralWidget().hide() # Hide it so docks fill space
+        # The viewports are the central widget (3D | 2D in a splitter); every other panel docks around them
         self.setDockNestingEnabled(True)
         # Side panels run the full window height; viewports and the asset browser sit between them
         for corner, area in ((Qt.Corner.TopLeftCorner, Qt.DockWidgetArea.LeftDockWidgetArea),
@@ -124,9 +121,7 @@ class EditorWindow(QMainWindow):
                              (Qt.Corner.BottomRightCorner, Qt.DockWidgetArea.RightDockWidgetArea)):
             self.setCorner(corner, area)
 
-        # 3D Viewport Dock
-        self.dock_viewport_3d = QDockWidget("3D Scene", self)
-        self.dock_viewport_3d.setObjectName("Viewport3D")
+        # 3D Scene
         self.viewport_3d = TerrainViewport(self.render_data, on_paint_callback=self.on_paint)
         self.road_editor = RoadEditController(self.undo_stack, self.refresh_road_overlay)
         from src.ui.site_editor import SiteEditController
@@ -137,7 +132,7 @@ class EditorWindow(QMainWindow):
                                               on_live=self._prop_live)
         self.prop_editor.height_fn = self.viewport_3d.terrain_height
         self.active_editor = None         # road_editor, site_editor or prop_editor while editing
-        # The dock holds a mode toolbar over a stack: the editor view and the (lazily created) Real preview
+        # A mode toolbar over a stack: the editor view and the (lazily created) Real preview
         from PyQt6.QtWidgets import QStackedWidget
         self.view_stack = QStackedWidget()
         self.view_stack.addWidget(self.viewport_3d)
@@ -149,25 +144,25 @@ class EditorWindow(QMainWindow):
         scene_layout.setSpacing(0)
         scene_layout.addWidget(self._build_view_toolbar())
         scene_layout.addWidget(self.view_stack, 1)
-        self.dock_viewport_3d.setWidget(scene_box)
-        self.dock_viewport_3d.setMinimumSize(0, 0)
-        self.addDockWidget(Qt.DockWidgetArea.TopDockWidgetArea, self.dock_viewport_3d)
+        self.scene_box = scene_box
 
-        # 2D Viewport Dock
-        self.dock_viewport_2d = QDockWidget("2D Heightmap", self)
-        self.dock_viewport_2d.setObjectName("Viewport2D")
-        # Ensure HeightmapViewport accepts callback (Update class separately)
+        # 2D Heightmap
         try:
              self.viewport_2d = HeightmapViewport(self.render_data, on_paint_callback=self.on_paint)
         except TypeError:
              self.viewport_2d = HeightmapViewport(self.render_data)
 
-        self.dock_viewport_2d.setWidget(self.viewport_2d)
-        self.dock_viewport_2d.setMinimumSize(0, 0)
-        self.addDockWidget(Qt.DockWidgetArea.TopDockWidgetArea, self.dock_viewport_2d)
-
-        # Split them side-by-side
-        self.splitDockWidget(self.dock_viewport_3d, self.dock_viewport_2d, Qt.Orientation.Horizontal)
+        self.view_splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.view_splitter.setObjectName("ViewSplitter")
+        self.view_splitter.setChildrenCollapsible(False)
+        for w in (scene_box, self.viewport_2d):
+            w.setMinimumSize(120, 80)
+            self.view_splitter.addWidget(w)
+        self.view_splitter.setSizes([1000, 1000])
+        self.setCentralWidget(self.view_splitter)
+        # Window menu toggles for the two views (they aren't docks)
+        self.act_show_3d = self._view_toggle("3D Scene", "viewport_3d", scene_box)
+        self.act_show_2d = self._view_toggle("2D Heightmap", "viewport_2d", self.viewport_2d)
 
         # 2. Hierarchy (Dock Left)
         self.dock_hierarchy = QDockWidget("Component Browser", self)
@@ -243,8 +238,7 @@ class EditorWindow(QMainWindow):
         self.tabifyDockWidget(self.dock_resources, self.dock_history)
         self.dock_hierarchy.raise_()
 
-        for dock, glyph in ((self.dock_viewport_3d, "viewport_3d"), (self.dock_viewport_2d, "viewport_2d"),
-                            (self.dock_hierarchy, "hierarchy"), (self.dock_inspector, "properties"),
+        for dock, glyph in ((self.dock_hierarchy, "hierarchy"), (self.dock_inspector, "properties"),
                             (self.dock_export, "export"), (self.dock_level_media, "camera"),
                             (self.dock_resources, "preset"),
                             (self.dock_assets, "library"), (self.dock_history, "history")):
@@ -290,6 +284,7 @@ class EditorWindow(QMainWindow):
         self.resizeDocks([self.dock_hierarchy, self.dock_inspector], [300, 400], Qt.Orientation.Horizontal)
         self.resizeDocks([self.dock_assets], [280], Qt.Orientation.Vertical)
         self._default_state = self.saveState()
+        self._default_views = self._views_state()
 
         # 6. Restore Session
         state = self.settings.value("window/state")
@@ -298,6 +293,7 @@ class EditorWindow(QMainWindow):
             self.restoreState(state)
             self.restoreGeometry(geom)
             self._place_new_docks(state)
+            self._restore_views(self._load_views("window"))
 
     def _place_new_docks(self, state):
         """Docks added after a saved layout was made (missing from its state) go to their default
@@ -310,6 +306,39 @@ class EditorWindow(QMainWindow):
             self.dock_level_media.setFloating(False)
             self.tabifyDockWidget(self.dock_export, self.dock_level_media)
             self.dock_inspector.raise_()
+
+    # --- Central views (3D Scene | 2D Heightmap splitter) ---
+
+    def _view_toggle(self, text, glyph, widget):
+        act = QAction(icons.icon(glyph), text, self)
+        act.setCheckable(True)
+        act.setChecked(True)
+        act.toggled.connect(widget.setVisible)
+        return act
+
+    def _views_state(self):
+        """(splitter sizes state, which views are shown) for layouts and Reset Layout."""
+        return (self.view_splitter.saveState(),
+                "".join("1" if a.isChecked() else "0" for a in (self.act_show_3d, self.act_show_2d)))
+
+    def _restore_views(self, views):
+        if not views:
+            return
+        splitter, shown = views
+        if splitter:
+            self.view_splitter.restoreState(splitter)
+        if shown and len(shown) == 2:
+            self.act_show_3d.setChecked(shown[0] == "1")
+            self.act_show_2d.setChecked(shown[1] == "1")
+
+    def _save_views(self, prefix):
+        splitter, shown = self._views_state()
+        self.settings.setValue(f"{prefix}/views", splitter)
+        self.settings.setValue(f"{prefix}/views_shown", shown)
+
+    def _load_views(self, prefix):
+        splitter = self.settings.value(f"{prefix}/views")
+        return (splitter, str(self.settings.value(f"{prefix}/views_shown", "11"))) if splitter else None
 
     def _action(self, text, glyph=None, slot=None, shortcut=None, tip=None, checkable=False):
         act = QAction(text, self)
@@ -440,11 +469,13 @@ class EditorWindow(QMainWindow):
             act.setToolTip(f"{text} ({keys})" if keys else text)
 
     def _docks(self):
-        return (self.dock_viewport_3d, self.dock_viewport_2d, self.dock_hierarchy, self.dock_inspector,
+        return (self.dock_hierarchy, self.dock_inspector,
                 self.dock_export, self.dock_level_media, self.dock_resources, self.dock_history, self.dock_assets)
 
     def update_window_menu(self):
         self.window_menu.clear()
+        self.window_menu.addAction(self.act_show_3d)
+        self.window_menu.addAction(self.act_show_2d)
         for dock in self._docks():
             self.window_menu.addAction(dock.toggleViewAction())
         tb = self.main_toolbar.toggleViewAction()
@@ -467,6 +498,7 @@ class EditorWindow(QMainWindow):
         self.restoreState(self._default_state)
         for dock in self._docks():
             dock.show()
+        self._restore_views(self._default_views)
         self.main_toolbar.show()
         self.dock_hierarchy.raise_()
         self.dock_inspector.raise_()
@@ -489,6 +521,7 @@ class EditorWindow(QMainWindow):
         # 2. Save State
         self.settings.setValue(f"layouts/{name}/state", self.saveState())
         self.settings.setValue(f"layouts/{name}/geometry", self.saveGeometry())
+        self._save_views(f"layouts/{name}")
 
         self.status_label.setText(f"Layout '{name}' saved.")
 
@@ -500,6 +533,7 @@ class EditorWindow(QMainWindow):
             self.restoreState(state)
             self.restoreGeometry(geom)
             self._place_new_docks(state)
+            self._restore_views(self._load_views(f"layouts/{name}"))
             self.status_label.setText(f"Layout '{name}' loaded.")
         else:
             self.status_label.setText(f"Error loading layout '{name}'.")
@@ -1544,6 +1578,7 @@ class EditorWindow(QMainWindow):
         # Save Session State
         self.settings.setValue("window/state", self.saveState())
         self.settings.setValue("window/geometry", self.saveGeometry())
+        self._save_views("window")
         event.accept()
 
     # --- Project Management Slots ---
@@ -1926,6 +1961,10 @@ class ManageLayoutsDialog(QDialog):
 
             self.settings.setValue(f"layouts/{new_name}/state", state)
             self.settings.setValue(f"layouts/{new_name}/geometry", geom)
+            for key in ("views", "views_shown"):
+                value = self.settings.value(f"layouts/{old_name}/{key}")
+                if value is not None:
+                    self.settings.setValue(f"layouts/{new_name}/{key}", value)
 
             self.settings.remove(f"layouts/{old_name}")
 

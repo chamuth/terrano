@@ -5,6 +5,15 @@ description: What changed in each Terrano release.
 
 Downloads for every version are on the [GitHub releases page](https://github.com/chamuth/terrano/releases).
 
+## 0.1.1
+
+A bug-fix release.
+
+- **Layout:** the 3D Scene and 2D Heightmap now fill the middle of the window, side by side, as one fixed area instead of two docks. Drag the bar between them to resize them, and show or hide each from the **Window** menu. Their split and visibility are saved with the window, with named layouts and by **Reset Layout**.
+- **Fixed:** the panels no longer resize by themselves. While BeamNG assets were being indexed, the side panels kept widening and the viewports kept shrinking for several seconds after the editor started or after **Reset Layout**.
+
+Layouts saved with 0.1.0 still load; the views start at the default split.
+
 ## 0.1.0 — first release
 
 The first public build of Terrano. Expect rough edges, and please report bugs in [GitHub Issues](https://github.com/chamuth/terrano/issues).
