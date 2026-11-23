@@ -3,10 +3,10 @@ interchanges)."""
 import os
 import unittest
 
-os.environ.setdefault("TERRANO_NO_CUDA", "1")
 
 import numpy as np
 
+from src.core.backend import to_device, to_cpu
 from src.core.road_entity import RoadNetworkEntity
 from src.core.roads import (Road, RoadNetwork, parse_classes, taper_widths, flare_extra, road_params,
                             ROAD_CLASSES, class_rank)
@@ -31,8 +31,9 @@ def build(**props):
     for k, v in props.items():
         ent.set_property(k, v)
     hm = terrain()
-    out = hm.copy()
-    ent.on_process(out, None, SIZE)
+    dev = to_device(hm.copy())
+    ent.on_process(dev, None, SIZE)
+    out = np.asarray(to_cpu(dev))
     return ent, hm, out
 
 
@@ -241,8 +242,9 @@ class TestTransitions(unittest.TestCase):
         ent.set_property("A+ Enabled", True)
         ent.set_property("A+ Spurs", 1)
         ent.set_property("Seed", 6)
-        out = hm.copy()
-        ent.on_process(out, None, 4000.0)
+        dev = to_device(hm.copy())
+        ent.on_process(dev, None, 4000.0)
+        out = np.asarray(to_cpu(dev))
         net, classes = ent.network, ent.class_params()
         tails = [r for r in net.roads if r.cls == "A" and r.start_kind == "continue"]
         self.assertEqual(len(tails), 1)
@@ -269,6 +271,100 @@ class TestTransitions(unittest.TestCase):
         near_end = cKDTree(med.xz).query(spur.points[-1])[0]
         self.assertGreater(near_end, 0.5 * spur.taper_end[1])
         self.assertGreaterEqual(len(res.categories["Narrowing Signs"]), 1)
+
+
+class TestInterchanges(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.ent, cls.hm, cls.carved = build()
+        cls.net, cls.classes = cls.ent.network, cls.ent.class_params()
+        cls.hw_i = next(i for i, r in enumerate(cls.net.roads) if r.cls == "A+")
+        cls.hw = cls.net.roads[cls.hw_i]
+
+    def test_diamond_built(self):
+        jn = [j for j in self.net.junctions if j.kind == "interchange"]
+        self.assertEqual(len(jn), 1)
+        roads = [self.net.roads[k] for k in jn[0].roads]
+        self.assertEqual(roads[0].cls, "A+")
+        crossing = roads[1]
+        ramps = roads[2:]
+        self.assertEqual(crossing.source, "interchange")
+        self.assertEqual(len(ramps), 4)
+        self.assertEqual(sorted(r.meta["direction"] for r in ramps), ["off", "off", "on", "on"])
+        for r in ramps:
+            self.assertTrue(r.one_way)
+            self.assertEqual(r.kind, "ramp")
+            if r.meta["direction"] == "off":
+                self.assertEqual((r.start_join, r.join_road), (self.hw_i, jn[0].roads[1]))
+            else:
+                self.assertEqual((r.start_join, r.join_road), (jn[0].roads[1], self.hw_i))
+            seg = np.linalg.norm(np.diff(r.points, axis=0), axis=1)
+            grade = np.abs(np.diff(r.heights)) / np.maximum(seg, 1e-9)
+            self.assertLessEqual(grade.max(), self.classes["A"].max_grade + 1e-6)
+            # the ramp's width tapers from nothing where it meets the carriageway
+            w = r.widths
+            self.assertLess(float(w[0] if r.meta["direction"] == "off" else w[-1]), 0.5)
+
+    def test_crossing_bridges_the_highway(self):
+        jn = next(j for j in self.net.junctions if j.kind == "interchange")
+        crossing = self.net.roads[jn.roads[1]]
+        self.assertTrue(crossing.bridges)
+        from scipy.spatial import cKDTree
+        d, k = cKDTree(self.hw.points).query(crossing.points)
+        c = int(np.argmin(d))
+        ip = self.ent.interchange_params()
+        clearance = crossing.heights[c] - self.hw.heights[k[c]]
+        self.assertGreaterEqual(clearance, ip.clearance + ip.deck_depth - 0.05)
+        a, b = crossing.bridges[0]
+        self.assertTrue(a <= c <= b)
+        decks = beamng.bridge_meshroads(self.net, SIZE, self.classes, "g", self.ent.bridge_params(),
+                                        self.ent.bridge_materials())
+        self.assertTrue(any(f"_{jn.roads[1]}_bridge" in m["name"] for m in decks))
+
+    def test_lower_classes_keep_off_the_highway(self):
+        from src.core.road_junctions import _segment_crossings
+        for i, r in enumerate(self.net.roads):
+            if r.cls == "A+" or r.kind == "ramp" or r.source == "interchange":
+                continue
+            self.assertNotEqual(r.join_road, self.hw_i, "only ramps meet the highway")
+            self.assertNotEqual(r.start_join, self.hw_i)
+            self.assertFalse(_segment_crossings(r.points, self.hw.points), f"road {i} crosses the highway")
+
+    def test_ai_ramps_share_carriageway_nodes(self):
+        ai = beamng.ai_roads(self.net, SIZE, self.classes, "g", beamng.BeamNGExportOptions())
+        jn = next(j for j in self.net.junctions if j.kind == "interchange")
+        lanes = [a for a in ai if "_A+_" in a["name"]]
+        cross = [a for a in ai if a["name"].endswith(f"_A_{jn.roads[1]}")][0]
+        nodes = lambda a: {tuple(np.round(n[:2], 2)) for n in a["nodes"]}  # noqa: E731
+        lane_nodes = set().union(*[nodes(a) for a in lanes])
+        for k in jn.roads[2:]:
+            ramp = [a for a in ai if a["name"].endswith(f"_A_{k}")][0]
+            self.assertTrue(ramp["oneWay"])
+            first, last = tuple(np.round(ramp["nodes"][0][:2], 2)), tuple(np.round(ramp["nodes"][-1][:2], 2))
+            if self.net.roads[k].meta["direction"] == "off":
+                self.assertIn(first, lane_nodes)
+                self.assertIn(last, nodes(cross))
+            else:
+                self.assertIn(first, nodes(cross))
+                self.assertIn(last, lane_nodes)
+
+    def test_barriers_open_at_ramps_and_gores_drawn(self):
+        res = place_roadside(self.carved, SIZE, [self.ent], RoadsideEntity().category_params())
+        side = res.categories["Highway Barriers"]
+        from src.core.roadside import _RoadGeom
+        geom = _RoadGeom(self.hw, road_params(self.hw, self.classes))
+        # no highway barrier inside a gap, on its side (ramps' own barriers lie farther out)
+        from src.core.roads import nearest_on_polyline
+        for s0, s1, sd in self.hw.barrier_gaps:
+            mid = 0.5 * (s0 + s1)
+            q, _t, n, _h, _b = geom.at([mid])
+            spot = q[0] + n[0] * sd * (geom.edge_at([mid])[0] + 0.5 - geom.shoulder)
+            self.assertGreater(np.min(np.linalg.norm(side.xz - spot, axis=1)), 1.0)
+        decals = beamng.decal_roads(self.net, SIZE, self.classes, "g", beamng.BeamNGExportOptions(),
+                                    self.ent.marking_materials())
+        gores = [d for d in decals if d["name"].endswith("_gore")]
+        self.assertEqual(len(gores), 4)
+        self.assertTrue(all(d["material"] == "italy_road_markings_zebra_diagonal" for d in gores))
 
 
 if __name__ == "__main__":

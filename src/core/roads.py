@@ -209,8 +209,11 @@ class Road:
     # Bridge spans forced by the layout (an overpass): [(s0, s1)] arc length (m) from the start
     forced_bridges: list = field(default_factory=list)
     # Arc-length ranges (m) where roadside barriers stop (ramp tapers, junction mouths): [(s0, s1, side)]
-    # with side +1 left / -1 right of travel / 0 both
+    # with side +1 left / -1 right of travel / 0 both / 2 the median
     barrier_gaps: list = field(default_factory=list)
+    # Kind-specific layout data (ramps: where they run alongside their highway, the gore; rings: the
+    # centre and radius)
+    meta: dict = field(default_factory=dict)
 
     def length(self):
         return float(np.sum(np.linalg.norm(np.diff(self.points, axis=0), axis=1)))
@@ -224,6 +227,7 @@ class Road:
             setattr(out, name, None if v is None else np.array(v, copy=True))
         for name in ("bridges", "mud", "height_floor", "forced_bridges", "barrier_gaps"):
             setattr(out, name, list(getattr(self, name)))
+        out.meta = dict(self.meta)
         return out
 
 
@@ -344,10 +348,43 @@ def taper_widths(road, base, s=None):
         w_end, length = float(spec[0]), max(float(spec[1]), 1e-6)
         k = _smooth01(dist / length)        # 0 at the end, 1 a taper length in
         w = np.where(dist < length, w_end + (w - w_end) * k, w)
-    for radius, dist in ((road.flare_start, s), (road.flare_end, total - s)):
+    for spec, dist in ((road.flare_start, s), (road.flare_end, total - s)):
+        # a radius, or (radius, inset): the mouth's corners start `inset` m back from the end (the end
+        # lies on the parent's centreline; the corners round off at its edge)
+        radius, inset = (spec if isinstance(spec, (tuple, list)) else (spec, 0.0)) if spec else (0.0, 0.0)
         if radius and radius > 0:
-            w = w + flare_extra(dist, float(radius))
+            w = w + flare_extra(np.maximum(dist - float(inset), 0.0), float(radius))
     return np.maximum(w, 0.0)
+
+
+def set_junction_flares(network, classes):
+    """Rounded corners at T-junction mouths: a road joining another (its end on the side of it) widens
+    over its class's Corner Radius into fillets meeting the parent's edge. Not onto divided roads (only
+    ramps meet them) nor for ramps and rings."""
+    for road in network.roads:
+        road.flare_start = road.flare_start if road.kind != "road" else 0.0
+        road.flare_end = road.flare_end if road.kind != "road" else 0.0
+    for road in network.roads:
+        if road.kind != "road" or road.cls not in classes:
+            continue
+        r = float(getattr(classes[road.cls], "corner_radius", 0.0) or 0.0)
+        if r <= 0:
+            continue
+        for attr, j, kind in (("flare_end", road.join_road, road.join_kind),
+                              ("flare_start", road.start_join, road.start_kind)):
+            if j is None or kind != "T" or not (0 <= j < len(network.roads)):
+                continue
+            parent = network.roads[j]
+            if parent.cls not in classes or getattr(classes[parent.cls], "divided", False):
+                continue
+            pp = road_params(parent, classes)
+            # no wider than the road is long; roundabout entries flare less (the ring curves away)
+            length = road.length()
+            rr = min(r, 0.3 * max(length - pp.width / 2.0, 0.0))
+            if parent.kind == "ring":
+                rr = min(rr, 0.35 * float(parent.meta.get("radius", 18.0)))
+            if rr > 0.5:
+                setattr(road, attr, (rr, pp.width / 2.0))
 
 
 def road_widths(road, classes):
@@ -402,6 +439,12 @@ def apply_tapers(network, classes):
     for road in network.roads:
         if road.cls not in classes or len(road.points) < 2:
             road.widths = None
+            continue
+        prof = road.meta.get("width_profile") if road.meta else None
+        if prof is not None:
+            # widths the layout drew along the road (ramp tapers), by arc length
+            s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(road.points, axis=0), axis=1))])
+            road.widths = np.interp(s, np.asarray(prof[0]), np.asarray(prof[1]))
             continue
         road.widths = taper_widths(road, road_params(road, classes).width)
 
