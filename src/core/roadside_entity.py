@@ -13,6 +13,9 @@ BEND_LEFT_SHAPE = "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_war
 BEND_RIGHT_SHAPE = "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_warn_bend_r.dae"
 HIGHWAY_RAIL_SHAPE = "/art/shapes/objects/italy_guardrails_basic.dae"
 NARROWS_SHAPE = "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_warn_road_narrows.dae"
+JUNCTION_LEFT_SHAPE = "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_junction_left.dae"
+JUNCTION_RIGHT_SHAPE = "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_junction_right.dae"
+ROUNDABOUT_SHAPE = "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_roundabout.dae"
 MEDIAN_SHAPE = "/art/shapes/objects/jerseybarrier_3m.dae"
 
 # prefix, enabled, classes, numeric fields {attr: (label, default, min, max)}, object slots [(label, default)]
@@ -62,6 +65,13 @@ SPEC = {
         "advance": ("Advance", 100.0, 5.0, 1000.0),
         "offset": ("Offset", 1.0, 0.0, 20.0),
     }, [("Object", NARROWS_SHAPE)]),
+    # Warnings on main roads before side roads join them, give-way signs at the side roads' mouths, a
+    # roundabout sign on each approach (Road Architect's junction signs)
+    "Junction Signs": ("Junction Sign", True, "A", {
+        "advance": ("Advance", 60.0, 5.0, 500.0),
+        "offset": ("Offset", 1.0, 0.0, 20.0),
+    }, [("Left Object", JUNCTION_LEFT_SHAPE), ("Right Object", JUNCTION_RIGHT_SHAPE), ("Give-way Object", ""),
+        ("Roundabout Object", ROUNDABOUT_SHAPE)]),
 }
 
 # Yaw Offset defaults that differ from 0 (models whose length runs along their Y axis)

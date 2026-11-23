@@ -184,6 +184,24 @@ Things to try:
 - Farmland is a Mask feature: the Fields ground cover paints crops only on the farms' fields.
 - Look at it in the Real view, or File > Create BeamNG Level to drive through it.
 
+## Interstate (highways and junctions)
+
+![Interstate (highways and junctions)](../../assets/examples/Interstate.jpg)
+
+Open rolling country crossed by an A+ highway: a dual carriageway with continuous barriers and a median barrier, laid out like BeamNG's Road Architect highway profile. A second highway (a spur) comes in from the map edge and narrows into a main road. The other roads meet the highways only at diamond interchanges (a bridge over the highway and four ramps with tapers and gores). The A and B roads have flared T-junctions with give-way lines, crossroads where side roads meet opposite each other, and roundabouts at some junctions on level ground.
+
+`Interstate/Interstate.terrano`: 6 km map at 1024x1024, heights -71 to 63 m.
+
+Generates: 42 river segments, 11 lakes, 0 swamp pools; 67 roads (A 27.3 km, B 7.5 km, C 8.3 km), 12 bridges; 2 highways (8.7 km), 2 interchanges, 8 ramps; 0 crossroads, 2 roundabouts; road widths A 7-9 m, B 5-6 m, C 2.5-3.5 m; 269,719 trees, shrubs and plants; 4,260 rocks (814 boulders); 2 towns; 3 villages; 8 farmsteads; 243 building lots (2 fuel stations and services); roadside: 147 guardrails, 944 poles, 93 curve signs, 89 junction lamps, 6140 highway barriers, 2850 median barrier, 3 narrowing signs, 101 junction signs.
+
+Things to try:
+
+- Road Network > A+ Roads (Highway): Lanes per Direction, Median Width and the shoulders shape the carriageways; A+ Spurs adds highways that end in a lane-drop taper (Taper Length).
+- Interchanges > Interchange Spacing decides how many diamonds each highway gets; Interchange Clearance the height of the crossing road's bridge.
+- Junctions > Roundabouts % turns that share of the level A/A and A/B junctions into roundabouts; Crossroads Snap merges side roads arriving opposite each other.
+- Roadside > Highway Barriers / Median Barrier / Narrowing Signs / Junction Signs dress them.
+- Look at an interchange in the Real view, or File > Create BeamNG Level and drive the ramps: the AI drives each carriageway one way.
+
 ## Sri Lankan Lowlands (custom trees)
 
 ![Sri Lankan Lowlands (custom trees)](../../assets/examples/Sri_Lankan_Lowlands.jpg)

@@ -22,7 +22,7 @@ from scipy import ndimage as sp_ndimage
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
 
-from src.core.roads import (Road, Destination, RoadNetwork, world_to_pixel, pixel_to_world,
+from src.core.roads import (Road, Destination, RoadNetwork, Junction, world_to_pixel, pixel_to_world,
                             resample_polyline, spline_through, nearest_on_polyline,
                             value_at_param, road_params, ROAD_CLASSES, class_rank)
 
@@ -279,6 +279,9 @@ class _Network:
         self.roads = []
         self.junctions = []
         self.used_ends = set()      # (road index, "start"/"end") ends another road continues from
+        self.blocked = None         # bool grid: cells lower classes may neither cross nor join (highways)
+        self.crossroads_snap = 0.0  # m: a T this close to one on the other side of its road meets it there
+        self.x_used = set()         # roads already part of a crossroads
 
     def cells(self):
         return np.flatnonzero(self.owner.ravel() != -1)
@@ -369,8 +372,11 @@ def _group_switchbacks(rc, graph, R, leg_moves):
 
 
 def _search(graph, net, cancel):
-    """Multi-source Dijkstra from the network: (dist, pred) over all cells, or None without a network."""
+    """Multi-source Dijkstra from the network: (dist, pred) over all cells, or None without a network.
+    Cells in `net.blocked` (a highway's corridor, its ramps and interchange cores) are no sources."""
     sources = net.cells()
+    if net.blocked is not None and sources.size:
+        sources = sources[~net.blocked.ravel()[sources]]
     if sources.size == 0:
         return None
     cancel()
@@ -396,8 +402,8 @@ def _route(graph, net, dest, cls, params, cancel, search=None, finish=True):
     if search is None:
         return None
     dist, pred = search
-    if not np.isfinite(dist[target]):
-        return None
+    if not np.isfinite(dist[target]) or dist[target] >= 0.5 * BLOCKED_COST * grid.cell:
+        return None     # unreachable, or only across a highway
     path = [target]
     while pred[path[-1]] >= 0:
         path.append(int(pred[path[-1]]))
@@ -527,18 +533,60 @@ def _attach(net, road, cont, classes, free_start=False, source="auto"):
                 if free_start:
                     cont.start.add(index)
                 return index
-    index = net.add_road(Road(road.cls, _finish_geometry(road.points, params, net.grid), source=source,
+    pts = road.points
+    other = _crossroads_partner(net, j, pts) if j is not None and j >= 0 else None
+    if other is not None:
+        # A crossroads: meet the T on the other side of the parent at the same point
+        q = net.roads[other].points[-1]
+        keep = np.hypot(*(pts - q).T) > net.crossroads_snap
+        keep[0] = True
+        pts = np.vstack([pts[keep], q[None]])
+    index = net.add_road(Road(road.cls, _finish_geometry(pts, params, net.grid), source=source,
                               join_road=j))
+    if other is not None:
+        net.x_used.update({other, index})
+        net.junctions.append(Junction("X", (float(q[0]), float(q[1])), [j, other, index]))
     if free_start:
         cont.start.add(index)
     return index
+
+
+def _crossroads_partner(net, j, pts):
+    """A road T-joining road j on the opposite side within net.crossroads_snap m of where `pts` (a raw
+    route, ending on j) meets it, not yet part of a crossroads, else None."""
+    if net.crossroads_snap <= 0 or len(pts) < 3:
+        return None
+    owner = net.roads[j]
+    if owner.kind != "road" or owner.cls == "A+":
+        return None
+    q = pts[-1]
+    _jp, param = nearest_on_polyline(owner.points, q)
+    k = int(np.clip(np.floor(param), 0, len(owner.points) - 2))
+    t = owner.points[k + 1] - owner.points[k]
+
+    def side(p_from, p_end):
+        v = p_from - p_end
+        return np.sign(t[0] * v[1] - t[1] * v[0])
+    back = pts[max(len(pts) - 4, 0)]
+    mine = side(back, q)
+    best, best_d = None, net.crossroads_snap
+    for i, r in enumerate(net.roads):
+        if r.join_road != j or r.join_kind != "T" or r.kind != "road" or i in net.x_used or len(r.points) < 3:
+            continue
+        d = float(np.hypot(*(r.points[-1] - q)))
+        if d < best_d and side(r.points[max(len(r.points) - 4, 0)], r.points[-1]) == -mine:
+            best, best_d = i, d
+    return best
 
 
 def _open_end(net, j, q, reach, cls):
     """"start"/"end" if road j has an open end (no junction there, not a settlement gate) within
     `reach` of q that a road of class `cls`, one class below it, may carry on from; else None."""
     owner = net.roads[j]
-    if owner.kind != "road" or class_rank(cls) - class_rank(owner.cls) != 1 or owner.source == "settlement":
+    # one class below; or the same class carrying on an interchange's crossing road or a spur's A road
+    step = class_rank(cls) - class_rank(owner.cls)
+    if owner.kind != "road" or owner.source == "settlement" or \
+            not (step == 1 or (step == 0 and owner.source in ("interchange", "highway"))):
         return None
     edge = net.grid.size / 2.0 - 3.0 * net.grid.cell      # ends on the map edge lead off the map
     for end, joined, p in (("start", owner.start_join, owner.points[0]), ("end", owner.join_road, owner.points[-1])):
@@ -699,6 +747,7 @@ SPUR_TAIL = (300.0, 900.0)     # m: the last part of a spur (min, max) is an A r
 
 
 SPUR_CLEARANCE = 600.0      # m: spur targets at least this far from existing highways
+SPUR_MIN_INSET = 1200.0     # m: ... and this far inside the map edge (at most 30% of the map)
 
 
 def _blocked_by(grid, roads, margin):
@@ -729,8 +778,22 @@ def highway_spurs(grid, params, count, seed, targets, avoid=(), cancel=_noop, hi
     edges = _edge_cells(R)
     used = [np.asarray(grid.world_to_cell(np.asarray(p)), float) for p in avoid]
     half = grid.size / 2.0
+    targets = list(targets)
+    inset = min(SPUR_MIN_INSET, 0.3 * grid.size)
+    # Without a destination far enough inside the map, the spur heads for the most central suitable spot
+    # away from the highways (its A road then stays open there for the network to carry on from)
+    if not any(half - np.abs(np.asarray(t)).max() >= inset for t in targets):
+        score = _suitability(grid, "A")
+        rr, cc = np.meshgrid(np.arange(R), np.arange(R), indexing="ij")
+        xz = grid.cell_to_world(np.stack([rr, cc], axis=-1).astype(float))
+        central = np.clip((half - np.abs(xz).max(axis=-1) - inset) / max(half - inset, 1.0), 0.0, 1.0)
+        score = score * central * (1.0 if far is None else ~far)
+        if score.max() > 0:
+            k = int(np.argmax(score))
+            targets.append(tuple(grid.cell_to_world(np.array([k // R, k % R], float))))
     # Most central targets first (a spur from the edge to a destination near the edge is pointless)
     order = sorted(range(len(targets)), key=lambda k: -(half - np.abs(np.asarray(targets[k])).max()))
+    order = [k for k in order if half - np.abs(np.asarray(targets[k])).max() >= inset]
     if far is not None:
         order = [k for k in order if not far[tuple(grid.world_to_cell(np.asarray(targets[k])))]]
     out = []
@@ -769,7 +832,8 @@ def highway_spurs(grid, params, count, seed, targets, avoid=(), cancel=_noop, hi
 
 def generate_layout(heightmap, size, classes, seed=0, routing_res=256, manual_roads=(),
                     manual_destinations=(), procedural=True, mask=None, cancel=None, water=None,
-                    water_cost=0.0, settlements=(), random_destinations=True):
+                    water_cost=0.0, settlements=(), random_destinations=True, interchanges=None,
+                    junctions=None):
     """
     Build the 2D road layout.
 
@@ -788,6 +852,8 @@ def generate_layout(heightmap, size, classes, seed=0, routing_res=256, manual_ro
     cancel = cancel or _noop
     grid = RoutingGrid(heightmap, size, routing_res, mask, water, water_cost)
     net = _Network(grid)
+    if junctions is not None:
+        net.crossroads_snap = float(junctions.crossroads_snap)
 
     enabled = {c: p for c, p in classes.items() if p.enabled}
     for mr in manual_roads:
@@ -831,8 +897,10 @@ def generate_layout(heightmap, size, classes, seed=0, routing_res=256, manual_ro
                 j = net.add_road(Road("A+", main, source="highway"))
                 net.add_road(Road("A", tail, source="highway", start_join=j, start_kind="continue"))
                 net.used_ends.add((j, "end"))
-                served.add(id(targets[k]))
+                if k < len(targets):                    # not a spot of its own choosing
+                    served.add(id(targets[k]))
             dests = [d for d in dests if id(d) not in served]
+        _add_interchanges(net, grid, hw, enabled.get("A"), interchanges, dests + gates, cancel)
 
     for cls in ROAD_CLASSES:
         if cls not in enabled:
@@ -841,7 +909,7 @@ def generate_layout(heightmap, size, classes, seed=0, routing_res=256, manual_ro
         pending = [("d", d) for d in dests if d.cls == cls] + [("s", s) for s in by_class.get(cls, [])]
         if not pending:
             continue
-        graph = build_graph(grid, params)
+        graph = build_graph(grid, params, net.blocked if cls != "A+" else None)
         if not net.cells().size:
             kind, first = pending.pop(next((i for i, it in enumerate(pending) if it[0] == "s"), 0))
             if kind == "s":
@@ -868,7 +936,86 @@ def generate_layout(heightmap, size, classes, seed=0, routing_res=256, manual_ro
             if road is not None:
                 _attach(net, road, cont, classes)
 
+    if junctions is not None and junctions.roundabout_share > 0:
+        from src.core.road_junctions import roundabout_sites, build_roundabout
+        rng = np.random.RandomState((int(seed) * 7919 + 4242) % (2 ** 31))
+        for q, _j, kids in roundabout_sites(net.roads, net.junctions, grid, junctions, rng):
+            j = net.roads[kids[0]].join_road         # an earlier roundabout may have split the parent
+            jn = build_roundabout(net.roads, net.junctions, q, j, kids, junctions)
+            if jn is not None:
+                net.junctions.append(jn)
+        net.junctions = [x for x in net.junctions if x.kind != "merged"]
+    if hw is not None:
+        _bridge_highway_crossings(net, hw, interchanges)
     return RoadNetwork(roads=net.roads, destinations=dests + gates, junctions=list(net.junctions))
+
+
+def _bridge_highway_crossings(net, hw, ip):
+    """Roads that still cross a highway (settlement streets are laid, not routed) bridge over it: an
+    overpass without ramps."""
+    from src.core.road_junctions import InterchangeParams, add_overpasses
+    ip = ip or InterchangeParams()
+    highways = [i for i, r in enumerate(net.roads) if r.cls == "A+"]
+    for k, r in enumerate(net.roads):
+        if r.cls == "A+" or r.kind != "road" or r.source == "interchange" or len(r.points) < 4:
+            continue
+        for i in highways:
+            if i in (r.join_road, r.start_join):
+                continue                # carries on from it (a spur's A road)
+            add_overpasses(net.roads, k, i, hw.width, ip)
+
+
+def _add_interchanges(net, grid, hw, a_params, ip, targets, cancel):
+    """Diamond interchanges on every highway (and overpasses where highways cross): the crossing roads
+    and ramps join the network before the A roads, which carry on from the crossing roads' ends. Once
+    there is one, lower classes may neither cross nor join a highway (net.blocked)."""
+    from src.core.road_junctions import Frame, site_scores, pick_sites, build_diamond, add_overpasses
+    highways = [i for i, r in enumerate(net.roads) if r.cls == "A+"]
+    if not highways or ip is None:
+        return
+    for a_i, i in enumerate(highways):
+        for j in highways[a_i + 1:]:
+            add_overpasses(net.roads, j, i, hw.width, ip)       # a later highway bridges an earlier one
+    if a_params is None or not ip.enabled:
+        return
+    pos = [tuple(d.pos) for d in targets if d.cls in ("A", "B")]
+    built = []
+    for i in highways:
+        cancel()
+        r = net.roads[i]
+        frame = Frame(r.points)
+        count = max(1, int(frame.length // ip.spacing))
+        for s0 in pick_sites(site_scores(frame, grid, pos, hw.width), ip.spacing, count):
+            crossing, ramps, gaps, junction = build_diamond(i, r, s0, hw, a_params, ip)
+            ci = net.add_road(crossing)
+            junction.roads.append(ci)
+            for ramp, direction in ramps:
+                if direction == "off":
+                    ramp.start_join, ramp.join_road = i, ci
+                else:
+                    ramp.start_join, ramp.join_road = ci, i
+                junction.roads.append(net.add_road(ramp))
+            r.barrier_gaps = list(r.barrier_gaps) + gaps
+            net.junctions.append(junction)
+            built.append((ci, junction))
+    if not built:
+        return
+    # Blocked for lower classes: the highways' corridors, the ramps, and the crossing roads between
+    # their ramp terminals (the A network joins them beyond, or carries on from their ends)
+    from src.core.road_junctions import RAMP_REACH
+    # (at least 1.5 cells: a one-cell line can be slipped through diagonally)
+    blocked = _blocked_by(grid, [net.roads[i] for i in highways],
+                          max(hw.width / 2.0 + hw.shoulder + 4.0, 1.5 * grid.cell))
+    ramps = [net.roads[k] for _ci, jn in built for k in jn.roads[2:]]
+    blocked |= _blocked_by(grid, ramps, ip.ramp_width + 2.0)
+    for ci, jn in built:
+        c = np.asarray(jn.pos)
+        core = hw.width / 2.0 + RAMP_REACH + 25.0
+        r = net.roads[ci]
+        keep = np.hypot(*(r.points - c).T) <= core
+        if keep.any():
+            blocked |= _blocked_by(grid, [Road("A", r.points[keep])], 2.0)
+    net.blocked = blocked
 
 
 # ---------------------------------------------------------------------------
@@ -1604,6 +1751,14 @@ def _floor_value(spec, pts, network, classes):
 def _profile_one(road, network, hm, n, size, ds, classes, max_deviation, bridge, wl):
     """Resample one road and compute its heights and bridge spans (in place)."""
     params = road_params(road, classes)
+    if road.kind == "ring":
+        # A roundabout: a closed loop on a level plateau (the approaches pin to it)
+        pts = resample_polyline(road.points, ds)
+        cr = world_to_pixel(pts, size, n)
+        terrain = sp_ndimage.map_coordinates(hm, [cr[:, 1], cr[:, 0]], order=1, mode="nearest")
+        road.points, road.bridges = pts, []
+        road.heights = np.full(len(pts), float(np.median(terrain)))
+        return
     designed = road.kind != "road" or road.source == "interchange"   # geometry laid out on purpose
     if road.join_road is not None and not designed:
         road.points = _trim_parallel_approach(road, network.roads[road.join_road], classes, size / (n - 1))
@@ -1617,7 +1772,7 @@ def _profile_one(road, network, hm, n, size, ds, classes, max_deviation, bridge,
     s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
     blend = max(2.0 * params.profile_smoothing, 10.0)
     pin = pin_start = None
-    if road.join_road is not None:
+    if road.join_road is not None and network.roads[road.join_road].heights is not None:
         parent = network.roads[road.join_road]
         # Parent was resampled for carving: re-snap onto its final centreline
         jp, param = nearest_on_polyline(parent.points, pts[-1])
@@ -1716,7 +1871,7 @@ def _profile_one(road, network, hm, n, size, ds, classes, max_deviation, bridge,
             h = _clamp_pins(np.clip(h, terrain - max_deviation, terrain + max_deviation),
                             max_dh, pin_start, pin)
     h = _vertical_curves(h, params.profile_smoothing / ds, max_dh, pin, road.bridges, env, pin_start)
-    if road.join_road is not None:
+    if road.join_road is not None and network.roads[road.join_road].heights is not None:
         h = _merge_junction(pts, h, network.roads[road.join_road], params, road_params(
             network.roads[road.join_road], classes), max_dh, size / (n - 1),
             params.profile_smoothing / ds, road.bridges)
@@ -1725,6 +1880,37 @@ def _profile_one(road, network, hm, n, size, ds, classes, max_deviation, bridge,
             network.roads[road.start_join], classes), max_dh[::-1], size / (n - 1),
             params.profile_smoothing / ds, road.bridges)[::-1]
     road.heights = np.ascontiguousarray(h)
+
+
+def profile_order(network):
+    """Road indices with every road after the roads it joins (and the roads its height floors clear):
+    index order where that holds already, as the layout builds parents first."""
+    roads = network.roads
+    deps = []
+    for r in roads:
+        d = {j for j in (r.join_road, r.start_join) if j is not None and 0 <= j < len(roads)}
+        for _s0, _s1, spec in getattr(r, "height_floor", None) or []:
+            if isinstance(spec, (tuple, list)) and 0 <= int(spec[1]) < len(roads):
+                d.add(int(spec[1]))
+        deps.append(d)
+    order, state = [], [0] * len(roads)          # 0 new, 1 visiting, 2 done
+    for root in range(len(roads)):
+        if state[root]:
+            continue
+        stack = [(root, iter(sorted(deps[root])))]
+        state[root] = 1
+        while stack:
+            node, it = stack[-1]
+            nxt = next(it, None)
+            if nxt is None:
+                stack.pop()
+                state[node] = 2
+                order.append(node)
+            elif state[nxt] == 0:
+                state[nxt] = 1
+                stack.append((nxt, iter(sorted(deps[nxt]))))
+            # state 1: a cycle (shouldn't happen); its pin falls back to whatever is there
+    return order
 
 
 def compute_profiles(network, heightmap, size, classes, max_deviation=None, cancel=None, bridge=None,
@@ -1749,9 +1935,12 @@ def compute_profiles(network, heightmap, size, classes, max_deviation=None, canc
     wl = None
     if water_level is not None:
         wl = np.nan_to_num(np.asarray(water_level, dtype=np.float64), nan=-1e9)
-    for index, road in enumerate(network.roads):
+    finished = []
+    for index in profile_order(network):
+        road = network.roads[index]
         cancel()
         _profile_one(road, network, hm, n, size, ds, classes, max_deviation, bridge, wl)
+        finished.append(index)
         if road.kind != "road" or road.source == "interchange":
             continue        # laid out on purpose (ramps, rings, overpasses): never pushed around
         # Switchback legs that ended up side by side at different heights can't both be built:
@@ -1760,7 +1949,7 @@ def compute_profiles(network, heightmap, size, classes, max_deviation=None, canc
             e, s_ = road.join_road == k, road.start_join == k
             return "both" if e and s_ else "end" if e else "start" if s_ else False
         done = [(r.points, r.heights, road_params(r, classes), link(k))
-                for k, r in enumerate(network.roads[:index])
+                for k in finished[:-1] for r in [network.roads[k]]
                 if r.heights is not None and len(r.points) > 1 and r.kind == "road"]
         for _round in range(3):
             moved = _separate_legs(road, road_params(road, classes), done)

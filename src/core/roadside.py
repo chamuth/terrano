@@ -25,12 +25,13 @@ from src.core.roads import ROAD_CLASSES, road_params
 from src.core.road_carving import bridge_flags
 
 CATEGORIES = ("Guardrails", "Poles", "Curve Signs", "Speed Signs", "Junction Lamps", "Delineators",
-              "Highway Barriers", "Median Barrier", "Narrowing Signs")
+              "Highway Barriers", "Median Barrier", "Narrowing Signs", "Junction Signs")
 
 CATEGORY_COLORS = {
     "Highway Barriers": (0.75, 0.8, 0.95, 1.0),
     "Median Barrier": (0.9, 0.9, 0.75, 1.0),
     "Narrowing Signs": (1.0, 0.6, 0.1, 1.0),
+    "Junction Signs": (0.2, 0.6, 1.0, 1.0),
     "Guardrails": (0.85, 0.85, 0.9, 1.0),
     "Poles": (0.55, 0.35, 0.2, 1.0),
     "Curve Signs": (1.0, 0.85, 0.1, 1.0),
@@ -105,6 +106,7 @@ def rotation_matrix(yaw, pitch):
 class _RoadGeom:
     def __init__(self, road, params):
         self.road = road
+        self.params = params
         self.cls = road.cls
         self.pts = np.asarray(road.points, dtype=np.float64)
         self.h = np.asarray(road.heights, dtype=np.float64)
@@ -201,6 +203,19 @@ class _Context:
                     jp = geom.pts[-1]
                     k = int(np.argmin(np.linalg.norm(parent.pts - jp, axis=1)))
                     self.junctions.append((jp, parent, float(parent.s[k]), geom))
+            j = getattr(r, "start_join", None)
+            if j is not None and 0 <= j < len(network.roads) and r.start_kind == "T" and r.kind == "road":
+                # A road starting on another (the far side of a roundabout): seen from that junction, the
+                # same road reversed
+                parent = next((g for g, jj, net in roads if net is network and jj == j), None)
+                if parent is not None:
+                    rev = r.copy()
+                    rev.points, rev.heights = r.points[::-1].copy(), np.asarray(r.heights)[::-1].copy()
+                    rev.widths = None if r.widths is None else np.asarray(r.widths)[::-1].copy()
+                    branch = _RoadGeom(rev, geom.params)
+                    jp = branch.pts[-1]
+                    k = int(np.argmin(np.linalg.norm(parent.pts - jp, axis=1)))
+                    self.junctions.append((jp, parent, float(parent.s[k]), branch))
         self.junction_xz = np.array([j[0] for j in self.junctions]) if self.junctions else np.zeros((0, 2))
 
     def allowed(self, xz, clearance_from_roads=0.0, avoid_junctions=0.0):
@@ -453,6 +468,39 @@ def _narrowing_signs(ctx, p):
     return RoadsideItems.build(rows)
 
 
+def _junction_signs(ctx, p):
+    """Signs at T-junctions: on the major road `advance` m before each mouth, on the right, a junction
+    warning for the side the minor road comes from (slot 0 left, 1 right); on the minor road just
+    before the mouth a give-way sign (slot 2); approaching a roundabout a roundabout sign instead
+    (slot 3, on the approach)."""
+    rows = []
+    for jp, parent, s_par, branch in ctx.junctions:
+        ring = getattr(parent.road, "kind", "road") == "ring"
+        if ring:
+            if branch.cls in p.classes:
+                r = _sign_rows(ctx, branch, branch.length - parent.hw - p.advance * 0.5, True,
+                               branch.edge + p.offset, 3)
+                if r:
+                    rows.append(r)
+            continue
+        if parent.cls not in p.classes or getattr(branch.road, "kind", "road") != "road":
+            continue
+        _xz, t, _n, _h, _br = parent.at([s_par])
+        come = branch.pts[max(len(branch.pts) - 6, 0)] - jp        # towards the minor road
+        left = float(t[0, 0] * come[1] - t[0, 1] * come[0]) > 0
+        lateral = parent.edge + p.offset
+        for forward in (True, False):
+            s = s_par - p.advance if forward else s_par + p.advance
+            on_left = left if forward else not left
+            r = _sign_rows(ctx, parent, s, forward, lateral, 0 if on_left else 1)
+            if r:
+                rows.append(r)
+        r = _sign_rows(ctx, branch, branch.length - parent.edge - 3.0, True, branch.edge + p.offset, 2)
+        if r:
+            rows.append(r)
+    return RoadsideItems.build(rows)
+
+
 def _junction_lamps(ctx, p):
     rows = []
     for jp, parent, s_par, branch in ctx.junctions:
@@ -505,6 +553,7 @@ def place_roadside(heightmap, size, road_entities, params, seed=1, mask=None, we
         "Highway Barriers": lambda p: _highway_barriers(ctx, p),
         "Median Barrier": lambda p: _median_barrier(ctx, p),
         "Narrowing Signs": lambda p: _narrowing_signs(ctx, p),
+        "Junction Signs": lambda p: _junction_signs(ctx, p),
     }
     for name in CATEGORIES:
         p = params.get(name)

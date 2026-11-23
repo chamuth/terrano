@@ -13,18 +13,21 @@ the ground under them is painted with a road surface material.
 
 ![A main road, a back road and a trail in the Real view](../../../assets/ui/roads/classes.png)
 
-## Three classes of road
+## Road classes
 
-Every road belongs to one of three classes, each with its own group of settings:
+Every road belongs to one of four classes, each with its own group of settings:
 
 | Class | Default use | Width | Max grade | Surface |
 |---|---|---|---|---|
+| **A+** (Highway, off by default) | Dual carriageways crossing the map, met by the other roads at interchanges | 25 m | 5 % | Asphalt, two one-way carriageways and a median with barriers |
 | **A** (Main) | Main roads across the map, entering and leaving it at the edges | 8 m | 6 % | Asphalt, double centre line |
 | **B** (Back) | Roads to villages, farms and viewpoints, joining the A roads | 5.5 m | 10 % | Light asphalt, dashed centre line |
 | **C** (Trails) | Dirt tracks to remote spots, joining A or B roads | 3 m | 18 % | Dirt, no lines |
 
-The classes are routed in order: A first, then B joining the A roads, then C joining either. Each road
-ends in a T-junction on a road built before it, so the network is always connected.
+The classes are routed in order: A+ highways first, then A, then B joining the A roads, then C joining
+either. Each road ends in a T-junction on a road built before it (or carries on from the dead end of the
+class above), so the network is always connected. Highways, interchanges, crossroads and roundabouts are
+explained in [Highways and junctions](/roads/highways-junctions/).
 
 ## Adding a Road Network
 

@@ -40,6 +40,7 @@ FLAT_PIXELS = 1.5
 # Divided roads: medians at least this wide (m) are verge, painted with the ground around (narrower ones
 # are paved, with a barrier down the middle)
 WIDE_MEDIAN = 6.0
+ISLAND_KERB = 0.15      # m: a roundabout's island above its ring
 
 
 def _stamp_order(road):
@@ -205,14 +206,23 @@ def carve_roads(heightmap, size, network, classes, earthworks):
         # Fade back to the current terrain approaching the earthwork limit
         fade = _smoothstep((e - 0.75 * earthworks.max_width) / max(0.25 * earthworks.max_width, 1e-6))
         new_h = new_h * (1.0 - fade) + current * fade
+        island = None
+        if road.kind == "ring" and road.meta.get("centre") is not None:
+            # A roundabout's central island: level, a kerb's height above the ring, not paved
+            c = world_to_pixel(np.asarray(road.meta["centre"], np.float64), size, n)
+            rad = np.hypot(cols - c[0], rows - c[1]) * px
+            island = rad < float(road.meta.get("radius", 0.0)) - p.width / 2.0
+            new_h = np.where(island, best_h + ISLAND_KERB, new_h)
         # Earthworks never cut into or bury a road stamped earlier (a road running beside a
         # bigger one); only this road's own surface and shoulder take precedence
         paved = surface[rows, cols]
         new_h = np.where(paved & (d > edge), current, new_h)
         out[rows, cols] = new_h.astype(np.float32)
-        surface[rows, cols] |= d <= edge
+        surface[rows, cols] |= (d <= edge) if island is None else ((d <= edge) | island)
 
         cover = np.clip((hw + 0.5 * px - d) / px, 0.0, 1.0)
+        if island is not None:
+            cover = np.where(island, 0.0, cover)
         if getattr(p, "divided", False) and p.median_width >= WIDE_MEDIAN:
             # A wide median is verge (grass), not paved: the surface mask leaves it out
             inner = p.median_width / 2.0

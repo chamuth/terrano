@@ -6,7 +6,8 @@ import numpy as np
 from src.core.backend import to_cpu, to_device
 from src.core.scene import Entity, EntityType
 from src.core.roads import (ROAD_CLASSES, RoadClassParams, EarthworkParams, BridgeParams, RoadDetailParams,
-                            RoadNetwork, Road, assign_widths, apply_tapers, set_transition_tapers)
+                            RoadNetwork, Road, assign_widths, apply_tapers, set_transition_tapers,
+                            set_junction_flares)
 from src.core.road_generation import generate_layout, compute_profiles
 from src.core.road_carving import carve_roads
 from src.core.road_mud import plan_mud, mud_field
@@ -162,6 +163,23 @@ class RoadNetworkEntity(Entity):
         self.define_property("Mud Puddle Material", str, "mud_water", group=g, affects_output=False,
                              resource="decal_material")
 
+        # Diamond interchanges between highways (A+) and the A roads crossing them on a bridge
+        from src.core.road_junctions import InterchangeParams
+        ip, g = InterchangeParams(), "Interchanges"
+        self.define_property("Interchanges", bool, ip.enabled, group=g)
+        self.define_property("Interchange Spacing", float, ip.spacing, 800.0, 20000.0, group=g)
+        self.define_property("Interchange Clearance", float, ip.clearance, 3.0, 15.0, group=g)
+        self.define_property("Interchange Ramp Width", float, ip.ramp_width, 3.0, 8.0, group=g)
+
+        # Junctions of the A/B network: crossroads where two side roads meet a road opposite each other,
+        # roundabouts at some A/A and A/B junctions on level ground
+        from src.core.road_junctions import JunctionParams
+        jp, g = JunctionParams(), "Junctions"
+        self.define_property("Crossroads Snap", float, jp.crossroads_snap, 0.0, 100.0, group=g)
+        self.define_property("Roundabouts %", float, jp.roundabout_share * 100.0, 0.0, 100.0, group=g)
+        self.define_property("Roundabout Radius", float, jp.roundabout_radius, 10.0, 40.0, group=g)
+        self.define_property("Roundabout Width", float, jp.ring_width, 4.0, 12.0, group=g)
+
         self.define_property("Fill Slope", float, 0.5, 0.1, 3.0, group="Earthworks")
         self.define_property("Cut Slope", float, 1.0, 0.1, 5.0, group="Earthworks")
         self.define_property("Max Earthwork Width", float, 30.0, 2.0, 200.0, group="Earthworks")
@@ -192,6 +210,12 @@ class RoadNetworkEntity(Entity):
         self.define_property("Edge Line Material", str, "m_line_white", group=g, affects_output=False,
                              resource="decal_material")
         self.define_property("Line Width", float, 0.15, 0.05, 1.0, group=g, affects_output=False)
+        # A line across the approach lane where a marked road meets another (empty: none)
+        self.define_property("Give-way Line Material", str, "m_line_white", group=g, affects_output=False,
+                             resource="decal_material")
+        # Chevrons over the wedge where an interchange ramp parts from (or joins) the highway
+        self.define_property("Gore Material", str, "italy_road_markings_zebra_diagonal", group=g,
+                             affects_output=False, resource="decal_material")
         # Dirt tracked onto paved roads where an unpaved road joins them
         self.define_property("Junction Dirt Material", str, "dirt_road_flows", group=g, affects_output=False,
                              resource="decal_material")
@@ -283,6 +307,22 @@ class RoadNetworkEntity(Entity):
                             water_clearance=float(g("Bridge Water Clearance")),
                             deck_depth=float(g("Bridge Deck Depth")))
 
+    def interchange_params(self):
+        from src.core.road_junctions import InterchangeParams
+        g = self.get_property
+        return InterchangeParams(enabled=bool(g("Interchanges")), spacing=float(g("Interchange Spacing")),
+                                 clearance=float(g("Interchange Clearance")),
+                                 deck_depth=float(g("Bridge Deck Depth")),
+                                 ramp_width=float(g("Interchange Ramp Width")))
+
+    def junction_params(self):
+        from src.core.road_junctions import JunctionParams
+        g = self.get_property
+        return JunctionParams(crossroads_snap=float(g("Crossroads Snap")),
+                              roundabout_share=float(g("Roundabouts %")) / 100.0,
+                              roundabout_radius=float(g("Roundabout Radius")),
+                              ring_width=float(g("Roundabout Width")), seed=int(g("Seed")))
+
     def bridge_materials(self):
         return {k: str(self.get_property(f"Bridge {k.title()} Material")) for k in ("top", "bottom", "side")}
 
@@ -290,6 +330,7 @@ class RoadNetworkEntity(Entity):
         g = self.get_property
         return {"centre_solid": str(g("Centre Solid Material")), "centre_dashed": str(g("Centre Dashed Material")),
                 "edge": str(g("Edge Line Material")), "width": float(g("Line Width")),
+                "gore": str(g("Gore Material")), "give_way": str(g("Give-way Line Material")),
                 "junction_dirt": str(g("Junction Dirt Material")),
                 "junction_dirt_length": float(g("Junction Dirt Length"))}
 
@@ -333,7 +374,7 @@ class RoadNetworkEntity(Entity):
     def _routing_signature(self):
         names = ["Seed", "Mode", "Routing Resolution", "A Through Roads", "Water Crossing Cost",
                  "A+ Through Roads", "A+ Spurs", "A+ Min Curve Radius", "A+ Lanes", "A+ Lane Width",
-                 "A+ Hard Shoulder", "A+ Inner Shoulder", "A+ Median Width"]
+                 "A+ Hard Shoulder", "A+ Inner Shoulder", "A+ Median Width", "Bridge Deck Depth"]
         names += [n for n in self.properties if n.startswith(("Interchange", "Roundabout", "Crossroads"))
                   and self.properties[n].get("affects_output", True)]
         for c in ROAD_CLASSES:
@@ -407,7 +448,8 @@ class RoadNetworkEntity(Entity):
                 settlements=settlements,
                 mask=mask_cpu, cancel=self.check_cancelled,
                 water=None if wet is None else wet.astype(np.float32),
-                water_cost=float(self.get_property("Water Crossing Cost")))
+                water_cost=float(self.get_property("Water Crossing Cost")),
+                interchanges=self.interchange_params(), junctions=self.junction_params())
             self._layout_cache = (key, layout) if cacheable else None
 
         # Profiles follow the current terrain even when the layout is locked/cached
@@ -419,6 +461,7 @@ class RoadNetworkEntity(Entity):
                 r.width = None
         assign_widths(network.roads, classes, int(self.get_property("Seed")))
         set_transition_tapers(network, classes)
+        set_junction_flares(network, classes)
         earthworks = self.earthwork_params()
         compute_profiles(network, hm, terrain_size, classes, max_deviation=earthworks.max_depth,
                          cancel=self.check_cancelled, bridge=self.bridge_params(), water_level=level)
