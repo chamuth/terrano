@@ -6,6 +6,5 @@ scipy==1.17.0
 pillow==12.1.0
 moderngl==5.13.0
 # Build tools
-nuitka==4.3.5
-ordered-set==4.1.0
-zstandard==0.23.0
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.10
