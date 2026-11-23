@@ -44,5 +44,5 @@ Some nodes can freeze their result while you keep editing the land:
 maps) or a forest item into the project's `assets/` folder. It then shows in the Asset Browser like game
 content, and levels you create include it.
 
-Trees made in the **Tree Editor** (**File → Tree Editor**) are built into `assets/` too, and their names
+Trees made in the [Tree Editor](/tree-editor/overview/) (**File → Tree Editor**) are built into `assets/` too, and their names
 work anywhere a forest item is asked for.
