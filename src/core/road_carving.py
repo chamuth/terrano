@@ -29,7 +29,7 @@ import numpy as np
 from scipy.ndimage import binary_dilation
 from scipy.spatial import cKDTree
 
-from src.core.roads import ROAD_CLASSES, world_to_pixel, road_params
+from src.core.roads import ROAD_CLASSES, world_to_pixel, road_params, class_rank
 from src.core.road_mud import mud_envelope, mud_delta, _arclength
 
 TILE = 32
@@ -37,7 +37,18 @@ TILE = 32
 # interpolates between the 4 posts around it, so the flat strip must reach ~1.5 pixels past the
 # edge. Narrower, a road crossing the grid diagonally rides a sawtooth of road and bank posts.
 FLAT_PIXELS = 1.5
-_CLASS_ORDER = {"C": 0, "B": 1, "A": 2}
+# Divided roads: medians at least this wide (m) are verge, painted with the ground around (narrower ones
+# are paved, with a barrier down the middle)
+WIDE_MEDIAN = 6.0
+
+
+def _stamp_order(road):
+    """Less important roads are stamped first (later stamps win where roads overlap); a roundabout
+    ring goes after the roads it joins, ramps before their highway."""
+    rank = class_rank(road.cls)
+    if road.kind == "ring":
+        rank -= 0.5
+    return -rank
 
 
 def _smoothstep(x):
@@ -121,13 +132,19 @@ def carve_roads(heightmap, size, network, classes, earthworks):
     px = size / (n - 1)  # metres per pixel
 
     order = sorted(
-        (i for i, r in enumerate(network.roads) if r.heights is not None and len(r.points) >= 2),
-        key=lambda i: (_CLASS_ORDER[network.roads[i].cls], -i))
+        (i for i, r in enumerate(network.roads)
+         if r.heights is not None and len(r.points) >= 2 and r.cls in classes),
+        key=lambda i: (_stamp_order(network.roads[i]), -i))
 
     for i in order:
         road = network.roads[i]
         p = road_params(road, classes)
-        hw, dd = p.width / 2.0, p.ditch_depth
+        dd = p.ditch_depth
+        widths = getattr(road, "widths", None)
+        if widths is not None and len(widths) != len(road.points):
+            widths = None
+        w_max = float(np.max(widths)) if widths is not None else p.width
+        hw = w_max / 2.0
         edge = max(hw + p.shoulder, hw + FLAT_PIXELS * px)
         reach = edge + earthworks.max_width
 
@@ -135,18 +152,24 @@ def carve_roads(heightmap, size, network, classes, earthworks):
         hts = np.asarray(road.heights, dtype=np.float64)
         env = mud_envelope(road) if p.rut_depth > 0 else None
         values = [hts] if env is None else [hts, _arclength(road.points), env]
+        if widths is not None:
+            values.append(np.asarray(widths, np.float64))
         proj = project_pixels(pts, values, reach / px + 1.5, n)
         if proj is None:
             continue
         rows, cols, d_px, j, vals = proj
-        best_h = vals[0]
         flags = bridge_flags(road)
         if flags is not None:
             keep = ~flags[j]
-            rows, cols, d_px, best_h, j = rows[keep], cols[keep], d_px[keep], best_h[keep], j[keep]
+            rows, cols, d_px, j = rows[keep], cols[keep], d_px[keep], j[keep]
             vals = [v[keep] for v in vals]
             if rows.size == 0:
                 continue
+        best_h = vals[0]
+        if widths is not None:
+            # Tapers and junction flares: the surface half width and the flat strip follow the road
+            hw = vals[-1] / 2.0
+            edge = np.maximum(hw + p.shoulder, hw + FLAT_PIXELS * px)
 
         d = d_px * px
         current = out[rows, cols].astype(np.float64)
@@ -174,7 +197,9 @@ def carve_roads(heightmap, size, network, classes, earthworks):
                 tan = pts[np.minimum(jj + 1, last)] - pts[np.maximum(jj - 1, 0)]
                 q = np.column_stack([cols[mud], rows[mud]]).astype(np.float64) - pts[jj]
                 side = np.where(tan[:, 0] * q[:, 1] - tan[:, 1] * q[:, 0] >= 0, 1.0, -1.0)
-                new_h[mud] += mud_delta(d[mud], side, s_at[mud], e_at[mud], hw, edge, p.rut_depth, px,
+                hw_m = hw[mud] if np.ndim(hw) else hw
+                edge_m = edge[mud] if np.ndim(edge) else edge
+                new_h[mud] += mud_delta(d[mud], side, s_at[mud], e_at[mud], hw_m, edge_m, p.rut_depth, px,
                                         getattr(road, "mud_seed", 0))
 
         # Fade back to the current terrain approaching the earthwork limit
@@ -187,7 +212,15 @@ def carve_roads(heightmap, size, network, classes, earthworks):
         out[rows, cols] = new_h.astype(np.float32)
         surface[rows, cols] |= d <= edge
 
-        cover = np.rint(np.clip((hw + 0.5 * px - d) / px, 0.0, 1.0) * 255).astype(np.uint8)
+        cover = np.clip((hw + 0.5 * px - d) / px, 0.0, 1.0)
+        if getattr(p, "divided", False) and p.median_width >= WIDE_MEDIAN:
+            # A wide median is verge (grass), not paved: the surface mask leaves it out
+            inner = p.median_width / 2.0
+            if widths is not None:
+                inner = inner * np.clip((2.0 * hw - 2.0 * p.carriageway_width) / max(p.median_width, 1e-6),
+                                        0.0, 1.0)
+            cover = np.minimum(cover, np.clip((d - inner + 0.5 * px) / px, 0.0, 1.0))
+        cover = np.rint(cover * 255).astype(np.uint8)
         m = masks[road.cls]
         m[rows, cols] = np.maximum(m[rows, cols], cover)
 
