@@ -280,7 +280,7 @@ def build_terrain(heightmap, size, road_entities, ground_entities, catalog, base
                   building_entities=()):
     from src.exporters.beamng import auto_resolution, recarve_roads, terrain_layer_map
     from src.exporters.beamng_level import ground_layer_colors, material_base_colors
-    from src.exporters.terrain_maps import base_map_px, terrain_base_maps
+    from src.exporters.terrain_maps import base_map_px, terrain_base_maps, paved_materials
     hm = np.ascontiguousarray(np.asarray(heightmap, np.float32))
     n = hm.shape[0]
     # Paint materials at the export resolution, roads from masks carved at it, as the export does
@@ -318,8 +318,10 @@ def build_terrain(heightmap, size, road_entities, ground_entities, catalog, base
             if lc:
                 rgb = tuple(int(c * 255) for c in lc[:3])
         tm.color, tm.roughness = tuple(rgb), float(rough)
+    gms = {k: d.get("groundmodelName") for k, d in defs.items()}
     b, r = terrain_base_maps(layers, [tm.color for tm in mats], [tm.roughness for tm in mats], size,
-                             heightmap=fine, px=base_map_px(m), flip=False)
+                             heightmap=fine, px=base_map_px(m), flip=False,
+                             paved=paved_materials([tm.name for tm in mats], gms))
     from src.preview.lighting import terrain_ao
     return Terrain(float(size), hm, layers, mats, np.asarray(b), np.asarray(r), terrain_ao(hm, float(size)))
 
@@ -358,8 +360,10 @@ def build_road_details(ent, i, count, classes, terrain, catalog):
     the i-th of `count` Road Network nodes."""
     from src.exporters.road_details import (plan_road_details, detail_decal_roads, decal_rows,
                                             decal_data_rects)
+    from src.core.carriageways import drawing_network
     seed = int(ent.get_property("Seed")) * 31 + i
-    plan = plan_road_details(ent.network, classes, ent.detail_params(), seed, decal_data_rects(catalog))
+    plan = plan_road_details(*drawing_network(ent.network, classes), ent.detail_params(), seed,
+                             decal_data_rects(catalog))
     roads = detail_decal_roads(plan, terrain.size, GROUP, catalog, terrain.world_heights,
                                key=str(i) if count > 1 else "")
     return roads, _decal_instances(decal_rows(plan, terrain.size, terrain.world_heights, seed), catalog)
@@ -421,7 +425,7 @@ def build_foliage(foliage_entities, terrain, catalog, sink=0.15):
 def build_roadside(roadside_entities, terrain, catalog):
     import json
     from src.exporters.beamng import roadside_objects, shape_extent_x
-    extent = (lambda p: shape_extent_x(catalog, p)) if catalog is not None else None
+    extent = (lambda p, axis=0: shape_extent_x(catalog, p, axis)) if catalog is not None else None
     statics, forest, _shapes = roadside_objects(roadside_entities, terrain.world_heights, terrain.size, GROUP, extent)
     groups = {}
     for o in statics:

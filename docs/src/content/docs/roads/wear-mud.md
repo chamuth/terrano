@@ -2,7 +2,7 @@
 title: Wear, puddles and mud
 description: Road detail decals (tyre marks, cracks, patches, potholes, puddles) and rutted mud sections on trails.
 sidebar:
-  order: 7
+  order: 8
 ---
 
 Stock BeamNG levels have tyre marks in the bends, cracked and patched asphalt and puddles in the dips of

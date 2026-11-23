@@ -488,6 +488,8 @@ def _roads_in(planner, settlement, reach=1.0):
     r = settlement.radius * reach
     out = []
     for road in planner.roads:
+        if road.cls == "A+" or getattr(road.road, "kind", "road") != "road":
+            continue        # no houses along highways or their ramps
         inside = np.hypot(*(road.pts - c).T) <= r
         if not inside.any():
             continue

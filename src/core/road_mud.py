@@ -166,11 +166,11 @@ def mud_delta(d, side, s, env, hw, edge, rut_depth, px, seed):
     left = _smoothstep((side * d + 0.5) / 1.0)          # 1 on the left, 0 on the right, blended at the centre
     n = nl * left + nr * (1.0 - left)
     depth = a * (0.25 + 1.75 * n * n)                   # mean ~0.8 a, deep holes up to 2 a
-    t = min(TRACK / 2.0, 0.6 * hw)
+    t = np.minimum(TRACK / 2.0, 0.6 * hw)              # hw / edge may be per pixel (tapered roads)
     rw = max(0.4, 0.5 * px)
     rut = np.exp(-((d - t) / rw) ** 2) * np.clip((hw + rw - d) / rw, 0.0, 1.0)
-    sag = 0.4 * a * (0.5 + nc) * np.clip(1.0 - (d / max(hw, 1e-6)) ** 2, 0.0, 1.0)
-    berm = 0.15 * a * np.sin(np.pi * np.clip((d - hw) / max(edge - hw, 1e-6), 0.0, 1.0))
+    sag = 0.4 * a * (0.5 + nc) * np.clip(1.0 - (d / np.maximum(hw, 1e-6)) ** 2, 0.0, 1.0)
+    berm = 0.15 * a * np.sin(np.pi * np.clip((d - hw) / np.maximum(edge - hw, 1e-6), 0.0, 1.0))
     return env * (berm - sag - depth * rut)
 
 

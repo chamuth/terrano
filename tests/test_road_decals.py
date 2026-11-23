@@ -254,6 +254,29 @@ class TestDecalNodes(unittest.TestCase):
         self.assertLessEqual(len(at), 12)
         self.assertAlmostEqual(at[-1], 300.0, places=6)
 
+    def test_spacing_changes_gradually(self):
+        """BeamNG lays a Catmull-Rom spline through the nodes: where 30 m spacing met 4 m (bends) or 2 m
+        (a junction flare) it overshot by metres - wavy lines and surfaces. Neighbouring gaps stay close,
+        and a flare (much wider than the road) doesn't stretch the spacing along the rest of it."""
+        def ratios(xy):
+            g = np.linalg.norm(np.diff(xy, axis=0), axis=1)
+            return np.maximum(g[1:], g[:-1]) / np.minimum(g[1:], g[:-1])
+        pts = self.road()
+        nodes = np.array(beamng._line_nodes(pts, np.zeros(len(pts)), SIZE, 8.0))
+        self.assertLess(ratios(nodes[:, :2]).max(), 1.6)
+        # a straight road ending in a flared junction mouth (8 -> 32 m over its last 20 m)
+        pts = straight(-300, 0, 0, 0, 601)
+        w = np.full(len(pts), 8.0)
+        w[-41:] = np.linspace(8.0, 32.0, 41)
+        nodes = np.array(beamng._line_nodes(pts, np.zeros(len(pts)), SIZE, w))
+        self.assertLess(ratios(nodes[:, :2]).max(), 1.6)
+        gaps = np.linalg.norm(np.diff(nodes[:, :2], axis=0), axis=1)
+        self.assertLessEqual(gaps[-10:].max(), beamng.WIDTH_NODE_SPACING + 0.5)    # follows the flare
+        # the flare's width doesn't set the minimum spacing on a bend elsewhere
+        at = beamng.decal_node_positions(self.road(), 32.0, widths=np.r_[np.full(len(self.road()) - 5, 8.0),
+                                                                          np.full(5, 32.0)])
+        self.assertLess(float(np.diff(at).min()), 12.0)
+
     def test_short_piece_keeps_its_ends(self):
         pts = straight(0, 0, 2, 0, 5)
         nodes = beamng._line_nodes(pts, np.zeros(5), SIZE, 6.0)

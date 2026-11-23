@@ -156,6 +156,74 @@ class TestCarving(unittest.TestCase):
         self.assertAlmostEqual(float(out[c + 6, c]), 4.0, places=4)    # d=6 m: shoulder edge
         self.assertAlmostEqual(float(out[c + 10, c]), 2.0, places=4)   # d=10 m: e=4 -> 4 - 2
 
+    def test_bridge_abutments_flush_and_flat(self):
+        """A bridge deck is flat across and overlaps the road by ~1.5 m: the crown flattens towards the
+        span, and the road is carved a few metres into it, so the deck's end meets level road."""
+        n = 1001
+        hm = np.zeros((n, n), dtype=np.float32)
+        xs = np.linspace(-400, 400, 401)                 # 2 m samples
+        road = Road("A", np.column_stack([xs, np.zeros_like(xs)]), np.full(len(xs), 6.0))
+        road.bridges = [(180, 220)]                      # x = -40 .. 40
+        classes = {c: RoadClassParams(c, width=8.0, shoulder=2.0, ditch_depth=0.0) for c in "ABC"}
+        ew = EarthworkParams(fill_slope=0.5, cut_slope=1.0, max_width=60.0, camber=0.02)
+        out, _ = carve_roads(hm, SIZE, RoadNetwork([road]), classes, ew)
+        c = n // 2
+        col = lambda x: c + int(round(x))                # noqa: E731  (1 m pixels, x = column - c)
+        for x in (-41.5, -40.0, -38.0, 38.0, 40.0, 41.5):   # deck overlap and abutments: level road
+            for z in (-3.5, 0.0, 3.5):
+                self.assertAlmostEqual(float(out[c + int(z), col(x)]), 6.0, delta=0.01, msg=(x, z))
+        self.assertAlmostEqual(float(out[c, col(0.0)]), 0.0, places=4)   # the gap stays open
+        # well away from the bridge the road is crowned again
+        self.assertAlmostEqual(float(out[c + 3, col(-150.0)]), 6.0 - 0.02 * 3.0, delta=0.005)
+
+    def test_ground_kept_under_bridge_decks(self):
+        """A wide road on a side slope has its uphill edge in the ground near the span ends (spans are
+        extended past where the ground falls away): the ground rose through the deck. Under the span it
+        is kept UNDER_DECK below the deck, rising beyond the shoulders at the cut slope."""
+        from src.core.road_carving import UNDER_DECK
+        n = 1001
+        yy = np.arange(n, dtype=np.float32)[:, None] - n // 2     # 1 m pixels; z rows
+        hm = np.repeat(np.clip(0.5 * yy, -20.0, 30.0), n, axis=1).astype(np.float32)  # rises to +z
+        xs = np.linspace(-400, 400, 401)
+        road = Road("A", np.column_stack([xs, np.zeros_like(xs)]), np.full(len(xs), 2.0))
+        road.bridges = [(180, 220)]                      # x = -40 .. 40
+        classes = {c: RoadClassParams(c, width=8.0, shoulder=2.0, ditch_depth=0.0) for c in "ABC"}
+        ew = EarthworkParams(fill_slope=0.5, cut_slope=1.0, max_width=60.0, camber=0.0)
+        out, _ = carve_roads(hm, SIZE, RoadNetwork([road]), classes, ew)
+        c = n // 2
+        for x in (-30, -10, 0, 20, 35):
+            for z in range(-7, 8):                       # deck + shoulders + 1 m
+                self.assertLessEqual(float(out[c + z, c + x]), 2.0 - UNDER_DECK + 1e-4, msg=(x, z))
+            # beyond, the cut rises at 1:1 until it meets the slope again
+            self.assertAlmostEqual(float(out[c + 10, c + x]), min(2.0 - UNDER_DECK + 3.0, 5.0), delta=0.01)
+            self.assertAlmostEqual(float(out[c + 40, c + x]), 20.0, delta=0.01)     # untouched slope
+        # ground already below the deck stays as it was
+        self.assertAlmostEqual(float(out[c - 10, c]), -5.0, delta=0.01)
+
+
+class TestSettlementContinuations(unittest.TestCase):
+    def test_rebuilt_street_keeps_its_junction_kind(self):
+        """A town's main street carrying on from a road's open end (a spur's A road, an interchange's
+        crossing road) is rebuilt when another route reaches its other gate: the rebuilt road lost its
+        join_kind and became a T at that dead end (a flared mouth into empty ground)."""
+        from src.core.road_generation import RoutingGrid, _Network, _Continuations, _attach
+        grid = RoutingGrid(np.zeros((128, 128), np.float32), 2000.0, 128)
+        net = _Network(grid)
+        xs = np.linspace(-900.0, -300.0, 61)
+        net.add_road(Road("A", np.column_stack([xs, np.zeros_like(xs)]), source="highway"))
+        xs = np.linspace(300.0, -300.0, 61)               # gate at x = 300, carries on from road 0's end
+        net.add_road(Road("A", np.column_stack([xs, np.zeros_like(xs)]), source="settlement", join_road=0,
+                          join_kind="continue"))
+        cont = _Continuations()
+        cont.start.add(1)
+        classes = {c: RoadClassParams(c, width=8.0) for c in "ABC"}
+        xs = np.linspace(900.0, 300.0, 61)
+        k = _attach(net, Road("A", np.column_stack([xs, np.zeros_like(xs)]), join_road=1), cont, classes)
+        self.assertEqual(k, 1)
+        r = net.roads[1]
+        self.assertEqual((r.join_road, r.join_kind), (0, "continue"))
+        self.assertGreater(float(r.points[0][0]), 800.0)   # one road from the new route's start
+
 
 class TestDrivableSurfaces(unittest.TestCase):
     """Roads must not cut into each other: folded switchback legs, junction tails, export grids."""
