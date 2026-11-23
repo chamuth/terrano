@@ -98,9 +98,12 @@ def render_preview(root, hm, size, path=None, px=900):
             fill = (235, 150, 60) if lot.zone in ("fuel", "service") else                 (95, 210, 190) if lot.zone == "prop" else (225, 215, 195)
             draw.polygon(to_px(lot.corners()), fill=fill, outline=(70, 60, 50))
     for ent in enabled_entities(root, EntityType.ROAD):
-        for road in sorted(ent.network.roads, key=lambda r: "CBA".index(r.cls)):
-            col = tuple(int(c * 255) for c in CLASS_COLORS[road.cls][:3])
-            width = {"A": 4, "B": 3, "C": 2}[road.cls]
+        from src.core.roads import class_rank
+        for road in sorted(ent.network.roads, key=lambda r: -class_rank(r.cls)):
+            col = tuple(int(c * 255) for c in CLASS_COLORS.get(road.cls, (0.8, 0.8, 0.8))[:3])
+            width = {"A+": 6, "A": 4, "B": 3, "C": 2}.get(road.cls, 2)
+            if road.kind == "ramp":
+                width = 3
             step = max(1, len(road.points) // 400)
             draw.line(to_px(road.points[::step]), fill=(30, 30, 30), width=width + 2)
             draw.line(to_px(road.points[::step]), fill=col, width=width)

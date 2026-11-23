@@ -2,9 +2,9 @@
 Terrain-wide base maps for new BeamNG levels.
 
 BeamNG's terrain shader takes the colour from each material's base map (detail maps are neutral grey
-overlays), tiled every `*BaseTexSize` metres. Stock levels (small_island, johnson_valley) point every
+overlays), tiled every `*BaseTexSize` terrain squares (not metres). Stock levels (small_island, johnson_valley) point every
 material at the same whole-terrain maps (`t_terrain_base_b.png` etc., 2048 or 4096 px, BaseTexSize =
-terrain size), so the colour varies across the terrain instead of one flat colour per material.
+.ter size), so the colour varies across the terrain instead of one flat colour per material.
 
 `terrain_base_maps` builds those maps from the exported layer map like a large open-world terrain is
 painted: each material's colour is graded into a natural range (olive greens, dull soils), then varied
@@ -150,8 +150,24 @@ def _fields(heightmap, terrain_size, px, seed, sun_azimuth=200.0):
     return np.clip(vig, -1.0, 1.0).astype(np.float32), bright.astype(np.float32), bare
 
 
+PAVED_GROUNDMODELS = ("ASPHALT", "ASPHALT_WET", "ASPHALT_OLD", "CONCRETE", "COBBLESTONE")
+PAVED_COVER = 0.4            # a base map pixel this much paved takes the paved colour outright
+
+
+def paved_materials(names, groundmodels=None):
+    """Indices of paved terrain materials (roads, lot pads), by groundmodel or else by name."""
+    gms = {str(k).lower(): v for k, v in (groundmodels or {}).items()}
+    out = []
+    for k, name in enumerate(names):
+        gm = str(gms.get(str(name).lower()) or "").upper()
+        low = str(name).lower()
+        if gm in PAVED_GROUNDMODELS or (not gm and ("asphalt" in low or "concrete" in low)):
+            out.append(k)
+    return out
+
+
 def terrain_base_maps(layers, colors, roughness, terrain_size, heightmap=None, px=None, seed=7331,
-                      variation=True, flip=True, sun_azimuth=200.0):
+                      variation=True, flip=True, sun_azimuth=200.0, paved=()):
     """
     layers: (n, n) uint8 .ter layer map (index into the material list, rows as in the .ter).
     colors: (m, 3) material colours, 0..255; roughness: (m,) 0..1 per material.
@@ -159,6 +175,8 @@ def terrain_base_maps(layers, colors, roughness, terrain_size, heightmap=None, p
     ridges, sun exposure and bare steep ground; None skips them.
     variation: grade the colours into a natural range (natural_color) and vary them (lush/dry tints,
     mottling, bare soil, wide soft transitions); False paints each material's colour as given.
+    paved: material indices kept crisp (paved_materials): blended into their neighbours like the soft
+    ground, a 4.5 m ramp or a 3.5 m median read as half grass wherever no road decal covers the terrain.
     Returns (RGB base colour image, L roughness image), px x px, flipped for BeamNG (see module doc);
     flip=False keeps the .ter row order (the Real preview samples it with world coordinates).
     """
@@ -208,6 +226,25 @@ def terrain_base_maps(layers, colors, roughness, terrain_size, heightmap=None, p
         a = bare[..., None] * veg
         rgb = rgb + a * (soil * bright[..., None] - rgb)
         rough = rough + bare * veg[..., 0] * (230.0 - rough)
+
+    paved = [k for k in paved if 0 <= k < m]
+    if paved:
+        # Paved ground keeps its own colour: its coverage per pixel (area average, no blur) decides
+        is_paved = np.isin(layers, paved)
+        cover = np.asarray(_resample(Image.fromarray(is_paved.astype(np.float32), "F"), px), np.float32)
+        w = np.clip(cover / PAVED_COVER, 0.0, 1.0)
+        inside = np.maximum(cover, 1e-3)
+        lut = np.zeros((256, 3), np.float32)
+        lut[paved] = np.clip(table[paved], 0, 255)
+        # area average of the paved colours alone, divided by the paved share
+        pc = np.stack([np.asarray(_resample(Image.fromarray(lut[layers, c], "F"), px), np.float32)
+                       for c in range(3)], axis=-1) / 255.0 / inside[..., None]
+        if variation:
+            pc = pc * bright[..., None]
+        rgb = rgb + w[..., None] * (pc - rgb)
+        rl = np.where(is_paved, rlut[layers], 0).astype(np.float32)
+        pr = np.asarray(_resample(Image.fromarray(rl, "F"), px), np.float32) / inside
+        rough = rough + w * (pr - rough)
 
     rgb8 = np.clip(rgb * 255.0, 0, 255).round().astype(np.uint8)
     rough8 = np.clip(rough, 0, 255).round().astype(np.uint8)

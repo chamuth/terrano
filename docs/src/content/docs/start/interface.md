@@ -9,16 +9,16 @@ show or hide the views and panels, save layouts, or reset the layout.
 
 ## Panels
 
-| Panel | What it's for |
-|---|---|
+| Panel                 | What it's for                                                                                                                                                                     |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Component Browser** | The node tree. Right-click to add nodes; drag to reorder or reparent; `F2` renames; the checkbox enables or disables a node. Copy and paste nodes as JSON, even between projects. |
-| **Properties** | Settings of the selected node, in collapsible groups. `Ctrl+F` searches them. Values that differ from the default are highlighted. |
-| **3D Scene** | The terrain with overlays. **Editor** mode is fast and shows roads, water, foliage and masks as overlays; **Real** mode renders it as BeamNG will. |
-| **2D Heightmap** | A top-down view of the heightmap or the selected mask. |
-| **Asset Browser** | Everything in your BeamNG install, mods and project: models, materials, trees, grass, decals, prefabs. Right-click an asset to assign it to the selected node. |
-| **Resources** | Presets and files in the project folder. |
-| **Export** | Quick exports of the heightmap, masks and data files. |
-| **History** | Every undoable edit. Click an entry to go back to it. |
+| **Properties**        | Settings of the selected node, in collapsible groups. `Ctrl+F` searches them. Values that differ from the default are highlighted.                                                |
+| **3D Scene**          | The terrain with overlays. **Editor** mode is fast and shows roads, water, foliage and masks as overlays; **Real** mode renders it as BeamNG will.                                |
+| **2D Heightmap**      | A top-down view of the heightmap or the selected mask.                                                                                                                            |
+| **Asset Browser**     | Everything in your BeamNG install, mods and project: models, materials, trees, grass, decals, prefabs. Right-click an asset to assign it to the selected node.                    |
+| **Resources**         | Presets and files in the project folder.                                                                                                                                          |
+| **Export**            | Quick exports of the heightmap, masks and data files.                                                                                                                             |
+| **History**           | Every undoable edit. Click an entry to go back to it.                                                                                                                             |
 
 ## Editing numbers
 
@@ -41,14 +41,14 @@ Every number in Terrano is a scrub field:
 
 Press `F1` in Terrano for the full list. The most used:
 
-| Keys | Action |
-|---|---|
-| `Ctrl+N` / `Ctrl+O` / `Ctrl+S` | New, open, save project |
-| `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / redo |
-| `Ctrl+Shift+B` | Create BeamNG level |
-| `Ctrl+E` | Export all |
-| `F` | Fit the terrain in the views |
-| `1` `2` `3` `4` | Road, foliage, water, roadside overlays |
-| `F2` | Rename the selected node |
-| `Ctrl+F` | Search properties |
-| `Ctrl+,` | Preferences |
+| Keys                           | Action                                  |
+| ------------------------------ | --------------------------------------- |
+| `Ctrl+N` / `Ctrl+O` / `Ctrl+S` | New, open, save project                 |
+| `Ctrl+Z` / `Ctrl+Shift+Z`      | Undo / redo                             |
+| `Ctrl+Shift+B`                 | Create BeamNG level                     |
+| `Ctrl+E`                       | Export all                              |
+| `F`                            | Fit the terrain in the views            |
+| `1` `2` `3` `4`                | Road, foliage, water, roadside overlays |
+| `F2`                           | Rename the selected node                |
+| `Ctrl+F`                       | Search properties                       |
+| `Ctrl+,`                       | Preferences                             |

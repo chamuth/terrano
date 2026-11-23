@@ -37,11 +37,12 @@ GROUP_NAME = "terrano"
 # aspect when the asset library is available). Lower renderPriority draws on top, as in stock
 # levels (lines 1-2, overlays and edges in between, surfaces 8-30): A over B over C at junctions.
 CLASS_DECAL = {
+    "A+": dict(drivability=1.0, renderPriority=9, textureLength=10),
     "A": dict(drivability=1.0, renderPriority=10, textureLength=10),
     "B": dict(drivability=1.0, renderPriority=11, textureLength=10),
     "C": dict(drivability=0.5, renderPriority=12, textureLength=48),
 }
-DECAL_PRIORITY = {"line": 2, "junction": 3, "overlay": 5, "edge": 7,
+DECAL_PRIORITY = {"line": 2, "junction": 3, "overlay": 5, "edge": 7, "median": 8,
                   # Mud sections: muddy water over the ruts over the mud surface, all over the dirt edges
                   "mud_water": 3, "ruts": 4, "mud": 6}
 
@@ -195,14 +196,16 @@ EDGE_DECAL_OUTSET = 0.45
 
 
 def offset_polyline(points, offset):
-    """Polyline (N, 2) shifted sideways by `offset` (positive = left of travel direction)."""
+    """Polyline (N, 2) shifted sideways by `offset` (positive = left of travel direction); `offset`
+    may be one value per point."""
     pts = np.asarray(points, dtype=np.float64)
-    if len(pts) < 2 or offset == 0:
+    off = np.asarray(offset, np.float64)
+    if len(pts) < 2 or (off.ndim == 0 and float(off) == 0.0):
         return pts.copy()
     t = np.gradient(pts, axis=0)
     t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)
     normal = np.column_stack([-t[:, 1], t[:, 0]])
-    return pts + normal * offset
+    return pts + normal * (off.reshape(-1, 1) if off.ndim else off)
 
 
 # DecalRoad node spacing. BeamNG runs a spline through the nodes, so a few evenly spaced nodes
@@ -210,20 +213,28 @@ def offset_polyline(points, offset):
 # decal's width) make the spline and the decal's cross-sections fold over each other.
 DECAL_SPLINE_TOLERANCE = 0.5     # m: the spline may stray this far from the arc between nodes
 DECAL_MIN_SPACING = 4.0          # m (or 0.75 x the decal width, whichever is larger)
+DECAL_SPACING_GROWTH = 0.3       # node spacing grows at most this many m per m along the decal
+WIDTH_NODE_SPACING = 2.0         # m between nodes where a decal's width changes
 DECAL_MAX_SPACING = 30.0         # m on straights (keeps the nodes near the terrain over crests)
 
 
-def decal_node_positions(points_xz, width=0.0):
+def decal_node_positions(points_xz, width=0.0, widths=None):
     """
     Arc-length positions of DecalRoad nodes along a polyline: evenly spread at a spacing that follows
     the curvature (sqrt(8 R tol), the chord whose sagitta is `tol`), clamped between the minimum
-    (larger of 4 m and 0.75 x width) and 30 m. Always includes both ends.
+    (larger of 4 m and 0.75 x width) and 30 m, and every ~2 m where per-point `widths` change (tapers,
+    junction flares). Always includes both ends.
+    The spacing changes gradually (each node at most DECAL_SPACING_GROWTH x the distance further on):
+    BeamNG lays a Catmull-Rom spline through the nodes, and where a 30 m spacing met a 4 m (or 2 m) one
+    it overshot by metres - wavy edge lines and surfaces.
     """
     pts = np.asarray(points_xz, dtype=np.float64)[:, :2]
     s = _arclength(pts)
     length = float(s[-1])
-    lo = max(DECAL_MIN_SPACING, float(width))
-    if len(pts) < 3 or length <= lo:
+    if widths is not None and np.ndim(widths) > 0 and len(widths):
+        width = float(np.median(widths))     # junction flares and fans don't widen the spacing
+    lo = min(max(DECAL_MIN_SPACING, float(width)), DECAL_MAX_SPACING / 2.0)
+    if len(pts) < 3 or length <= min(lo, 2.0 * WIDTH_NODE_SPACING):
         return np.array([0.0, length])
     # Curvature from the change of heading over a window of `lo` metres (smooths sampling noise)
     seg = np.diff(pts, axis=0)
@@ -237,47 +248,139 @@ def decal_node_positions(points_xz, width=0.0):
     half = lo / 2.0
     curv = np.abs(h(np.minimum(grid + half, length)) - h(np.maximum(grid - half, 0.0))) / lo
     step = np.clip(np.sqrt(8.0 * DECAL_SPLINE_TOLERANCE / np.maximum(curv, 1e-9)), lo, DECAL_MAX_SPACING)
+    floor = lo
+    if widths is not None and np.ndim(widths) > 0 and np.ptp(widths) > 0.2:
+        # a node every ~2 m where the width changes, so the decal's edges follow its curve
+        wg = np.interp(grid, s, np.asarray(widths, np.float64))
+        changing = np.abs(np.gradient(wg, grid)) * WIDTH_NODE_SPACING > 0.05
+        if changing.any():
+            step = np.where(changing, WIDTH_NODE_SPACING, step)
+            floor = WIDTH_NODE_SPACING
+    # Grade the spacing: the lower envelope of step(y) + growth x |x - y|
+    k = DECAL_SPACING_GROWTH
+    fwd = np.minimum.accumulate(step - k * grid) + k * grid
+    bwd = np.minimum.accumulate((step + k * grid)[::-1])[::-1] - k * grid
+    step = np.minimum(step, np.minimum(fwd, bwd))
     # Integrate the node density and spread the nodes evenly over it
     dens = np.concatenate([[0.0], np.cumsum((1.0 / step[:-1] + 1.0 / step[1:]) / 2.0 * np.diff(grid))])
     count = max(int(np.round(dens[-1])), 1)
-    count = min(count, max(int(length / lo), 1))       # never closer than the minimum on average
+    count = min(count, max(int(length / floor), 1))     # never closer than the minimum on average
     return np.interp(np.linspace(0.0, dens[-1], count + 1), dens, grid)
 
 
 def _line_nodes(points_xz, heights, size, width, tolerance=None, lift=0.02, at=None):
     """DecalRoad nodes [x, y, z, width] for a polyline, at arc lengths `at` (default
-    decal_node_positions)."""
+    decal_node_positions). `width` may be per point (tapers, junction flares): it is interpolated at the
+    nodes, and where it changes a node every ~2 m follows its curve."""
     pts = np.asarray(points_xz, dtype=np.float64)
     z = np.asarray(heights, dtype=np.float64)
-    if at is None:
-        at = decal_node_positions(pts, width)
+    per_point = np.ndim(width) > 0
     s = _arclength(pts)
+    if at is None:
+        at = decal_node_positions(pts, float(np.max(width)) if per_point else width,
+                                  widths=width if per_point else None)
     xz = np.column_stack([np.interp(at, s, pts[:, 0]), np.interp(at, s, pts[:, 1])])
     xyz = to_beam_xyz(xz, np.interp(at, s, z), size)
-    return [[round(float(x), 4), round(float(y), 4), round(float(zz) + lift, 4), round(width, 3)]
-            for x, y, zz in xyz]
+    w = np.interp(at, s, np.asarray(width, np.float64)) if per_point else np.full(len(at), float(width))
+    return [[round(float(x), 4), round(float(y), 4), round(float(zz) + lift, 4), round(float(ww), 3)]
+            for (x, y, zz), ww in zip(xyz, w)]
+
+
+def _width_nodes(at, s, width):
+    """Node arc lengths `at` plus one every ~2 m where a per-point `width` changes along arc lengths s."""
+    if np.ndim(width) == 0 or np.ptp(width) <= 0.2:
+        return at
+    grid = np.arange(0.0, s[-1], 2.0)
+    wg = np.interp(grid, s, np.asarray(width, np.float64))
+    changing = np.abs(np.gradient(wg)) > 0.05 if len(wg) > 1 else np.zeros(len(wg), bool)
+    if not changing.any():
+        return at
+    return np.unique(np.concatenate([np.asarray(at, np.float64), grid[changing]]))
+
+
+def _scalar(v):
+    """A float for a scalar or a constant array, else the array."""
+    a = np.asarray(v, np.float64)
+    if a.ndim == 0:
+        return float(a)
+    return float(a[0]) if len(a) and np.ptp(a) < 1e-6 else a
+
+
+def _road_widths(road, p):
+    """Per-sample widths of a (drawn) road, or its constant width as a float."""
+    w = getattr(road, "widths", None)
+    if w is not None and len(w) == len(road.points):
+        w = np.asarray(w, np.float64)
+        return float(w[0]) if np.ptp(w) < 1e-6 else w
+    return float(p.width)
 
 
 def marking_lines(road, p, materials):
-    """[(material, lateral offset)] line markings for one road of class params `p`."""
+    """[(material, lateral offset)] line markings for one road of class params `p`. Offsets are floats,
+    or per-sample arrays on roads whose width changes along them."""
+    return [(m, o) for m, o, _keep in _markings(road, p, materials)]
+
+
+def _markings(road, p, materials):
+    """[(material, offset, keep)]: marking_lines with, per line, a bool per sample where it is drawn
+    (None = everywhere)."""
     lw = float(materials.get("width", 0.15))
     out = []
+    if getattr(road, "kind", "road") == "carriageway":
+        # One carriageway of a divided road: edge lines along the inner shoulder (median side, left of
+        # travel) and the hard shoulder, dashed lines between the lanes
+        w = np.asarray(_road_widths(road, p), np.float64)
+        inner = np.asarray(getattr(road, "inner_shoulder", p.inner_shoulder), np.float64)
+        block = np.asarray(getattr(road, "lane_block", p.lanes * p.lane_width), np.float64)
+        left = w / 2.0 - inner - lw / 2.0
+        if getattr(p, "edge_lines", True):
+            out.append((materials["edge"], _scalar(left), None))
+            out.append((materials["edge"], _scalar(left - block + lw), None))
+        lanes = max(int(road.lanes or p.lanes), 1)
+        # The lane dividers end where the lanes merge (a lane-drop taper)
+        full = np.broadcast_to(block >= lanes * p.lane_width - 0.25, (len(road.points),))
+        for k in range(1, lanes):
+            out.append((materials["centre_dashed"], _scalar(w / 2.0 - inner - block * k / lanes),
+                        None if full.all() else np.array(full)))
+        return out
+    if getattr(road, "kind", "road") == "ring":
+        # A roundabout's ring: its outer and inner edge lines (one-way, no centre line)
+        w = np.asarray(_road_widths(road, p), np.float64)
+        e = _scalar(w / 2.0 - 0.25 - lw / 2.0)
+        return [(materials["edge"], e, None), (materials["edge"], -e, None)]
+    if getattr(road, "kind", "road") == "ramp":
+        # A one-lane slip road: an edge line on both sides. Its highway side (left of travel) runs
+        # alongside the carriageway first (dashed there, like the line between lanes; the
+        # carriageway's own edge line stops over that stretch) and is solid from the gore on.
+        w = np.asarray(_road_widths(road, p), np.float64)
+        s = _arclength(road.points)
+        e = w / 2.0 - 0.25 - lw / 2.0
+        a0, a1 = road.meta.get("alongside", (0.0, 0.0))
+        t0, t1 = road.meta.get("taper", (0.0, 0.0))
+        alongside = (s >= a0) & (s <= a1)
+        out.append((materials["edge"], _scalar(-e), None))
+        out.append((materials["edge"], _scalar(e), ~alongside))
+        out.append((materials["centre_dashed"], _scalar(e), alongside & ~((s >= t0) & (s <= t1))))
+        return out
+    w = _road_widths(road, p)
     style = getattr(p, "centre_line", "None")
     if style == "Solid":
-        out.append((materials["centre_solid"], 0.0))
+        out.append((materials["centre_solid"], 0.0, None))
     elif style == "Dashed":
-        out.append((materials["centre_dashed"], 0.0))
+        out.append((materials["centre_dashed"], 0.0, None))
     elif style == "Double":
         gap = 0.1 + lw / 2.0
-        out += [(materials["centre_solid"], gap), (materials["centre_solid"], -gap)]
+        out += [(materials["centre_solid"], gap, None), (materials["centre_solid"], -gap, None)]
     if getattr(p, "edge_lines", False) and p.width > 2.0:
-        e = p.width / 2.0 - 0.25 - lw / 2.0
-        out += [(materials["edge"], e), (materials["edge"], -e)]
+        e = np.asarray(w, np.float64) / 2.0 - 0.25 - lw / 2.0
+        e = float(e) if np.ndim(e) == 0 else e
+        out += [(materials["edge"], e, None), (materials["edge"], -e if np.ndim(e) == 0 else -e, None)]
     return out
 
 
 DEFAULT_MARKINGS = {"centre_solid": "m_line_yellow", "centre_dashed": "m_line_white_discontinue",
-                    "edge": "m_line_white", "width": 0.15}
+                    "edge": "m_line_white", "width": 0.15, "gore": "m_line_white",
+                    "give_way": "m_line_white"}
 
 
 def _over_flags(road, margin=6.0):
@@ -398,8 +501,12 @@ def verge_sampler(ground_entities, heights_fn, size, steep=30.0):
 def _gap_mask(s, gaps, offset, width):
     """Samples kept by a decal at lateral `offset`, given marking_gaps entries for its road."""
     keep = np.ones(len(s), bool)
+    offset = float(np.mean(offset))
+    width = float(np.mean(width))
     for s0, s1, side in gaps:
-        if side == 0 or (abs(offset) > width / 4.0 and np.sign(offset) == side):
+        # side gaps take the lines on that side (a carriageway's right edge line sits only ~w/5 off its
+        # centreline: its lane block is off-centre)
+        if side == 0 or (abs(offset) > width / 8.0 and np.sign(offset) == side):
             keep &= ~((s >= s0) & (s <= s1))
     return keep
 
@@ -436,7 +543,8 @@ def junction_dirt_paths(network, classes, length):
         return out
     for i, road in enumerate(network.roads):
         j = getattr(road, "join_road", None)
-        if j is None or not (0 <= j < len(network.roads)) or len(road.points) < 3:
+        if j is None or not (0 <= j < len(network.roads)) or len(road.points) < 3 \
+                or getattr(road, "join_kind", "T") != "T":
             continue
         parent = network.roads[j]
         if road.cls not in classes or parent.cls not in classes or len(parent.points) < 2:
@@ -504,9 +612,13 @@ def free_ends(network, classes):
     out = {}
     for i, r in roads:
         hw = road_params(r, classes).width / 2.0
+        if getattr(r, "kind", "road") == "ring":
+            out[i] = (False, False)         # a closed loop
+            continue
         free = []
         for end, q in ((0, r.points[0]), (1, r.points[-1])):
-            if end == 1 and getattr(r, "join_road", None) is not None:
+            if (end == 1 and getattr(r, "join_road", None) is not None) or \
+                    (end == 0 and getattr(r, "start_join", None) is not None):
                 free.append(False)
                 continue
             near = np.asarray(kd.query_ball_point(q, reach), dtype=np.int64)
@@ -520,15 +632,17 @@ def free_ends(network, classes):
 def _fan_nodes(points_xz, heights, size, width, tolerance, lift, fan_start, fan_end):
     """_line_nodes with extra nodes over the fan length at free ends and their widths splayed out."""
     pts = np.asarray(points_xz, dtype=np.float64)
-    at = decal_node_positions(pts, width)
+    wmax = float(np.max(width))
+    wtyp = float(np.median(width))      # a junction flare at the other end doesn't lengthen the fan
+    at = decal_node_positions(pts, wmax, widths=width if np.ndim(width) else None)
     length = float(at[-1])
-    fan = min(fan_length(width), 0.4 * length)
+    fan = min(fan_length(wtyp), 0.4 * length)
     forced = []
     if fan_start:
         forced += [0.5 * fan, fan]
     if fan_end:
         forced += [length - fan, length - 0.5 * fan]
-    at = _with_nodes_at(at, [f for f in forced if 0.0 < f < length], max(DECAL_MIN_SPACING, float(width)))
+    at = _with_nodes_at(at, [f for f in forced if 0.0 < f < length], max(DECAL_MIN_SPACING, wtyp))
     nodes = _line_nodes(pts, heights, size, width, tolerance, lift=lift, at=at)
     for node, a in zip(nodes, at):
         k = 0.0
@@ -537,7 +651,7 @@ def _fan_nodes(points_xz, heights, size, width, tolerance, lift, fan_start, fan_
         if fan_end:
             k = max(k, 1.0 - (length - a) / fan)
         if k > 0:
-            node[3] = round(float(width) * (1.0 + FAN_WIDEN * min(k, 1.0) ** 2), 3)
+            node[3] = round(float(node[3]) * (1.0 + FAN_WIDEN * min(k, 1.0) ** 2), 3)
     return nodes, fan
 
 
@@ -554,10 +668,14 @@ def decal_roads(network, size, classes, group, options, markings=None, heights_f
     from src.core.roads import road_params
     from src.core.road_carving import bridge_flags
     from src.core.road_mud import mud_flags
+    from src.core.carriageways import drawing_network
     markings = markings or DEFAULT_MARKINGS
     cat = getattr(options, "catalog", None)
-    out = []
+    out = _median_decals(network, size, classes, group, cat, options.node_tolerance)
+    # Divided roads are drawn as their two one-way carriageways
+    network, classes = drawing_network(network, classes)
     gaps = marking_gaps(network, classes)
+    verge_gaps = ramp_verge_gaps(network)
     ends = free_ends(network, classes)
     tol = options.node_tolerance
 
@@ -567,15 +685,37 @@ def decal_roads(network, size, classes, group, options, markings=None, heights_f
         p = road_params(road, classes)
         over = _over_flags(road)
         bridge = bridge_flags(road)
-        lanes = int(p.lanes)
+        lanes = int(road.lanes if getattr(road, "lanes", None) is not None else p.lanes)
         n = len(road.points)
         s = _arclength(road.points)
-        base = f"{group}_{road.cls}_{i}"
-        preset = CLASS_DECAL[road.cls]
+        base = f"{group}_{road.cls}_{getattr(road, 'name_key', i)}"
+        preset = CLASS_DECAL.get(road.cls, CLASS_DECAL["A"])
+        W = _road_widths(road, p)                    # float, or per sample (tapers, flares)
+
+        def wsl(a, b, W=W):
+            return W[a:b + 1] if np.ndim(W) else W
         tl = decal_texture_length(cat, p.decal_material, p.width, preset["textureLength"])
-        pieces = _pieces(0, n - 1, over)
+        ring = getattr(road, "kind", "road") == "ring"
+
+        def split_ring(parts, ring=ring, n=n):
+            """A closed ring is drawn in two overlapping halves (a DecalRoad isn't a loop)."""
+            if not ring:
+                return parts
+            out_ = []
+            for a, b, ob in parts:
+                mid = n // 2
+                if a < mid - 2 and b > mid + 2:
+                    out_ += [(a, mid + 2, ob), (mid - 2, b, ob)]
+                else:
+                    out_.append((a, b, ob))
+            return out_
+        pieces = split_ring(_pieces(0, n - 1, over))
         free = ends.get(i, (False, False))
         fan = fan_length(p.width)
+        if getattr(road, "one_way", False):
+            nav_lanes = dict(oneWay=True, lanesLeft=0, lanesRight=max(lanes, 1))
+        else:
+            nav_lanes = dict(lanesLeft=lanes // 2, lanesRight=lanes - lanes // 2)
 
         def end_fades(a, b, length, free=free, fan=fan, n=n):
             """(fan at start, fan at end, startEndFade) of samples a..b: fans only at the road's dead ends."""
@@ -589,11 +729,11 @@ def decal_roads(network, size, classes, group, options, markings=None, heights_f
         for m, (a, b, on_bridge) in enumerate(pieces if surface else ()):
             fs, fe, fade = end_fades(a, b, s[b] - s[a])
             if fs or fe:
-                nodes, _ = _fan_nodes(road.points[a:b + 1], road.heights[a:b + 1], size, p.width, tol, 0.02, fs, fe)
+                nodes, _ = _fan_nodes(road.points[a:b + 1], road.heights[a:b + 1], size, wsl(a, b), tol, 0.02, fs, fe)
             else:
-                nodes = _line_nodes(road.points[a:b + 1], road.heights[a:b + 1], size, p.width, tol)
+                nodes = _line_nodes(road.points[a:b + 1], road.heights[a:b + 1], size, wsl(a, b), tol)
             nav = (dict(drivability=-1) if getattr(options, "ai_roads", False) else
-                   dict(drivability=preset["drivability"], lanesLeft=lanes // 2, lanesRight=lanes - lanes // 2))
+                   dict(drivability=preset["drivability"], **nav_lanes))
             obj = _decal(base + (f"_{m}" if len(pieces) > 1 else ""), group, surface, nodes,
                          preset["renderPriority"], tl, **nav)
             if fs or fe:
@@ -609,15 +749,15 @@ def decal_roads(network, size, classes, group, options, markings=None, heights_f
             muddy = mud_flags(road, 0.05)
             if muddy is not None:
                 keep &= ~muddy      # dry tyre tracks don't cross the mud
-            parts = [pc for a, b in _runs_of(keep) if b > a for pc in _pieces(a, b, over)]
+            parts = split_ring([pc for a, b in _runs_of(keep) if b > a for pc in _pieces(a, b, over)])
             otl = decal_texture_length(cat, p.overlay_material, p.width, 40)
             for m, (a, b, on_bridge) in enumerate(parts):
                 fs, fe, fade = end_fades(a, b, s[b] - s[a])
                 if fs or fe:
-                    nodes, _ = _fan_nodes(road.points[a:b + 1], road.heights[a:b + 1], size, p.width, tol, 0.022,
+                    nodes, _ = _fan_nodes(road.points[a:b + 1], road.heights[a:b + 1], size, wsl(a, b), tol, 0.022,
                                           fs, fe)
                 else:
-                    nodes = _line_nodes(road.points[a:b + 1], road.heights[a:b + 1], size, p.width, tol, lift=0.022)
+                    nodes = _line_nodes(road.points[a:b + 1], road.heights[a:b + 1], size, wsl(a, b), tol, lift=0.022)
                 obj = _decal(f"{base}_wear" + (f"_{m}" if len(parts) > 1 else ""), group, p.overlay_material,
                              nodes, DECAL_PRIORITY["overlay"], otl, drivability=-1)
                 if fs or fe:
@@ -630,15 +770,15 @@ def decal_roads(network, size, classes, group, options, markings=None, heights_f
         if getattr(p, "grass_edge_material", "") or getattr(p, "dirt_edge_material", ""):
             ew = float(getattr(p, "edge_width", 2.0))
             k = 0
-            for side in (1, -1):
-                off = side * (p.width / 2.0 + EDGE_DECAL_OUTSET * ew)
+            for side in getattr(road, "edge_sides", (1, -1)):
+                off = side * (np.asarray(W) / 2.0 + EDGE_DECAL_OUTSET * ew)
                 pts = offset_polyline(road.points, off)
-                keep = _gap_mask(s, own_gaps, off, p.width)
+                keep = _gap_mask(s, list(own_gaps) + verge_gaps.get(i, []), off, p.width)
                 if bridge is not None:
                     keep &= ~bridge
-                outside = offset_polyline(road.points, side * (p.width / 2.0 + p.shoulder + 6.0))
+                outside = offset_polyline(road.points, side * (np.asarray(W) / 2.0 + p.shoulder + 6.0))
                 grass = verge_fn(outside) if verge_fn is not None else np.ones(n, bool)
-                for a, b in _runs_of(keep):
+                for a, b, _o in split_ring([(a, b, False) for a, b in _runs_of(keep)]):
                     if s[b] - s[a] < 3.0:
                         continue
                     for ra, rb, is_grass in _edge_runs(s[a:b + 1], grass[a:b + 1]):
@@ -663,17 +803,22 @@ def decal_roads(network, size, classes, group, options, markings=None, heights_f
                                           drivability=-1, startEndFade=efade))
                         k += 1
 
-        out += _mud_decals(road, i, p, size, group, cat, heights_fn, tol)
+        out += _mud_decals(road, getattr(road, "name_key", i), p, size, group, cat, heights_fn, tol)
 
         if not options.markings:
             continue
-        for k, (material, offset) in enumerate(marking_lines(road, p, markings)):
+        out += _gore_decal(road, p, size, group, markings.get("gore", ""), cat, tol, heights_fn,
+                           float(markings.get("width", 0.15)))
+        out += _give_way_line(network, classes, i, road, p, size, group, markings, heights_fn)
+        for k, (material, offset, only) in enumerate(_markings(road, p, markings)):
             if not material:
                 continue
             pts = offset_polyline(road.points, offset)
             keep = _gap_mask(s, own_gaps, offset, p.width)
+            if only is not None:
+                keep &= only
             runs = [r for r in _runs_of(keep) if r[1] - r[0] >= 1]
-            parts = [pc for a, b in runs for pc in _pieces(a, b, over)]
+            parts = split_ring([pc for a, b in runs for pc in _pieces(a, b, over)])
             for m, (a, b, on_bridge) in enumerate(parts):
                 nodes = _line_nodes(pts[a:b + 1], road.heights[a:b + 1], size,
                                     float(markings.get("width", 0.15)), tol, lift=0.025)
@@ -700,9 +845,156 @@ def decal_roads(network, size, classes, group, options, markings=None, heights_f
                 hz = np.concatenate([road.heights, parent.heights])
                 z = hz[np.argmin(((pts[:, None, :] - both[None]) ** 2).sum(-1), axis=1)]
             nodes = _line_nodes(pts, z, size, w, tol, lift=0.03)
-            out.append(_decal(f"{group}_{road.cls}_{i}_junction_dirt{'a' if d > 0 else 'b'}", group, dirt, nodes,
+            out.append(_decal(f"{group}_{road.cls}_{getattr(road, 'name_key', i)}_junction_dirt{'a' if d > 0 else 'b'}", group, dirt, nodes,
                               DECAL_PRIORITY["junction"], decal_texture_length(cat, dirt, w, 8), drivability=-1,
                               startEndFade=[2, round(0.6 * length, 1)]))
+    return out
+
+
+def _give_way_line(network, classes, i, road, p, size, group, markings, heights_fn):
+    """A line across the approach lane(s) where a marked, paved road meets another at a T (or enters a
+    roundabout): Road Architect's end stop line (m_line_white). Two-way roads: from the centre to the
+    right edge; one-way ones: across."""
+    material = markings.get("give_way", "")
+    if not material or getattr(p, "unpaved", False):
+        return []
+    marked = getattr(p, "edge_lines", False) or getattr(p, "centre_line", "None") != "None" or         getattr(road, "kind", "road") == "ramp"
+    if not marked:
+        return []
+    out = []
+    s = _arclength(road.points)
+    widths = np.asarray(_road_widths(road, p), np.float64) * np.ones(len(s))
+    for end in ("end", "start"):
+        if end == "start" and getattr(road, "one_way", False):
+            continue                    # one-way roads only leave from their start
+        mouth = t_mouth(network, classes, i, end)
+        if mouth is None:
+            continue
+        _j, _s_join, _side, trim, _half = mouth
+        s_line = float(s[-1]) - trim - 0.5 if end == "end" else trim + 0.5
+        if s_line < 2.0 or s_line > s[-1] - 2.0:
+            continue
+        q = np.array([np.interp(s_line, s, road.points[:, 0]), np.interp(s_line, s, road.points[:, 1])])
+        k = int(np.clip(np.searchsorted(s, s_line), 1, len(s) - 1))
+        t = road.points[k] - road.points[k - 1]
+        t = t / max(np.linalg.norm(t), 1e-9)
+        n = np.array([-t[1], t[0]])
+        # across the lane only, not the flared corners around it
+        e = min(float(np.interp(s_line, s, widths)), float(p.width)) / 2.0 - 0.3
+        # Traffic heading into the junction: at the end it keeps right of the road's direction (-n), at
+        # the start it travels against it (+n)
+        lo, hi = (-e, e) if getattr(road, "one_way", False) else ((-e, -0.15) if end == "end" else (0.15, e))
+        pts = np.vstack([q + n * lo, q + n * (0.5 * (lo + hi)), q + n * hi])
+        z = (np.asarray(heights_fn(pts), np.float64) if heights_fn is not None
+             else np.full(3, float(np.interp(s_line, s, road.heights))))
+        lw = float(markings.get("give_way_width", 0.3))
+        nodes = _line_nodes(pts, z, size, lw, lift=0.025, at=_arclength(pts))
+        name = f"{group}_{road.cls}_{getattr(road, 'name_key', i)}_giveway" + ("" if end == "end" else "S")
+        out.append(_decal(name, group, material, nodes, DECAL_PRIORITY["line"], 6, drivability=-1))
+    return out
+
+
+GORE_CHEVRON_SPACING = 6.0     # m between the chevrons in a ramp's gore
+GORE_CHEVRON_WIDTH = 0.35      # m: the chevron bars
+GORE_MIN_GAP = 1.2             # m: no chevrons where the gore is narrower
+
+
+def _gore_decal(road, p, size, group, material, cat, tol, heights_fn=None, line_width=0.15):
+    """
+    Chevrons in a ramp's gore: the wedge between its lane and the carriageway it leaves or joins, from
+    where they part to the nose, bounded by the ramp's solid edge line and the carriageway's own edge
+    line. Each chevron is a V of two short bars (one DecalRoad each) pointing upstream, laid at 45 deg
+    between the two lines, every GORE_CHEVRON_SPACING m where the wedge is at least GORE_MIN_GAP wide.
+    (One DecalRoad of the hatch texture over the whole wedge, its width growing from nothing, squeezed
+    and skewed the hatching.)
+    """
+    if not material or getattr(road, "kind", "road") != "ramp" or "gore" not in road.meta:
+        return []
+    g0, g1 = road.meta["gore"]
+    s = _arclength(road.points)
+    if g1 - g0 < 2.0:
+        return []
+    gap_max = float(road.meta.get("gore_gap", 3.0))
+    off = road.meta.get("direction") == "off"
+    w_all = np.asarray(_road_widths(road, p), np.float64)
+    w_all = np.broadcast_to(w_all, (len(s),)) if np.ndim(w_all) else np.full(len(s), float(w_all))
+    t = np.gradient(np.asarray(road.points, np.float64), axis=0)
+    t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)
+    normal = np.column_stack([-t[:, 1], t[:, 0]])          # left of travel: the carriageway's side
+
+    def frame(x):
+        q = np.array([np.interp(x, s, road.points[:, 0]), np.interp(x, s, road.points[:, 1])])
+        nn = np.array([np.interp(x, s, normal[:, 0]), np.interp(x, s, normal[:, 1])])
+        tt = np.array([np.interp(x, s, t[:, 0]), np.interp(x, s, t[:, 1])])
+        return q, tt / max(np.linalg.norm(tt), 1e-9), nn / max(np.linalg.norm(nn), 1e-9)
+
+    def gap_at(x):
+        u = np.clip((x - g0) / (g1 - g0), 0.0, 1.0)
+        u = u if off else 1.0 - u
+        return gap_max * u * u * (3.0 - 2.0 * u)
+
+    out = []
+    name = f"{group}_{road.cls}_{getattr(road, 'name_key', '')}_gore"
+    k = 0
+    for x in np.arange(g0 + GORE_CHEVRON_SPACING / 2.0, g1, GORE_CHEVRON_SPACING):
+        gap = gap_at(x)
+        if gap < GORE_MIN_GAP:
+            continue
+        w = float(np.interp(x, s, w_all))
+        # between the inner edges of the two lines: the ramp's line lies 0.25 m inside its surface edge,
+        # the carriageway's 0.25 m inside the other side of the gap
+        lo = w / 2.0 - 0.25 + line_width / 2.0 + 0.1
+        hi = w / 2.0 + gap + 0.25 - line_width / 2.0 - 0.1
+        if hi - lo < 0.5:
+            continue
+        mid = 0.5 * (lo + hi)
+        reach = 0.5 * (hi - lo)                           # 45 deg: as far along as across
+        q, tt, nn = frame(x)
+        apex = q + nn * mid
+        for side, lat in ((0, lo), (1, hi)):
+            end = q + nn * lat + tt * reach               # arms run downstream from the apex
+            pts = np.vstack([apex, 0.5 * (apex + end), end])
+            z = (np.asarray(heights_fn(pts), np.float64) if heights_fn is not None
+                 else np.full(3, float(np.interp(x, s, road.heights))))
+            nodes = _line_nodes(pts, z, size, GORE_CHEVRON_WIDTH, lift=0.025, at=_arclength(pts))
+            out.append(_decal(f"{name}{k}{'ab'[side]}", group, material, nodes, DECAL_PRIORITY["line"],
+                              decal_texture_length(cat, material, GORE_CHEVRON_WIDTH, 6), drivability=-1))
+        k += 1
+    return out
+
+
+MEDIAN_OVERLAP = 0.3     # m a median decal reaches under the carriageways' surface decals (both sides)
+
+
+def _median_decals(network, size, classes, group, cat, tol):
+    """Median Material decals down the middle of divided roads, as wide as the median (it narrows to
+    nothing where the road continues as an undivided one)."""
+    from src.core.roads import road_params, road_widths
+    from src.core.carriageways import carriageway_layout
+    out = []
+    for i, road in enumerate(network.roads):
+        p = classes.get(road.cls)
+        if p is None or not getattr(p, "divided", False) or not p.median_material or road.heights is None \
+                or len(road.points) < 2:
+            continue
+        p = road_params(road, classes)
+        median = carriageway_layout(p, road_widths(road, classes))[0]
+        over = _over_flags(road)
+        tl = decal_texture_length(cat, p.median_material, p.median_width, 8)
+        m = 0
+        for a0, b0 in _runs_of(median > 0.3):
+            if b0 - a0 < 2:
+                continue
+            # pieces over bridge decks project onto them (overObjects), like the surfaces
+            for a, b, on_bridge in _pieces(a0, b0, over):
+                width = median[a:b + 1] + MEDIAN_OVERLAP   # tucked under the carriageways' edges: no seam
+                nodes = _line_nodes(road.points[a:b + 1], road.heights[a:b + 1], size, width, tol, lift=0.025)
+                obj = _decal(f"{group}_{road.cls}_{i}_median{m}", group, p.median_material, nodes,
+                             DECAL_PRIORITY["median"], tl, drivability=-1)
+                if on_bridge:
+                    obj["overObjects"] = True
+                out.append(obj)
+                m += 1
     return out
 
 
@@ -805,44 +1097,152 @@ def ai_roads(network, size, classes, group, options, key=""):
     the two meeting at a shared node instead of a road ending at the parent's edge.
     """
     from src.core.roads import road_params, nearest_on_polyline, value_at_param
+    from src.core.carriageways import drawing_network
+    # Divided roads: one one-way AI road along the lanes of each carriageway
+    network, classes = drawing_network(network, classes)
     roads = network.roads
-    tails, junctions = {}, {}
+    base = {}
     for i, road in enumerate(roads):
         if road.heights is None or len(road.points) < 2 or road.cls not in classes:
             continue
         pts = np.asarray(road.points, np.float64)
-        h = np.asarray(road.heights, np.float64)
+        w = _road_widths(road, road_params(road, classes))
+        off = getattr(road, "ai_offset", None)
+        if off is not None:
+            pts = offset_polyline(pts, off)
+            w = _scalar(getattr(road, "ai_width", w))
+        base[i] = (pts, np.asarray(road.heights, np.float64), w)
+
+    def attach(i, j, q):
+        """Point and height on road j's AI line nearest q; records the node j needs there."""
+        ppts, ph, _w = base[j]
+        jp, param = nearest_on_polyline(ppts, q)
+        ps = _arclength(ppts)
+        k = int(np.clip(np.floor(param), 0, len(ps) - 2))
+        junctions.setdefault(j, []).append(ps[k] + (param - k) * (ps[k + 1] - ps[k]))
+        return jp, value_at_param(ph, param)
+
+    tails, junctions = {}, {}
+    for i, (pts, h, w) in base.items():
+        road = roads[i]
         j = getattr(road, "join_road", None)
-        if j is not None and 0 <= j < len(roads) and j != i and roads[j].cls in classes                 and roads[j].heights is not None and len(roads[j].points) >= 2:
-            parent = roads[j]
-            jp, param = nearest_on_polyline(np.asarray(parent.points, np.float64), pts[-1])
+        if j is not None and j in base and j != i:
+            jp, jh = attach(i, j, pts[-1])
             if np.linalg.norm(jp - pts[-1]) > 0.05:
-                pts = np.vstack([pts, jp])
-                h = np.append(h, value_at_param(np.asarray(parent.heights, np.float64), param))
-            ps = _arclength(parent.points)
-            k = int(np.clip(np.floor(param), 0, len(ps) - 2))
-            junctions.setdefault(j, []).append(ps[k] + (param - k) * (ps[k + 1] - ps[k]))
-        tails[i] = (pts, h)
+                pts, h = np.vstack([pts, jp]), np.append(h, jh)
+                w = np.append(w, w[-1]) if np.ndim(w) else w
+        j = getattr(road, "start_join", None)
+        if j is not None and j in base and j != i:
+            jp, jh = attach(i, j, pts[0])
+            if np.linalg.norm(jp - pts[0]) > 0.05:
+                pts, h = np.vstack([jp, pts]), np.concatenate([[jh], h])
+                w = np.concatenate([[w[0]], w]) if np.ndim(w) else w
+        tails[i] = (pts, h, w)
 
     out = []
-    for i, (pts, h) in tails.items():
+    for i, (pts, h, w) in tails.items():
         road = roads[i]
         p = road_params(road, classes)
-        preset = CLASS_DECAL[road.cls]
-        at = decal_node_positions(pts, p.width)
-        at = _with_nodes_at(at, junctions.get(i, ()), max(DECAL_MIN_SPACING, p.width))
-        nodes = _line_nodes(pts, h, size, p.width, at=at, lift=0.05)
+        preset = CLASS_DECAL.get(road.cls, CLASS_DECAL["A"])
+        wmax = float(np.max(w))
+        at = decal_node_positions(pts, wmax, widths=w if np.ndim(w) else None)
+        at = _with_nodes_at(at, junctions.get(i, ()), max(DECAL_MIN_SPACING, float(np.median(w))))
+        nodes = _line_nodes(pts, h, size, w, at=at, lift=0.05)
+        if road.kind == "ring" and len(nodes) > 2 and nodes[-1][:3] != nodes[0][:3]:
+            nodes.append(list(nodes[0]))        # closed loop: back to the first node
         extra = {"drivability": preset["drivability"]}
-        lanes = int(p.lanes)
-        if lanes >= 2:
+        lanes = int(road.lanes if getattr(road, "lanes", None) is not None else p.lanes)
+        if getattr(road, "one_way", False):
+            extra.update(oneWay=True, lanesLeft=0, lanesRight=max(lanes, 1))
+        elif lanes >= 2:
             extra.update(lanesLeft=lanes // 2, lanesRight=lanes - lanes // 2)
         if getattr(p, "speed_limit", 0) > 0:
             extra["speedLimit"] = round(float(p.speed_limit) / 3.6, 3)     # m/s
         if road.bridges:
             extra["overObjects"] = True
-        out.append(_decal(f"{group}_ai{key}_{road.cls}_{i}", group, AI_MATERIAL, nodes, None, 10, **extra))
+        out.append(_decal(f"{group}_ai{key}_{road.cls}_{getattr(road, 'name_key', i)}", group, AI_MATERIAL,
+                          nodes, None, 10, **extra))
         del out[-1]["renderPriority"]
     return out
+
+
+def t_mouth(network, classes, i, end="end"):
+    """Road i's T-junction mouth at its `end` ("end" or "start"), or None: (parent index, arc length on
+    the parent, side of the parent it comes from (+1 left / -1 right of the parent's travel), length of
+    the road's own end inside the parent's surface (lines stop there), half the mouth's length along the
+    parent (its corners included))."""
+    from src.core.roads import nearest_on_polyline, road_params
+    road = network.roads[i]
+    if end == "end":
+        j, kind, rpts, fl = road.join_road, road.join_kind, road.points, getattr(road, "flare_end", 0.0)
+    else:
+        j, kind = getattr(road, "start_join", None), getattr(road, "start_kind", "T")
+        rpts, fl = road.points[::-1], getattr(road, "flare_start", 0.0)
+    if j is None or not (0 <= j < len(network.roads)) or len(road.points) < 3 or kind != "T":
+        return None         # a road carrying on from another's end (a transition) keeps its lines
+    parent = network.roads[j]
+    if road.cls not in classes or parent.cls not in classes or len(parent.points) < 2:
+        return None
+    if getattr(parent, "kind", "road") == "carriageway":
+        return None         # ramps leave and merge into a carriageway's lane: no T mouth, no give-way
+    pc, cc = road_params(parent, classes), road_params(road, classes)
+    s = _arclength(rpts)
+    ps = _arclength(parent.points)
+    jp, param = nearest_on_polyline(parent.points, rpts[-1])
+    k = int(np.clip(np.floor(param), 0, len(parent.points) - 2))
+    s_join = ps[k] + (param - k) * (ps[k + 1] - ps[k])
+    t = parent.points[k + 1] - parent.points[k]
+    t = t / max(np.linalg.norm(t), 1e-9)
+    # Approach direction: from a point a few metres back on the joining road to the junction
+    back = rpts[int(np.searchsorted(s, max(s[-1] - 8.0, 0.0)))]
+    app = jp - back
+    app = app / max(np.linalg.norm(app), 1e-9)
+    sin_a = max(abs(t[0] * app[1] - t[1] * app[0]), 0.4)
+    edge = pc.width / 2.0 + (0.0 if getattr(parent, "kind", "road") == "ring" else pc.shoulder)
+    trim = (edge + 0.5) / sin_a
+    side = 1 if (t[0] * (back - jp)[1] - t[1] * (back - jp)[0]) > 0 else -1
+    flare = float(fl[0]) if isinstance(fl, (tuple, list)) else 0.0
+    half = (cc.width / 2.0 + cc.shoulder + 3.0 + flare) / sin_a
+    return j, s_join, side, trim, half
+
+
+RAMP_VERGE_PAST_GORE = 30.0   # m along the ramp's curve beyond the gore without verge decals between them
+
+
+def ramp_verge_gaps(network):
+    """{road index: [(s0, s1, side)]}: where edge blends (grass/dirt verge decals) stop beside ramps.
+    The carriageway's outer verge and the ramp's inner one (facing the carriageway, on its left) would
+    otherwise lie across the ramp's taper, its lane, the gore and the start of its curve."""
+    from src.core.roads import nearest_on_polyline
+    gaps = {}
+    for i, road in enumerate(network.roads):
+        if getattr(road, "kind", "road") != "ramp" or len(road.points) < 2:
+            continue
+        spans = [road.meta.get(k) for k in ("alongside", "gore", "taper") if road.meta.get(k) is not None]
+        if not spans:
+            continue
+        s = _arclength(road.points)
+        lo, hi = min(a for a, _b in spans), max(b for _a, b in spans)
+        on_ramp = road.join_road is not None and 0 <= road.join_road < len(network.roads) and             getattr(network.roads[road.join_road], "kind", "road") == "carriageway"
+        if on_ramp:
+            lo -= RAMP_VERGE_PAST_GORE
+        else:
+            hi += RAMP_VERGE_PAST_GORE
+        lo, hi = max(lo, -1.0), min(hi, float(s[-1]) + 1.0)
+        gaps.setdefault(i, []).append((lo, hi, 1))
+        for j in (road.start_join, road.join_road):
+            if j is None or not (0 <= j < len(network.roads)) or                     getattr(network.roads[j], "kind", "road") != "carriageway":
+                continue
+            parent = network.roads[j]
+            ps = _arclength(parent.points)
+            at = []
+            for x in (max(lo, 0.0), min(hi, float(s[-1]))):
+                q = np.array([np.interp(x, s, road.points[:, 0]), np.interp(x, s, road.points[:, 1])])
+                _jp, param = nearest_on_polyline(parent.points, q)
+                k = int(np.clip(np.floor(param), 0, len(ps) - 2))
+                at.append(ps[k] + (param - k) * (ps[k + 1] - ps[k]))
+            gaps.setdefault(j, []).append((min(at) - 5.0, max(at) + 5.0, -1))
+    return gaps
 
 
 def marking_gaps(network, classes):
@@ -854,30 +1254,41 @@ def marking_gaps(network, classes):
     from src.core.roads import nearest_on_polyline, road_params
     gaps = {}
     for i, road in enumerate(network.roads):
-        j = getattr(road, "join_road", None)
-        if j is None or not (0 <= j < len(network.roads)) or len(road.points) < 3:
-            continue
-        parent = network.roads[j]
-        if road.cls not in classes or parent.cls not in classes or len(parent.points) < 2:
-            continue
-        pc, cc = road_params(parent, classes), road_params(road, classes)
-        s = _arclength(road.points)
-        ps = _arclength(parent.points)
-        jp, param = nearest_on_polyline(parent.points, road.points[-1])
-        k = int(np.clip(np.floor(param), 0, len(parent.points) - 2))
-        s_join = ps[k] + (param - k) * (ps[k + 1] - ps[k])
-        t = parent.points[k + 1] - parent.points[k]
-        t = t / max(np.linalg.norm(t), 1e-9)
-        # Approach direction: from a point a few metres back on the joining road to the junction
-        back = road.points[int(np.searchsorted(s, max(s[-1] - 8.0, 0.0)))]
-        app = jp - back
-        app = app / max(np.linalg.norm(app), 1e-9)
-        sin_a = max(abs(t[0] * app[1] - t[1] * app[0]), 0.4)
-        trim = (pc.width / 2.0 + pc.shoulder + 0.5) / sin_a
-        gaps.setdefault(i, []).append((s[-1] - trim, s[-1] + 1.0, 0))
-        side = 1 if (t[0] * (back - jp)[1] - t[1] * (back - jp)[0]) > 0 else -1
-        half = (cc.width / 2.0 + cc.shoulder + 3.0) / sin_a
-        gaps.setdefault(j, []).append((s_join - half, s_join + half, side))
+        if getattr(road, "kind", "road") == "ramp" and len(road.points) >= 2:
+            # The carriageway's edge line stops beside the ramp's lane (taper and alongside): the ramp's
+            # dashed line separates them there. Along the gore it carries on and bounds the chevrons.
+            a0, a1 = road.meta.get("alongside", (0.0, 0.0))
+            g0, g1 = a0, a1
+            s = _arclength(road.points)
+            for end, j in (("start", road.start_join), ("end", road.join_road)):
+                if j is None or not (0 <= j < len(network.roads)):
+                    continue
+                parent = network.roads[j]
+                if getattr(parent, "kind", "road") != "carriageway":
+                    continue
+                lo, hi = min(a0, g0), max(a1, g1)
+                q = [np.array([np.interp(x, s, road.points[:, 0]), np.interp(x, s, road.points[:, 1])])
+                     for x in (lo, hi)]
+                ps = _arclength(parent.points)
+                at = []
+                for x in q:
+                    _jp, param = nearest_on_polyline(parent.points, x)
+                    k = int(np.clip(np.floor(param), 0, len(ps) - 2))
+                    at.append(ps[k] + (param - k) * (ps[k + 1] - ps[k]))
+                gaps.setdefault(j, []).append((min(at), max(at), -1))
+        # T mouths (t_mouth skips a ramp's carriageway end): an on-ramp's start on the crossing road
+        # too, or its lines and verges ran across that road
+        for end in ("end", "start"):
+            mouth = t_mouth(network, classes, i, end)
+            if mouth is None:
+                continue
+            j, s_join, side, trim, half = mouth
+            if end == "end":
+                s_end = float(_arclength(road.points)[-1])
+                gaps.setdefault(i, []).append((s_end - trim, s_end + 1.0, 0))
+            else:
+                gaps.setdefault(i, []).append((-1.0, trim, 0))
+            gaps.setdefault(j, []).append((s_join - half, s_join + half, side))
     return gaps
 
 
@@ -945,6 +1356,17 @@ def groundcover_objects(ground_entities, options, group, level_name=None, painte
     return out
 
 
+def bridge_material(materials, part):
+    """A deck material: the node's, or the common-content default when empty or an old default (the
+    engine's DefaultRoadMaterial*, no longer defined in BeamNG 0.40: "NO MATERIAL"; road1_concrete /
+    concrete_plain, translucent: see-through decks)."""
+    from src.core.roads import BRIDGE_MATERIALS, LEGACY_BRIDGE_MATERIALS
+    name = str(materials.get(part) or "").strip()
+    if not name or name.lower() in LEGACY_BRIDGE_MATERIALS:
+        return BRIDGE_MATERIALS[part]
+    return name
+
+
 def bridge_meshroads(network, size, classes, group, bridge, materials, tolerance=0.25):
     """MeshRoad decks for the bridge spans of a RoadNetwork."""
     out = []
@@ -954,24 +1376,33 @@ def bridge_meshroads(network, size, classes, group, bridge, materials, tolerance
             continue
         from src.core.roads import road_params
         p = road_params(road, classes)
-        width = p.width + 2.0 * p.shoulder
+        # surface + shoulders, following the road's own width (a deck where a highway narrows into an
+        # A road kept the full width and the ground beside the narrower road stood above it)
+        W = _road_widths(road, p)
+        W = (np.asarray(W, np.float64) if np.ndim(W) else np.full(len(road.points), float(W))) + 2.0 * p.shoulder
         ds = road.length() / max(len(road.points) - 1, 1)
         over = max(1, int(np.ceil(1.5 / max(ds, 1e-6))))  # overlap the abutments slightly
         for k, (a, b) in enumerate(spans):
             a, b = max(0, a - over), min(len(road.points) - 1, b + over)
             # Top of the deck flush with the road surface (MeshRoad depth extends downwards)
-            xyz = simplify_polyline(to_beam_xyz(road.points[a:b + 1], road.heights[a:b + 1], size), tolerance)
-            nodes = [[round(float(x), 4), round(float(y), 4), round(float(z), 4), round(width, 3),
-                      round(bridge.deck_depth, 3), 0, 0, 1] for x, y, z in xyz]
+            xyz, kept = simplify_polyline(to_beam_xyz(road.points[a:b + 1], road.heights[a:b + 1], size),
+                                          tolerance, return_mask=True)
+            if np.ptp(W[a:b + 1]) > 0.1:
+                # keep the nodes where the width changes too
+                kept |= np.r_[True, np.abs(np.diff(W[a:b + 1])) > 0.02]
+                xyz = to_beam_xyz(road.points[a:b + 1], road.heights[a:b + 1], size)[kept]
+            widths = W[a:b + 1][kept]
+            nodes = [[round(float(x), 4), round(float(y), 4), round(float(z), 4), round(float(w), 3),
+                      round(bridge.deck_depth, 3), 0, 0, 1] for (x, y, z), w in zip(xyz, widths)]
             out.append({
                 "name": f"{group}_{road.cls}_{i}_bridge{k}",
                 "class": "MeshRoad",
                 "persistentId": str(uuid.uuid4()),
                 "__parent": group,
                 "position": nodes[0][:3],
-                "topMaterial": materials.get("top", "DefaultRoadMaterialTop"),
-                "bottomMaterial": materials.get("bottom", "DefaultRoadMaterialOther"),
-                "sideMaterial": materials.get("side", "DefaultRoadMaterialOther"),
+                "topMaterial": bridge_material(materials, "top"),
+                "bottomMaterial": bridge_material(materials, "bottom"),
+                "sideMaterial": bridge_material(materials, "side"),
                 "nodes": nodes,
             })
     return out
@@ -1019,9 +1450,10 @@ def terrain_layer_map(road_entities, n, base_material, ground_entities=(), road_
     for k, ent in enumerate(road_entities):
         classes = ent.class_params()
         own = road_masks[k] if road_masks is not None else ent.road_masks
-        for cls in ("C", "B", "A"):  # A painted last (wins)
+        from src.core.roads import ROAD_CLASSES
+        for cls in reversed(ROAD_CLASSES):  # the most important class painted last (wins)
             mask = (own or {}).get(cls)
-            if mask is None or not classes[cls].enabled:
+            if mask is None or cls not in classes or not classes[cls].enabled:
                 continue
             name = classes[cls].terrain_material or base_material
             if name not in materials:
@@ -1268,10 +1700,10 @@ def shape_bounds(catalog, path, _cache={}):
     return _cache[key]
 
 
-def shape_extent_x(catalog, path):
-    """(min x, max x) of a shape in model space, or None."""
+def shape_extent_x(catalog, path, axis=0):
+    """(min, max) of a shape along model axis `axis` (0 = x, 1 = y), or None."""
     b = shape_bounds(catalog, path)
-    return (b[0][0], b[1][0]) if b is not None and b[1][0] - b[0][0] > 0.05 else None
+    return (b[0][axis], b[1][axis]) if b is not None and b[1][axis] - b[0][axis] > 0.05 else None
 
 
 def forest_item_height(catalog, name):
@@ -1309,6 +1741,9 @@ def roadside_objects(roadside_entities, heights_fn, size, group, shape_extent=No
             z = z + h_off
             xyz = to_beam_xyz(items.xz.astype(np.float64), z, size)
             rot = rotation_matrix(items.yaw + yaw_off, items.pitch)
+            # A Yaw Offset of +-90 deg lays the model's Y axis along the road: chained segments are then
+            # stretched along Y (e.g. jerseybarrier_3m, 3.2 m along Y)
+            axis = 1 if abs(np.sin(yaw_off)) > 0.7 else 0
             for i in range(len(items)):
                 slot = int(items.variant[i])
                 obj = objects[slot] if slot < len(objects) else ""
@@ -1319,12 +1754,15 @@ def roadside_objects(roadside_entities, heights_fn, size, group, shape_extent=No
                 if is_shape_path(obj):
                     shapes.add(obj)
                     sc = [scale, scale, scale]
-                    ext = shape_extent(obj) if shape_extent is not None and items.length[i] > 0 else None
+                    ext = None
+                    if shape_extent is not None and items.length[i] > 0:
+                        ext = shape_extent(obj, axis) if axis else shape_extent(obj)
                     if ext is not None:
                         sx = float(np.clip(items.length[i] * RAIL_OVERLAP / ((ext[1] - ext[0]) * scale), 0.5, 2.0))
-                        sc[0] = scale * sx
-                        shift = 0.5 * (ext[0] + ext[1]) * sc[0]     # model centre -> segment centre
-                        pos = [round(float(xyz[i][k] - rot[i][k] * shift), 4) for k in range(3)]
+                        sc[axis] = scale * sx
+                        shift = 0.5 * (ext[0] + ext[1]) * sc[axis]     # model centre -> segment centre
+                        # rows 0 / 1 of the rotation matrix: the model's X / Y axis in world space
+                        pos = [round(float(xyz[i][k] - rot[i][3 * axis + k] * shift), 4) for k in range(3)]
                     statics.append({"class": "TSStatic", "persistentId": str(uuid.uuid4()), "__parent": group,
                                     "position": pos, "rotationMatrix": r, "scale": [round(v, 5) for v in sc],
                                     "shapeName": obj, "useInstanceRenderData": True})
@@ -1744,8 +2182,9 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
         if options.road_details and hasattr(ent, "detail_params"):
             from src.exporters.road_details import (plan_road_details, detail_decal_roads, decal_rows,
                                                     decal_data_rects)
+            from src.core.carriageways import drawing_network
             seed = int(ent.get_property("Seed")) * 31 + i
-            plan = plan_road_details(ent.network, classes, ent.detail_params(), seed,
+            plan = plan_road_details(*drawing_network(ent.network, classes), ent.detail_params(), seed,
                                      decal_data_rects(options.catalog))
             strips = detail_decal_roads(plan, terrain_size, GROUP_NAME, options.catalog, heights_fn,
                                         options.node_tolerance, key=str(i) if len(road_entities) > 1 else "")
@@ -1799,7 +2238,7 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
     roadside_count, roadside_forest = 0, {}
     if options.roadside and roadside_entities:
         step(0.55, "Roadside objects")
-        extent = (lambda path: shape_extent_x(options.catalog, path)) if options.catalog is not None else None
+        extent = (lambda path, axis=0: shape_extent_x(options.catalog, path, axis)) if options.catalog is not None else None
         statics, roadside_forest, shapes = roadside_objects(roadside_entities, heights_fn, terrain_size, GROUP_NAME,
                                                             extent)
         objects += statics

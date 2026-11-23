@@ -1,5 +1,5 @@
 {
-    "id": "57659b96-eb18-4666-acf3-e162ee1ccf8d",
+    "id": "526d42fb-2694-4164-97e5-2629eaeb80b9",
     "type": "ROOT",
     "name": "Terrain",
     "custom_name": false,
@@ -15,7 +15,7 @@
     },
     "children": [
         {
-            "id": "74a5af5c-c7c0-4d7c-a038-34b446e1a039",
+            "id": "48c198be-3a7d-484e-9a7e-6dcd8c6e7ce2",
             "type": "GENERATOR",
             "name": "Broad Hills",
             "custom_name": true,
@@ -51,7 +51,7 @@
             "children": []
         },
         {
-            "id": "64a87411-ed51-40f5-afc1-e0fddc0c7af5",
+            "id": "f447ff21-2a2e-4594-bf97-e318284a8571",
             "type": "GENERATOR",
             "name": "Detail",
             "custom_name": true,
@@ -87,7 +87,7 @@
             "children": []
         },
         {
-            "id": "ff40fb11-0d98-440c-b3ac-514932d87bf0",
+            "id": "36592f44-89ea-44bf-87ef-ac0870cb05e5",
             "type": "FILTER",
             "name": "Smooth",
             "custom_name": false,

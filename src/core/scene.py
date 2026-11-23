@@ -1008,8 +1008,8 @@ EROSION_FEATURES = {"Erosion Flow": "flow", "Erosion Wear": "erosion", "Erosion 
 # ... and of preceding Settlement / Buildings nodes (0..1 coverage, e.g. lawns in towns, crops on fields)
 SETTLEMENT_FEATURES = {"Settlement Area": "area", "Farmland": "fields", "Lot Pads": "pads"}
 # ... and the carved surfaces of preceding Road Networks (0..1 coverage, e.g. rock gardens on trails)
-ROAD_FEATURES = {"Road Surface": "ABC", "A Road Surface": "A", "B Road Surface": "B", "C Road Surface": "C",
-                 "Mud Sections": "mud"}
+ROAD_FEATURES = {"Road Surface": ("A+", "A", "B", "C"), "A Road Surface": ("A",), "B Road Surface": ("B",),
+                 "C Road Surface": ("C",), "Mud Sections": "mud", "A+ Road Surface": ("A+",)}
 # ... and the water of preceding Water nodes: 1 in the water and up to WATER_FEATURE_CORE m from it,
 # fading to 0 at WATER_FEATURE_REACH m (the carved banks). Inverted, it keeps detail noise added after
 # a Water node off the river beds and banks, which would bury the water or leave it floating.
@@ -1187,8 +1187,8 @@ class MaskEntity(Entity):
         return to_device(out[:shape[0], :shape[1]].astype(np.float32))
 
     def road_feature(self, classes, shape):
-        """0..1 surface coverage of the roads of `classes` ("ABC" = all) carved by preceding Road
-        Networks, resampled to `shape`."""
+        """0..1 surface coverage of the roads of `classes` (a tuple of class names, or "mud") carved by
+        preceding Road Networks, resampled to `shape`."""
         out = np.zeros(shape, np.float32)
         for r in self.preceding(EntityType.ROAD):
             if classes == "mud":
@@ -1198,7 +1198,8 @@ class MaskEntity(Entity):
             else:
                 items = (getattr(r, "road_masks", None) or {}).items()
             for cls, m in items:
-                if (cls != classes and cls not in classes) or m is None:
+                wanted = (classes,) if isinstance(classes, str) else tuple(classes)
+                if cls not in wanted or m is None:
                     continue
                 m = np.asarray(m, np.float32) / 255.0
                 if m.shape != tuple(shape):

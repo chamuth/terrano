@@ -339,7 +339,9 @@ class TestFoliageEntity(unittest.TestCase):
         fine = np.concatenate([np.linspace(a, b, 20) for r in roads.network.roads
                                for a, b in zip(r.points[:-1], r.points[1:])])
         d, _ = cKDTree(fine).query(xz)
-        widest = max(r.width or classes[r.cls].width for r in roads.network.roads)
+        # junction mouths are flared: their corners are road surface too
+        widest = max(float(np.max(r.widths)) if r.widths is not None else (r.width or classes[r.cls].width)
+                     for r in roads.network.roads)
         # on the surfaces (coverage reaches half a cell past the edge, sampled bilinearly: + 1.5 cells)
         self.assertLessEqual(d.max(), widest / 2 + 1.5 * SIZE / (N - 1))
 

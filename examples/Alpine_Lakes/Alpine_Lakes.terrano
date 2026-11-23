@@ -1,5 +1,5 @@
 {
-    "id": "926d28da-afd2-478c-9ad9-9580fedd846c",
+    "id": "750dc558-b7ee-4abd-a2d2-ebaac37dbe60",
     "type": "ROOT",
     "name": "Terrain",
     "custom_name": false,
@@ -15,7 +15,7 @@
     },
     "children": [
         {
-            "id": "04c894b7-f64e-4fd7-8e8e-150d9ef9a8d3",
+            "id": "5db1ac76-a608-4c9d-9c13-faced2cc8d9c",
             "type": "GENERATOR",
             "name": "Massif",
             "custom_name": true,
@@ -51,7 +51,7 @@
             "children": []
         },
         {
-            "id": "bcb405ff-6b13-40a2-868d-67dbf502a6fc",
+            "id": "300e0032-ec5c-4c6d-8bd3-ced9e2ce3c55",
             "type": "GENERATOR",
             "name": "Ridges",
             "custom_name": true,
@@ -87,7 +87,7 @@
             "children": []
         },
         {
-            "id": "9455e972-bc71-423c-9cbc-7909c625bd17",
+            "id": "415fb596-168f-42fb-a2c5-b56e262e09ee",
             "type": "FILTER",
             "name": "Erosion",
             "custom_name": false,
@@ -178,7 +178,7 @@
             "children": []
         },
         {
-            "id": "2c807d01-1b72-406d-bac3-6c39337e964e",
+            "id": "af951288-ceb2-4b45-91ee-6cd7daa0d59c",
             "type": "WATER",
             "name": "Rivers & Lakes",
             "custom_name": true,
@@ -208,12 +208,13 @@
                 "Swamp Coverage %": 50.0,
                 "Swamp Scale": 120.0,
                 "Swamp Depth": 0.4,
-                "Block Tile": 32.0
+                "Block Tile": 32.0,
+                "Lake Color": "#2d6cab"
             },
             "children": []
         },
         {
-            "id": "d7676b75-2fa1-4d30-ad9b-e0e775c874d3",
+            "id": "abed92c2-0cb6-4779-a986-b84d39062c72",
             "type": "FOLIAGE",
             "name": "Conifer Forest",
             "custom_name": true,
@@ -331,7 +332,7 @@
             "children": []
         },
         {
-            "id": "6c338bb5-ff02-4af9-90b5-35f845903996",
+            "id": "a6f03d65-43c1-4ca2-9c98-3c950f8e78dc",
             "type": "GROUND_COVER",
             "name": "Alpine Ground",
             "custom_name": true,

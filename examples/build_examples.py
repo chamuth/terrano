@@ -596,6 +596,44 @@ def Rural_County():
     return root
 
 
+@example("Interstate (highways and junctions)",
+         "Open rolling country crossed by an A+ highway: a dual carriageway with continuous barriers and a "
+         "median barrier, laid out like BeamNG's Road Architect highway profile. A second highway (a spur) "
+         "comes in from the map edge and narrows into a main road. The other roads meet the highways only at "
+         "diamond interchanges (a bridge over the highway and four ramps with tapers and gores). The A and B "
+         "roads have flared T-junctions with give-way lines, crossroads where side roads meet opposite each "
+         "other, and roundabouts at some junctions on level ground.",
+         ["Road Network > A+ Roads (Highway): Lanes per Direction, Median Width and the shoulders shape the "
+          "carriageways; A+ Spurs adds highways that end in a lane-drop taper (Taper Length).",
+          "Interchanges > Interchange Spacing decides how many diamonds each highway gets; Interchange "
+          "Clearance the height of the crossing road's bridge.",
+          "Junctions > Roundabouts % turns that share of the level A/A and A/B junctions into roundabouts; "
+          "Crossroads Snap merges side roads arriving opposite each other.",
+          "Roadside > Highway Barriers / Median Barrier / Narrowing Signs / Junction Signs dress them.",
+          "Look at an interchange in the Real view, or File > Create BeamNG Level and drive the ramps: the "
+          "AI drives each carriageway one way."])
+def Interstate():
+    root = terrain(6000, resolution="1024")
+    root.add_child(gen("Plains", {"Type": "Perlin Noise", "Scale": 1600.0, "Amplitude": 55.0, "Seed": 61}))
+    root.add_child(gen("Swells", {"Type": "Simplex Noise", "Scale": 300.0, "Amplitude": 4.0, "Seed": 62}))
+    root.add_child(P(named(WaterEntity(), "Creeks"), {"Min Catchment (km2)": 3.0, "Lake Min Area (ha)": 6.0}))
+    for kind, props in (("Town", {"Count": 2, "Seed": 3}),
+                        ("Village", {"Count": 3, "Seed": 4}),
+                        ("Farmstead", {"Count": 8, "Seed": 5})):
+        s = SettlementEntity()
+        s.set_property("Type", kind)
+        root.add_child(P(s, props))
+    root.add_child(P(named(RoadNetworkEntity(), "Roads"),
+                     {"Seed": 3, "A+ Enabled": True, "A+ Through Roads": 1, "A+ Spurs": 1,
+                      "A Count": 5, "A Through Roads": 1, "B Count": 8, "C Count": 6,
+                      "Interchange Spacing": 2500.0, "Roundabouts %": 40.0}))
+    root.add_child(named(BuildingsEntity(), "Buildings"))
+    root.add_child(P(named(FoliageEntity(), "Woods"), {"Forest Coverage %": 25.0, "Patch Scale": 600.0}))
+    root.add_child(named(GroundCoverEntity().ensure_layers(), "Ground Cover"))
+    root.add_child(named(RoadsideEntity(), "Roadside"))
+    return root
+
+
 @example("Sri Lankan Lowlands (custom trees)",
          "Wet-zone lowland hills with a river, coconut groves on the low ground, village home gardens of "
          "mango, breadfruit, neem and Na trees, Kumbuk along the river banks, and flowering trees (rain tree, "
@@ -682,7 +720,16 @@ def stats(root):
         km = {c: sum(x.length() for x in roads if x.cls == c) / 1000 for c in "ABC"}
         out.append(f"{len(roads)} roads (A {km['A']:.1f} km, B {km['B']:.1f} km, C {km['C']:.1f} km), "
                    f"{sum(len(x.bridges) for x in roads)} bridges")
-        widths = {c: [x.width for x in roads if x.cls == c and x.width] for c in "ABC"}
+        hw = [x for x in roads if x.cls == "A+"]
+        if hw:
+            kinds = [j.kind for j in r.network.junctions]
+            out.append(f"{len(hw)} highways ({sum(x.length() for x in hw) / 1000:.1f} km), "
+                       f"{kinds.count('interchange')} interchanges, "
+                       f"{sum(x.kind == 'ramp' for x in roads)} ramps")
+        designed = [j.kind for j in r.network.junctions if j.kind in ("X", "roundabout")]
+        if designed:
+            out.append(f"{designed.count('X')} crossroads, {designed.count('roundabout')} roundabouts")
+        widths = {c: [x.width for x in roads if x.cls == c and x.width and x.kind == "road"] for c in "ABC"}
         out.append("road widths " + ", ".join(f"{c} {min(w):g}-{max(w):g} m" for c, w in widths.items() if w))
     fols = _entities(root, EntityType.FOLIAGE)
     fol = sum(f.foliage.count() for f in fols)
