@@ -34,6 +34,10 @@ class HeightmapViewport(QWidget):
         # Image Visual (Foreground)
         # Interpolation: 'nearest' works well for heightmap pixel inspection, 'cubic' for smooth look
         self.image = visuals.Image(parent=self.view.scene, method='auto', interpolation='nearest', cmap='grays')
+        # Colour previews (Ground Cover) get their own visual: an Image that has shown one-channel data
+        # keeps drawing later RGB data through its grey colormap
+        self.image_rgb = visuals.Image(parent=self.view.scene, method='auto', interpolation='nearest')
+        self.image_rgb.visible = False
         
         # Status Label
         self.lbl_mask_status = QLabel("MASK VIEW", self)
@@ -66,12 +70,17 @@ class HeightmapViewport(QWidget):
              
         self.update_image()
         
+    @property
+    def shown_image(self):
+        """The image visual on screen (heightmap / mask, or a colour preview)."""
+        return self.image_rgb if self.image_rgb.visible else self.image
+
     def reset_camera(self):
         """Reset camera to fit the image"""
-        if self.image._data is None:
+        if self.shown_image._data is None:
             return
             
-        h, w = self.image._data.shape[:2]
+        h, w = self.shown_image._data.shape[:2]
         # Margin
         margin = max(h, w) * 0.05
         self.view.camera.set_range(x=(-margin, w+margin), y=(-margin, h+margin))
@@ -80,13 +89,13 @@ class HeightmapViewport(QWidget):
         """Map canvas pixels to world coordinates"""
         try:
              # Get the transform from canvas directly to the image visual
-             tr = self.view.get_transform('canvas', self.image)
+             tr = self.view.get_transform('canvas', self.shown_image)
              local_pos = tr.map(list(canvas_pos))
              
              px, py = local_pos[0], local_pos[1]
              
-             if self.image._data is None: return None
-             h, w = self.image._data.shape[:2]
+             if self.shown_image._data is None: return None
+             h, w = self.shown_image._data.shape[:2]
              
              # Normalize 0..1
              nx = px / w
@@ -139,6 +148,9 @@ class HeightmapViewport(QWidget):
     def update_image(self):
         from src.core.backend import to_cpu
 
+        self.image_rgb.visible = False
+        self.image.visible = True
+
         # Vispy Image expects (H, W) or (H, W, 3/4)
         if self.mask_data is not None:
              # Render Mask (ensure CPU)
@@ -148,8 +160,12 @@ class HeightmapViewport(QWidget):
                  rgb = mask_cpu[:, :, :3]
                  if rgb.dtype == np.uint8:
                      rgb = rgb.astype(np.float32) / 255.0
-                 self.image.set_data(rgb)
-                 self.image.clim = (0, 1)
+                 self.image_rgb.set_data(rgb)
+                 self.image_rgb.clim = (0, 1)
+                 self.image_rgb.visible = True
+                 self.image.visible = False
+                 self.canvas.update()
+                 return
              else:
                  self.image.set_data(mask_cpu)
                  self.image.clim = (0, 1)
