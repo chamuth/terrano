@@ -43,14 +43,20 @@ class DistortByNoiseFilter:
         elif self.noise_type == "Curl":
             # Curl noise (perpendicular gradients)
             from src.generators.perlin_noise import PerlinNoiseGenerator
-            gen = PerlinNoiseGenerator(self.element_size, 4, 0.5, 2.0, self.seed, 1.0)
+            # Persistence 0.25: each octave's gradient is then half the previous one, as in the
+            # Perlin field (at 0.5 every octave's gradient would be equally strong, which is choppy)
+            gen = PerlinNoiseGenerator(self.element_size, 4, 0.25, 2.0, self.seed, 1.0)
             potential = gen.generate(size, terrain_size)
             
             # Compute gradients (on the backend the generator produced)
             # Gradient returns list [gy, gx] for 2D
             grads = xp.gradient(potential)
-            gy, gx = grads[0], grads[1]
-            
+            # Per-pixel gradients of a unit noise are ~1 / (feature size in pixels): scale them back
+            # (0.46 x feature size gives the same mean displacement as the Perlin field), so Distort
+            # Amplitude moves terrain as far as with Perlin / Simplex at any resolution
+            element_px = max(self.element_size * size / terrain_size, 1.0)
+            gy, gx = grads[0] * (0.46 * element_px), grads[1] * (0.46 * element_px)
+
             # Curl: rotate 90 degrees
             noise_x = -gy
             noise_y = gx
