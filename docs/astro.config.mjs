@@ -69,6 +69,7 @@ export default defineConfig({
           items: [{ autogenerate: { directory: "nodes" } }],
         },
         { label: "Example projects", slug: "examples" },
+        { label: "Release notes", slug: "release-notes" },
         { label: "About", slug: "about" },
       ],
     }),
