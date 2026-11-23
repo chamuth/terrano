@@ -215,3 +215,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+# Kept locally, not published
+CLAUDE.md
+examples/Sri_Lankan_Dry_Zone/
+examples/dry_zone_materials.py
+examples/dry_zone_trees.py
+examples/dry_zone_example.py
