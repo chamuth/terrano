@@ -20,8 +20,9 @@ one-way carriageways either side of a median, laid out like Road Architect's `Hw
 | Default width | 3 m | 2 × 3.5 m | 0.75 m | 3.5 m | 0.75 m | 2 × 3.5 m | 3 m |
 
 That's 25 m of pavement. **Lanes per Direction**, **Lane Width**, **Hard Shoulder**, **Inner Shoulder**
-and **Median Width** change it. A median 6 m or wider is left as verge (grass), narrower ones are paved;
-**Median Material** can lay a decal over it.
+and **Median Width** change it. A median 6 m or wider is left as verge (grass). Narrower ones are paved:
+**Median Material** (by default the carriageways' own asphalt) lays a decal down the median, so the
+terrain doesn't show through between the carriageways.
 
 - **A+ Through Roads** run from one map edge to another, very straight (**Min Curve Radius**, 400 m)
   and gentle (5 %). They have their own random stream, so switching highways on doesn't move the other
@@ -33,6 +34,8 @@ The layout, profile and carving treat a highway as one wide road along the middl
 On export (and in the Real view) it becomes its two carriageways. Each has its own surface decal, edge
 lines along both shoulders, dashed lines between its lanes and a **one-way** AI road along its lanes.
 Where a highway crosses another, the later one bridges the earlier.
+
+![On a carriageway between the crash barrier and the median barrier, and the two carriageways from above](../../../assets/ui/roads/highway.png)
 
 ## Barriers
 
@@ -67,6 +70,8 @@ The ramps' AI roads share a node with the carriageway's AI road where they leave
 the crossing road at their terminals. The highway's edge line stops beside each ramp's lane, which has a
 dashed line there instead.
 
+![A diamond interchange from above, and the gores where the ramps part from and rejoin the carriageways](../../../assets/ui/roads/interchange.png)
+
 ## Lane-drop transitions
 
 Where a road reaches the dead end of the class above it (A+ to A, A to B, B to C), it **carries on from
@@ -78,6 +83,8 @@ Length**: 250 m for A+, 60 m for A, 40 m for B.
 - **A to B:** the lanes and shoulders narrow. Lines and AI roads run straight on.
 
 The **Narrowing Signs** Roadside category puts a road-narrows warning one **Advance** before each taper.
+
+![An A+ spur ending in a lane-drop taper into an A road, from above and at eye height](../../../assets/ui/roads/lane-drop.png)
 
 ## T-junctions, crossroads and roundabouts
 
@@ -100,3 +107,5 @@ other junctions, become roundabouts.
   and a give-way line.
 - **AI:** the ring's AI road is a closed loop that shares a node with every arm.
 - **Signs:** each approach gets a roundabout sign (Junction Signs).
+
+![A flared T-junction with a give-way line, and a roundabout](../../../assets/ui/roads/junctions.png)
