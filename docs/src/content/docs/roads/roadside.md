@@ -2,7 +2,7 @@
 title: Roadside objects
 description: Guardrails, utility poles, curve warning signs, speed signs, junction lamps and delineators placed along the roads by the Roadside node.
 sidebar:
-  order: 8
+  order: 9
 ---
 
 The **Roadside** node dresses the roads of the Road Network nodes before it: guardrails where the ground

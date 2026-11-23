@@ -2,7 +2,7 @@
 title: Surfaces and markings
 description: How roads look and drive in BeamNG - decal materials, verges, the terrain material under the road, lines, junctions, lanes and speed limits.
 sidebar:
-  order: 6
+  order: 7
 ---
 
 The carving shapes the ground; everything you see on the road is added on export, as in BeamNG's own
