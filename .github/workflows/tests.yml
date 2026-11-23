@@ -30,7 +30,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libgl1 libegl1 libglib2.0-0 libfontconfig1 libdbus-1-3 libxkbcommon0
-      # Runtime dependencies only (the pinned file also lists the Nuitka build tools)
-      - run: grep -vE '^(nuitka|ordered-set|zstandard)' packaging/requirements.txt > /tmp/requirements-test.txt
+      # Runtime dependencies only (the pinned file also lists the PyInstaller build tools)
+      - run: grep -vE '^pyinstaller' packaging/requirements.txt > /tmp/requirements-test.txt
       - run: pip install -r /tmp/requirements-test.txt
       - run: python -m unittest discover -s tests -p "test_*.py" -v
