@@ -38,6 +38,18 @@ export default defineConfig({
           ],
         },
         {
+          label: "Terrain",
+          items: [{ autogenerate: { directory: "terrain" } }],
+        },
+        {
+          label: "Ground Cover",
+          items: [{ autogenerate: { directory: "ground-cover" } }],
+        },
+        {
+          label: "Roads",
+          items: [{ autogenerate: { directory: "roads" } }],
+        },
+        {
           label: "Export to BeamNG",
           items: [
             { label: "Create a new level", slug: "export/new-level" },
@@ -47,6 +59,10 @@ export default defineConfig({
             },
             { label: "Testing in game", slug: "export/testing" },
           ],
+        },
+        {
+          label: "Tree Editor",
+          items: [{ autogenerate: { directory: "tree-editor" } }],
         },
         {
           label: "Node reference",

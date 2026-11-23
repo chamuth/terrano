@@ -24,6 +24,7 @@ Work at 512 or 1024 while you design: it is much faster, and the export can use 
 3. Add a **Filter**, set **Type** to `Erosion`. After a few seconds valleys and gullies appear.
 
 Nodes run from top to bottom, so the erosion works on both noise layers. Drag nodes to reorder them.
+The [Terrain](/terrain/overview/) section shows every generator, filter and mask with pictures.
 
 ## 3. Add water
 
@@ -35,11 +36,13 @@ overlay.
 
 Add a **Road Network** below the Water node. It lays out A, B and C roads between random destinations,
 bridging the rivers. Press `1` for the road overlay. Try changing the **Seed** for a different layout, or the
-**Max Grade** of a class to see switchbacks appear on steep ground.
+**Max Grade** of a class to see switchbacks appear on steep ground. The [Roads](/roads/overview/) section
+explains every part of the network, and how to draw your own roads.
 
 ## 5. Grow vegetation
 
-1. Add a **Ground Cover** node: it paints grass and other terrain materials and places BeamNG grass.
+1. Add a **Ground Cover** node: it paints grass and other terrain materials and places BeamNG grass
+   (see [Ground Cover](/ground-cover/overview/)).
 2. Add a **Foliage** node: forests, shrubs and rocks. They keep off the roads and out of the rivers because
    those nodes come before it.
 
