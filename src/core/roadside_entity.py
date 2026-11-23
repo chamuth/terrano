@@ -11,6 +11,12 @@ GUARDRAIL_SHAPE = "/art/shapes/objects/italy_guardrails_highway_bridge_heavy.dae
 POLE_SHAPE = "/assets/meshes/props/assembly_kit/ak_wood_pole_old_001/ak_root_wood_pole_old_001.dae"
 BEND_LEFT_SHAPE = "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_warn_bend_l.dae"
 BEND_RIGHT_SHAPE = "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_warn_bend_r.dae"
+HIGHWAY_RAIL_SHAPE = "/art/shapes/objects/italy_guardrails_basic.dae"
+NARROWS_SHAPE = "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_warn_road_narrows.dae"
+JUNCTION_LEFT_SHAPE = "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_junction_left.dae"
+JUNCTION_RIGHT_SHAPE = "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_junction_right.dae"
+ROUNDABOUT_SHAPE = "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_roundabout.dae"
+MEDIAN_SHAPE = "/art/shapes/objects/jerseybarrier_3m.dae"
 
 # prefix, enabled, classes, numeric fields {attr: (label, default, min, max)}, object slots [(label, default)]
 SPEC = {
@@ -33,7 +39,7 @@ SPEC = {
     "Speed Signs": ("Speed Sign", False, "A,B", {
         "repeat": ("Repeat", 1000.0, 100.0, 20000.0),
         "offset": ("Offset", 1.0, 0.0, 20.0),
-    }, [("A Object", ""), ("B Object", ""), ("C Object", "")]),
+    }, [("A Object", ""), ("B Object", ""), ("C Object", ""), ("A+ Object", "")]),
     "Junction Lamps": ("Lamp", True, "A,B", {
         "count": ("Per Junction", 2, 0, 10),
         "spacing": ("Spacing", 0.0, 0.0, 500.0),
@@ -43,11 +49,38 @@ SPEC = {
         "spacing": ("Spacing", 50.0, 0.0, 500.0),
         "offset": ("Offset", 0.5, 0.0, 20.0),
     }, [("Object", "")]),
+    # Divided roads (A+): continuous crash barriers on both outer edges and along their ramps, as Road
+    # Architect's highway profile (italy_guardrails_basic chained on every edge)
+    "Highway Barriers": ("Highway Barrier", True, "A+", {
+        "offset": ("Offset", 0.5, -2.0, 20.0),
+        "segment_length": ("Segment Length", 3.0, 0.5, 50.0),
+    }, [("Object", HIGHWAY_RAIL_SHAPE), ("End Object", "")]),
+    # ... and down the middle of the median (jerseybarrier_3m lies along its Y axis: Yaw Offset 90)
+    "Median Barrier": ("Median Barrier", True, "A+", {
+        "segment_length": ("Segment Length", 3.0, 0.5, 50.0),
+        "min_drop": ("Min Median", 0.5, 0.0, 40.0),
+    }, [("Object", MEDIAN_SHAPE), ("End Object", "")]),
+    # Where a wider road carries on as a narrower one (A+ -> A, A -> B): a warning before the taper
+    "Narrowing Signs": ("Narrowing Sign", True, "A+,A,B", {
+        "advance": ("Advance", 100.0, 5.0, 1000.0),
+        "offset": ("Offset", 1.0, 0.0, 20.0),
+    }, [("Object", NARROWS_SHAPE)]),
+    # Warnings on main roads before side roads join them, give-way signs at the side roads' mouths, a
+    # roundabout sign on each approach (Road Architect's junction signs)
+    "Junction Signs": ("Junction Sign", True, "A", {
+        "advance": ("Advance", 60.0, 5.0, 500.0),
+        "offset": ("Offset", 1.0, 0.0, 20.0),
+    }, [("Left Object", JUNCTION_LEFT_SHAPE), ("Right Object", JUNCTION_RIGHT_SHAPE), ("Give-way Object", ""),
+        ("Roundabout Object", ROUNDABOUT_SHAPE)]),
 }
+
+# Yaw Offset defaults that differ from 0 (models whose length runs along their Y axis)
+YAW_DEFAULTS = {"Median Barrier": 90.0}
 
 
 def _parse_classes(text):
-    return tuple(c for c in ("A", "B", "C") if c in str(text).upper())
+    from src.core.roads import parse_classes
+    return parse_classes(text)
 
 
 class RoadsideEntity(Entity):
@@ -82,8 +115,8 @@ class RoadsideEntity(Entity):
                 self.define_property(f"{prefix} {label}", str, default, group=cat, affects_output=False,
                                      resource="shape|forest_item")
             self.define_property(f"{prefix} Scale", float, 1.0, 0.05, 20.0, group=cat, affects_output=False)
-            self.define_property(f"{prefix} Yaw Offset", float, 0.0, -360.0, 360.0, group=cat,
-                                 affects_output=False)
+            self.define_property(f"{prefix} Yaw Offset", float, YAW_DEFAULTS.get(cat, 0.0), -360.0, 360.0,
+                                 group=cat, affects_output=False)
             self.define_property(f"{prefix} Height Offset", float, 0.0, -10.0, 10.0, group=cat,
                                  affects_output=False)
 

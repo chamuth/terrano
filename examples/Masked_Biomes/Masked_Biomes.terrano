@@ -1,5 +1,5 @@
 {
-    "id": "40323027-7011-46cd-9ff2-2c4344cba77b",
+    "id": "a9bea623-f369-4c41-9a08-0beb9b564ae3",
     "type": "ROOT",
     "name": "Terrain",
     "custom_name": false,
@@ -15,7 +15,7 @@
     },
     "children": [
         {
-            "id": "b2eaab5b-4651-45d5-a43e-fc3058e2190c",
+            "id": "887215cd-0bc1-49bd-a27e-b87c24f3b222",
             "type": "GENERATOR",
             "name": "Base Hills",
             "custom_name": true,
@@ -51,7 +51,7 @@
             "children": []
         },
         {
-            "id": "65d7fb17-d655-4c33-be04-01210bc3ed55",
+            "id": "c8bf6d8b-8bdf-4304-9ce5-ed4a5d1c87f7",
             "type": "MASK",
             "name": "Central Peak",
             "custom_name": true,
@@ -83,7 +83,7 @@
             },
             "children": [
                 {
-                    "id": "683df42b-3642-4d0b-898d-321fa968819c",
+                    "id": "bd77d48e-9349-4cc5-b204-cd7b92002432",
                     "type": "GENERATOR",
                     "name": "Peak Height",
                     "custom_name": true,
@@ -119,7 +119,7 @@
                     "children": []
                 },
                 {
-                    "id": "64b1129c-fdfe-426a-8f09-2ab2bd5c5fc1",
+                    "id": "abfe18cb-1855-48a0-be38-49c82246cb6a",
                     "type": "GENERATOR",
                     "name": "Peak Cone",
                     "custom_name": true,
@@ -157,7 +157,7 @@
             ]
         },
         {
-            "id": "aca69744-84ca-4dad-8a79-2666ce038b52",
+            "id": "8b8858f5-8afa-4b10-bc4b-948f26e53f25",
             "type": "FILTER",
             "name": "Erosion",
             "custom_name": false,
@@ -248,7 +248,7 @@
             "children": []
         },
         {
-            "id": "130429f5-0f55-4ddf-9ba8-4872c6a64aac",
+            "id": "a8992d13-79ba-4957-9091-ec685e16c742",
             "type": "WATER",
             "name": "Water",
             "custom_name": false,
@@ -278,12 +278,13 @@
                 "Swamp Coverage %": 50.0,
                 "Swamp Scale": 120.0,
                 "Swamp Depth": 0.4,
-                "Block Tile": 32.0
+                "Block Tile": 32.0,
+                "Lake Color": "#2d6cab"
             },
             "children": []
         },
         {
-            "id": "0cbb0066-b71e-405c-9def-c5afbf5e3fdb",
+            "id": "57e26f6a-14d1-4e7f-b6f7-169012260375",
             "type": "MASK",
             "name": "Lowlands",
             "custom_name": true,
@@ -315,7 +316,7 @@
             },
             "children": [
                 {
-                    "id": "f0051230-cc42-48aa-b716-c650208b16e4",
+                    "id": "ba7a99ae-092e-4512-a523-d530d4f329e0",
                     "type": "FOLIAGE",
                     "name": "Broadleaf",
                     "custom_name": true,
@@ -435,7 +436,7 @@
             ]
         },
         {
-            "id": "1196ce68-7f80-47ba-b525-e4b7fc483b20",
+            "id": "745315a2-a421-4113-97c7-564c60c43ae2",
             "type": "MASK",
             "name": "Highlands",
             "custom_name": true,
@@ -467,7 +468,7 @@
             },
             "children": [
                 {
-                    "id": "4f8228a4-b5e5-473b-a5fb-c0033f7861a9",
+                    "id": "36800255-288b-41c8-a354-27683626c8d2",
                     "type": "FOLIAGE",
                     "name": "Conifers",
                     "custom_name": true,
@@ -587,7 +588,7 @@
             ]
         },
         {
-            "id": "381f7ba9-b082-4e3b-a57e-1f4bfe87b9ec",
+            "id": "584e0965-3517-4469-b374-6c9cac096524",
             "type": "GROUND_COVER",
             "name": "Ground",
             "custom_name": true,

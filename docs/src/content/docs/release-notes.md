@@ -5,6 +5,20 @@ description: What changed in each Terrano release.
 
 Downloads for every version are on the [GitHub releases page](https://github.com/chamuth/terrano/releases).
 
+## 0.2.0
+
+Highways and designed junctions. See [Highways and junctions](/roads/highways-junctions/) and the new **Interstate** example.
+
+- **New: A+ highways.** A fourth road class: a dual carriageway with two one-way carriageways either side of a median, laid out like Road Architect's `Hwy_2W_2L`. **A+ Through Roads** run from one map edge to another, **A+ Spurs** come in from an edge and carry on as A roads. Each carriageway exports its own surface, edge and lane lines, and a one-way AI road. Narrow medians are paved, and a highway that crosses another bridges it.
+- **New: diamond interchanges.** Other roads meet a highway only at interchanges, one every **Interchange Spacing**. Each has a crossing A road on a bridge and four one-way ramps with tapers, lanes alongside the carriageway and chevroned gores.
+- **New: lane-drop transitions.** A road that reaches the dead end of the class above (A+ to A, A to B, B to C) carries on from it, and the wider road narrows over its class's **Taper Length**. Lines and AI roads run straight on.
+- **New: junctions.** T-junctions open into rounded corners (**Corner Radius**) with a give-way line. Side roads opposite each other meet as one crossroads (**Crossroads Snap**). **Roundabouts %** turns level A/A and A/B junctions into one-way rings around a raised island.
+- **New Roadside categories:** **Highway Barriers**, **Median Barrier**, **Narrowing Signs** and **Junction Signs** (side-road warnings, give-way and roundabout signs).
+- **Fixed: terrain colour in new levels.** The generated colour map was stretched across the terrain, so grey road colour and grass colour showed up hundreds of metres from where they belonged. Paved areas (narrow medians, ramps, pads) now keep their colour where no decal covers them.
+- **Fixed: bridges.** Decks use opaque common-content materials (`m_asphalt_new_01`, `ind_concrete`) instead of materials BeamNG drew as see-through or as "NO MATERIAL". Saved projects are converted on export, and Create Level warns about translucent deck materials. The ground under a span is kept below the deck, so cars no longer hit bumps where a bridge begins or ends.
+- **Fixed: road decals.** Edge lines no longer wave in bends, where the spacing between decal nodes changed abruptly. Junction corners close inside the main road, junction lamps no longer stand on the road, and ramps get no grass edges over their lanes and gores.
+- **Fixed:** a town street that carries on from another road's open end keeps that junction instead of ending in a T into empty ground.
+
 ## 0.1.2
 
 New builds, made in minutes instead of over half an hour.

@@ -1,5 +1,5 @@
 {
-    "id": "be6ba035-0986-4cac-8a03-5cfd49163f52",
+    "id": "5091123a-a953-4e63-9ecf-f091d7364e35",
     "type": "ROOT",
     "name": "Terrain",
     "custom_name": false,
@@ -15,7 +15,7 @@
     },
     "children": [
         {
-            "id": "60945ce9-ee4d-4022-aa89-8f345432e93e",
+            "id": "6e0cef33-8fe6-407b-aab3-1392fb236bc7",
             "type": "GENERATOR",
             "name": "Hills",
             "custom_name": true,
@@ -51,7 +51,7 @@
             "children": []
         },
         {
-            "id": "e3270562-6f5f-48c5-b52d-a4efcfe25d98",
+            "id": "05819760-d5f4-415e-bbe7-7249497df602",
             "type": "GENERATOR",
             "name": "Detail",
             "custom_name": true,
@@ -87,7 +87,7 @@
             "children": []
         },
         {
-            "id": "024dd9a9-d7a2-4784-bef4-e068f7f0cd36",
+            "id": "d6b2c787-483a-481f-afde-b761ab6e0391",
             "type": "FILTER",
             "name": "Erosion",
             "custom_name": false,
@@ -178,7 +178,7 @@
             "children": []
         },
         {
-            "id": "28d92f47-d723-48c8-865f-0ba6b20584b6",
+            "id": "9a356d40-f7b4-4d8a-900b-07f5302f7480",
             "type": "WATER",
             "name": "River",
             "custom_name": true,
@@ -208,12 +208,13 @@
                 "Swamp Coverage %": 50.0,
                 "Swamp Scale": 120.0,
                 "Swamp Depth": 0.4,
-                "Block Tile": 32.0
+                "Block Tile": 32.0,
+                "Lake Color": "#2d6cab"
             },
             "children": []
         },
         {
-            "id": "e3fa1d49-4524-440c-8d59-02197d9854f0",
+            "id": "60336fef-6a9b-4d99-8915-1b06b5da7ffe",
             "type": "SETTLEMENT",
             "name": "Towns",
             "custom_name": false,
@@ -264,7 +265,7 @@
             "children": []
         },
         {
-            "id": "f9b0bfe7-a40c-4cf1-975e-3538880579bc",
+            "id": "a28836d0-99b1-4371-84c1-821f3baa575f",
             "type": "SETTLEMENT",
             "name": "Villages",
             "custom_name": false,
@@ -315,7 +316,7 @@
             "children": []
         },
         {
-            "id": "71298f95-ddca-469d-b4bc-c901beff2530",
+            "id": "0cf44626-b11c-4e06-bb6a-266632630b63",
             "type": "SETTLEMENT",
             "name": "Hamlets",
             "custom_name": false,
@@ -366,7 +367,7 @@
             "children": []
         },
         {
-            "id": "da47bbae-5672-4412-95fc-6dd25f4f1e8e",
+            "id": "b1213e06-8139-4206-8116-c641e43e7210",
             "type": "SETTLEMENT",
             "name": "Farmsteads",
             "custom_name": false,
@@ -417,7 +418,7 @@
             "children": []
         },
         {
-            "id": "d5bd8422-625e-4c92-ac4a-dca4785243bf",
+            "id": "88f9b27d-29f1-41f5-8b35-b4374bb6f5f7",
             "type": "SETTLEMENT",
             "name": "Industrial Yards",
             "custom_name": false,
@@ -468,7 +469,7 @@
             "children": []
         },
         {
-            "id": "587228eb-b383-424d-9e25-34af7a58def8",
+            "id": "a2e3bad6-e020-4759-b4aa-1b1c6f715363",
             "type": "SETTLEMENT",
             "name": "Roadside Services",
             "custom_name": false,
@@ -519,7 +520,7 @@
             "children": []
         },
         {
-            "id": "2ea0edac-de9d-4645-80f6-558ec888c26e",
+            "id": "5f6857a3-b4b3-4ae6-a063-4ce1938a1542",
             "type": "ROAD",
             "name": "Roads",
             "custom_name": true,
@@ -530,6 +531,32 @@
                 "Routing Resolution": "256",
                 "Lock Layout": false,
                 "Water Crossing Cost": 20.0,
+                "A+ Enabled": false,
+                "A+ Count": 0,
+                "A+ Through Roads": 1,
+                "A+ Spurs": 0,
+                "A+ Lanes": 2,
+                "A+ Lane Width": 3.5,
+                "A+ Hard Shoulder": 3.0,
+                "A+ Inner Shoulder": 0.75,
+                "A+ Median Width": 3.5,
+                "A+ Shoulder": 1.5,
+                "A+ Max Grade %": 5.0,
+                "A+ Straightness": 1.0,
+                "A+ Profile Smoothing": 150.0,
+                "A+ Ditch Depth": 0.6,
+                "A+ Min Curve Radius": 400.0,
+                "A+ Taper Length": 250.0,
+                "A+ Decal Material": "road_asphalt_2lane_west_coast_usa",
+                "A+ Overlay Material": "AsphaltRoad_variation_01",
+                "A+ Grass Edge Material": "ECA_road_edge_grass",
+                "A+ Dirt Edge Material": "ECA_road_edge_dirt",
+                "A+ Edge Decal Width": 2.0,
+                "A+ Median Material": "road_asphalt_2lane_west_coast_usa",
+                "A+ Terrain Material": "Asphalt",
+                "A+ Speed Limit": 110.0,
+                "A+ Edge Lines": true,
+                "A+ Wear": 0.3,
                 "A Enabled": true,
                 "A Count": 4,
                 "A Through Roads": 2,
@@ -540,6 +567,8 @@
                 "A Straightness": 0.9,
                 "A Profile Smoothing": 80.0,
                 "A Ditch Depth": 0.6,
+                "A Corner Radius": 12.0,
+                "A Taper Length": 60.0,
                 "A Decal Material": "road_asphalt_2lane_west_coast_usa",
                 "A Overlay Material": "AsphaltRoad_variation_two_way",
                 "A Grass Edge Material": "ECA_road_edge_grass",
@@ -565,6 +594,8 @@
                 "B Straightness": 0.5,
                 "B Profile Smoothing": 50.0,
                 "B Ditch Depth": 0.4,
+                "B Corner Radius": 9.0,
+                "B Taper Length": 40.0,
                 "B Decal Material": "road_asphalt_light",
                 "B Overlay Material": "AsphaltRoad_variation_01",
                 "B Grass Edge Material": "ECA_road_edge_grass",
@@ -590,6 +621,8 @@
                 "C Straightness": 0.15,
                 "C Profile Smoothing": 4.0,
                 "C Ditch Depth": 0.0,
+                "C Corner Radius": 5.0,
+                "C Taper Length": 20.0,
                 "C Decal Material": "m_dirt_variation_04_east_coast_usa",
                 "C Overlay Material": "dirt_tiretracks",
                 "C Grass Edge Material": "dirt_road_edge_grassy_d",
@@ -610,6 +643,14 @@
                 "Mud Decal Material": "mud_large",
                 "Rut Decal Material": "mud_furrows",
                 "Mud Puddle Material": "mud_water",
+                "Interchanges": true,
+                "Interchange Spacing": 3000.0,
+                "Interchange Clearance": 5.5,
+                "Interchange Ramp Width": 4.5,
+                "Crossroads Snap": 25.0,
+                "Roundabouts %": 0.0,
+                "Roundabout Radius": 18.0,
+                "Roundabout Width": 6.0,
                 "Fill Slope": 0.5,
                 "Cut Slope": 1.0,
                 "Max Earthwork Width": 30.0,
@@ -621,13 +662,15 @@
                 "Bridge Abutment": 6.0,
                 "Bridge Water Clearance": 3.0,
                 "Bridge Deck Depth": 1.5,
-                "Bridge Top Material": "DefaultRoadMaterialTop",
-                "Bridge Bottom Material": "DefaultRoadMaterialOther",
-                "Bridge Side Material": "DefaultRoadMaterialOther",
+                "Bridge Top Material": "m_asphalt_new_01",
+                "Bridge Bottom Material": "ind_concrete",
+                "Bridge Side Material": "ind_concrete",
                 "Centre Solid Material": "m_line_yellow",
                 "Centre Dashed Material": "m_line_white_discontinue",
                 "Edge Line Material": "m_line_white",
                 "Line Width": 0.15,
+                "Give-way Line Material": "m_line_white",
+                "Gore Material": "m_line_white",
                 "Junction Dirt Material": "dirt_road_flows",
                 "Junction Dirt Length": 25.0,
                 "Road Detail": true,
@@ -656,7 +699,7 @@
             }
         },
         {
-            "id": "93b66deb-0b74-4579-8995-d7cf0c689629",
+            "id": "ca71e3e1-036f-4cec-bb5b-fe78df90d2a9",
             "type": "BUILDINGS",
             "name": "Buildings",
             "custom_name": false,
@@ -676,7 +719,7 @@
             "children": []
         },
         {
-            "id": "8b4f3910-7719-4951-891e-edc2f55e02d6",
+            "id": "5500556f-54f2-4c39-811a-9ed6f24d54af",
             "type": "FOLIAGE",
             "name": "Woods",
             "custom_name": true,
@@ -794,7 +837,7 @@
             "children": []
         },
         {
-            "id": "026cbc88-70b0-4375-9022-1ac2ce222ee1",
+            "id": "daaf8aa4-68f5-49a7-a47e-f5dad139aa08",
             "type": "GROUND_COVER",
             "name": "Ground Cover",
             "custom_name": false,
@@ -1065,7 +1108,7 @@
             }
         },
         {
-            "id": "79a4c6ce-6965-45f5-9ece-7fbf1ce5c6ce",
+            "id": "79b412a9-83ac-4eb5-abd2-bdff6cbeccff",
             "type": "MASK",
             "name": "Farmland",
             "custom_name": true,
@@ -1097,7 +1140,7 @@
             },
             "children": [
                 {
-                    "id": "b9d3b1a8-5555-47b9-ac16-9aa519f381e4",
+                    "id": "2c658db7-1f9b-4419-8ee4-4cd1e9392361",
                     "type": "GROUND_COVER",
                     "name": "Fields",
                     "custom_name": true,
@@ -1153,7 +1196,7 @@
             ]
         },
         {
-            "id": "8fe8c923-f4a7-4095-9b53-d28860f168b3",
+            "id": "6143412e-d7b1-466c-9358-340c6134e0d6",
             "type": "ROADSIDE",
             "name": "Roadside",
             "custom_name": false,
@@ -1198,6 +1241,7 @@
                 "Speed Sign A Object": "",
                 "Speed Sign B Object": "",
                 "Speed Sign C Object": "",
+                "Speed Sign A+ Object": "",
                 "Speed Sign Scale": 1.0,
                 "Speed Sign Yaw Offset": 0.0,
                 "Speed Sign Height Offset": 0.0,
@@ -1217,7 +1261,44 @@
                 "Delineator Object": "",
                 "Delineator Scale": 1.0,
                 "Delineator Yaw Offset": 0.0,
-                "Delineator Height Offset": 0.0
+                "Delineator Height Offset": 0.0,
+                "Highway Barriers Enabled": true,
+                "Highway Barrier Classes": "A+",
+                "Highway Barrier Offset": 0.5,
+                "Highway Barrier Segment Length": 3.0,
+                "Highway Barrier Object": "/art/shapes/objects/italy_guardrails_basic.dae",
+                "Highway Barrier End Object": "",
+                "Highway Barrier Scale": 1.0,
+                "Highway Barrier Yaw Offset": 0.0,
+                "Highway Barrier Height Offset": 0.0,
+                "Median Barrier Enabled": true,
+                "Median Barrier Classes": "A+",
+                "Median Barrier Segment Length": 3.0,
+                "Median Barrier Min Median": 0.5,
+                "Median Barrier Object": "/art/shapes/objects/jerseybarrier_3m.dae",
+                "Median Barrier End Object": "",
+                "Median Barrier Scale": 1.0,
+                "Median Barrier Yaw Offset": 90.0,
+                "Median Barrier Height Offset": 0.0,
+                "Narrowing Signs Enabled": true,
+                "Narrowing Sign Classes": "A+,A,B",
+                "Narrowing Sign Advance": 100.0,
+                "Narrowing Sign Offset": 1.0,
+                "Narrowing Sign Object": "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_warn_road_narrows.dae",
+                "Narrowing Sign Scale": 1.0,
+                "Narrowing Sign Yaw Offset": 0.0,
+                "Narrowing Sign Height Offset": 0.0,
+                "Junction Signs Enabled": true,
+                "Junction Sign Classes": "A",
+                "Junction Sign Advance": 60.0,
+                "Junction Sign Offset": 1.0,
+                "Junction Sign Left Object": "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_junction_left.dae",
+                "Junction Sign Right Object": "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_junction_right.dae",
+                "Junction Sign Give-way Object": "",
+                "Junction Sign Roundabout Object": "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_roundabout.dae",
+                "Junction Sign Scale": 1.0,
+                "Junction Sign Yaw Offset": 0.0,
+                "Junction Sign Height Offset": 0.0
             },
             "children": []
         }

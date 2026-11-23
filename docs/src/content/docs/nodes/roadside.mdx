@@ -9,8 +9,10 @@ sidebar:
     docs/scripts/property_notes.json, then re-run it. */}
 
 Dresses the roads of preceding Road Networks: guardrails where the ground drops away and along bridges,
-utility poles, curve warning signs, speed signs, junction lamps and delineators. Signs go on the right
-of the road, facing oncoming traffic. See [Roadside objects](/roads/roadside/).
+utility poles, curve warning signs, speed signs, junction lamps and delineators, continuous barriers on
+highways and down their medians, road-narrows signs before lane drops, and junction signs. Signs go on
+the right of the road, facing oncoming traffic. See [Roadside objects](/roads/roadside/) and
+[Highways and junctions](/roads/highways-junctions/).
 
 :::tip
 In the Inspector, hover a setting for its range and default, and right-click its label to reset it. Settings that differ from the default are highlighted.
@@ -80,6 +82,7 @@ In the Inspector, hover a setting for its range and default, and right-click its
 | **Speed Sign A Object** | asset | — | shape or forest item | _Export only._ |
 | **Speed Sign B Object** | asset | — | shape or forest item | _Export only._ |
 | **Speed Sign C Object** | asset | — | shape or forest item | _Export only._ |
+| **Speed Sign A+ Object** | asset | — | shape or forest item | _Export only._ |
 | **Speed Sign Scale** | number | 1 | 0.05 – 20 | _Export only._ |
 | **Speed Sign Yaw Offset** | number | 0 | -360 – 360 | _Export only._ |
 | **Speed Sign Height Offset** | number | 0 | -10 – 10 | _Export only._ |
@@ -110,3 +113,60 @@ In the Inspector, hover a setting for its range and default, and right-click its
 | **Delineator Scale** | number | 1 | 0.05 – 20 | _Export only._ |
 | **Delineator Yaw Offset** | number | 0 | -360 – 360 | _Export only._ |
 | **Delineator Height Offset** | number | 0 | -10 – 10 | _Export only._ |
+
+## Highway Barriers
+
+| Setting | Kind | Default | Range / options | Notes |
+|---|---|---|---|---|
+| **Highway Barriers Enabled** | toggle | on |  |  |
+| **Highway Barrier Classes** | text | A+ |  |  |
+| **Highway Barrier Offset** | number | 0.5 | -2 – 20 |  |
+| **Highway Barrier Segment Length** | number | 3 | 0.5 – 50 |  |
+| **Highway Barrier Object** | asset | /art/shapes/objects/italy_guardrails_basic.dae | shape or forest item | _Export only._ |
+| **Highway Barrier End Object** | asset | — | shape or forest item | _Export only._ |
+| **Highway Barrier Scale** | number | 1 | 0.05 – 20 | _Export only._ |
+| **Highway Barrier Yaw Offset** | number | 0 | -360 – 360 | _Export only._ |
+| **Highway Barrier Height Offset** | number | 0 | -10 – 10 | _Export only._ |
+
+## Median Barrier
+
+| Setting | Kind | Default | Range / options | Notes |
+|---|---|---|---|---|
+| **Median Barrier Enabled** | toggle | on |  |  |
+| **Median Barrier Classes** | text | A+ |  |  |
+| **Median Barrier Segment Length** | number | 3 | 0.5 – 50 |  |
+| **Median Barrier Min Median** | number | 0.5 | 0 – 40 |  |
+| **Median Barrier Object** | asset | /art/shapes/objects/jerseybarrier_3m.dae | shape or forest item | _Export only._ |
+| **Median Barrier End Object** | asset | — | shape or forest item | _Export only._ |
+| **Median Barrier Scale** | number | 1 | 0.05 – 20 | _Export only._ |
+| **Median Barrier Yaw Offset** | number | 90 | -360 – 360 | _Export only._ |
+| **Median Barrier Height Offset** | number | 0 | -10 – 10 | _Export only._ |
+
+## Narrowing Signs
+
+| Setting | Kind | Default | Range / options | Notes |
+|---|---|---|---|---|
+| **Narrowing Signs Enabled** | toggle | on |  |  |
+| **Narrowing Sign Classes** | text | A+,A,B |  |  |
+| **Narrowing Sign Advance** | number | 100 | 5 – 1000 |  |
+| **Narrowing Sign Offset** | number | 1 | 0 – 20 |  |
+| **Narrowing Sign Object** | asset | /art/shapes/garage_and_dealership/Clutter/italy_traf_sign_warn_road_narrows.dae | shape or forest item | _Export only._ |
+| **Narrowing Sign Scale** | number | 1 | 0.05 – 20 | _Export only._ |
+| **Narrowing Sign Yaw Offset** | number | 0 | -360 – 360 | _Export only._ |
+| **Narrowing Sign Height Offset** | number | 0 | -10 – 10 | _Export only._ |
+
+## Junction Signs
+
+| Setting | Kind | Default | Range / options | Notes |
+|---|---|---|---|---|
+| **Junction Signs Enabled** | toggle | on |  |  |
+| **Junction Sign Classes** | text | A |  |  |
+| **Junction Sign Advance** | number | 60 | 5 – 500 |  |
+| **Junction Sign Offset** | number | 1 | 0 – 20 |  |
+| **Junction Sign Left Object** | asset | /art/shapes/garage_and_dealership/Clutter/italy_traf_sign_junction_left.dae | shape or forest item | _Export only._ |
+| **Junction Sign Right Object** | asset | /art/shapes/garage_and_dealership/Clutter/italy_traf_sign_junction_right.dae | shape or forest item | _Export only._ |
+| **Junction Sign Give-way Object** | asset | — | shape or forest item | _Export only._ |
+| **Junction Sign Roundabout Object** | asset | /art/shapes/garage_and_dealership/Clutter/italy_traf_sign_roundabout.dae | shape or forest item | _Export only._ |
+| **Junction Sign Scale** | number | 1 | 0.05 – 20 | _Export only._ |
+| **Junction Sign Yaw Offset** | number | 0 | -360 – 360 | _Export only._ |
+| **Junction Sign Height Offset** | number | 0 | -10 – 10 | _Export only._ |

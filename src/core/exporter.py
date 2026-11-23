@@ -286,7 +286,10 @@ def export_roads(road_entity, output_dir, basename=None):
         files = [json_path]
         masks = road_entity.road_masks
         if masks:
-            rgb = np.dstack([masks.get(c, np.zeros_like(next(iter(masks.values())))) for c in "ABC"])
+            zero = np.zeros_like(next(iter(masks.values())))
+            # R = A+ and A roads, G = B, B = C
+            rgb = np.dstack([np.maximum(masks.get("A+", zero), masks.get("A", zero)), masks.get("B", zero),
+                             masks.get("C", zero)])
             png_path = os.path.join(output_dir, f"{basename}_roadmask.png")
             Image.fromarray(rgb.astype(np.uint8), mode="RGB").save(png_path)
             files.append(png_path)

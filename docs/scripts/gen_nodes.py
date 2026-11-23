@@ -89,9 +89,12 @@ Place it after Water and **before** the Road Network, which connects every settl
 gates. The buildings themselves come from a [Buildings](/nodes/buildings/) node after the roads.
 """),
     ("road-network", "Road Network", "src.core.road_entity.RoadNetworkEntity", """
-Lays out and carves a road network in three classes: **A** main roads, **B** back roads and **C**
-trails. Routes respect a maximum grade (with switchbacks on steep ground), connect settlements and
-destinations with T-junctions, bridge rivers and gorges, and are carved with cuts, fills and ditches.
+Lays out and carves a road network in four classes: **A+** highways (dual carriageways, off by
+default), **A** main roads, **B** back roads and **C** trails. Routes respect a maximum grade (with
+switchbacks on steep ground), connect settlements and destinations with flared T-junctions, crossroads
+and roundabouts, bridge rivers and gorges, and are carved with cuts, fills and ditches. Highways meet the
+other roads only at diamond interchanges, and a road reaching the dead end of the class above carries on
+from it through a lane-drop taper. See [Highways and junctions](/roads/highways-junctions/).
 
 Roads can be placed and edited by hand in the viewport (control points and destinations). **Lock
 Layout** keeps the routes fixed while you keep editing the terrain.
@@ -138,8 +141,10 @@ The [Ground Cover](/ground-cover/overview/) section explains layers, rules, mate
 """),
     ("roadside", "Roadside", "src.core.roadside_entity.RoadsideEntity", """
 Dresses the roads of preceding Road Networks: guardrails where the ground drops away and along bridges,
-utility poles, curve warning signs, speed signs, junction lamps and delineators. Signs go on the right
-of the road, facing oncoming traffic. See [Roadside objects](/roads/roadside/).
+utility poles, curve warning signs, speed signs, junction lamps and delineators, continuous barriers on
+highways and down their medians, road-narrows signs before lane drops, and junction signs. Signs go on
+the right of the road, facing oncoming traffic. See [Roadside objects](/roads/roadside/) and
+[Highways and junctions](/roads/highways-junctions/).
 """),
 ]
 

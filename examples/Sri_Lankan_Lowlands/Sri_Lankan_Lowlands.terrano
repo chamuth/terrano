@@ -1,5 +1,5 @@
 {
-    "id": "f5ed701b-6bef-4954-b93d-8b2d9aa081a7",
+    "id": "40c629b4-0161-4e27-bbd7-622fe4a56782",
     "type": "ROOT",
     "name": "Terrain",
     "custom_name": false,
@@ -15,7 +15,7 @@
     },
     "children": [
         {
-            "id": "eafe2fbc-7f07-4b52-ae81-0bc796b9fb51",
+            "id": "77f5f9f3-2e15-41fd-aeaf-6b357b8d01fc",
             "type": "GENERATOR",
             "name": "Hills",
             "custom_name": true,
@@ -51,7 +51,7 @@
             "children": []
         },
         {
-            "id": "22c41fc1-da3d-471e-ac1a-85283b08a688",
+            "id": "dfe1425a-9caa-471e-b7d3-695ed388c9ee",
             "type": "GENERATOR",
             "name": "Detail",
             "custom_name": true,
@@ -87,7 +87,7 @@
             "children": []
         },
         {
-            "id": "c4f0a9e9-683f-443c-b540-48447430255e",
+            "id": "3373e95d-8611-4f03-b018-29f161db1bad",
             "type": "FILTER",
             "name": "Erosion",
             "custom_name": false,
@@ -178,7 +178,7 @@
             "children": []
         },
         {
-            "id": "5986b61a-b5db-4921-b51a-fbccc3602c75",
+            "id": "aafca16a-74f0-4c03-935b-aa2bbdf4421a",
             "type": "WATER",
             "name": "River",
             "custom_name": true,
@@ -208,12 +208,13 @@
                 "Swamp Coverage %": 50.0,
                 "Swamp Scale": 120.0,
                 "Swamp Depth": 0.4,
-                "Block Tile": 32.0
+                "Block Tile": 32.0,
+                "Lake Color": "#2d6cab"
             },
             "children": []
         },
         {
-            "id": "25b98884-0313-401b-8612-fe6eb373291a",
+            "id": "0681c79d-f88c-4291-ab80-01c4a7f30449",
             "type": "ROAD",
             "name": "Roads",
             "custom_name": true,
@@ -224,6 +225,32 @@
                 "Routing Resolution": "256",
                 "Lock Layout": false,
                 "Water Crossing Cost": 20.0,
+                "A+ Enabled": false,
+                "A+ Count": 0,
+                "A+ Through Roads": 1,
+                "A+ Spurs": 0,
+                "A+ Lanes": 2,
+                "A+ Lane Width": 3.5,
+                "A+ Hard Shoulder": 3.0,
+                "A+ Inner Shoulder": 0.75,
+                "A+ Median Width": 3.5,
+                "A+ Shoulder": 1.5,
+                "A+ Max Grade %": 5.0,
+                "A+ Straightness": 1.0,
+                "A+ Profile Smoothing": 150.0,
+                "A+ Ditch Depth": 0.6,
+                "A+ Min Curve Radius": 400.0,
+                "A+ Taper Length": 250.0,
+                "A+ Decal Material": "road_asphalt_2lane_west_coast_usa",
+                "A+ Overlay Material": "AsphaltRoad_variation_01",
+                "A+ Grass Edge Material": "ECA_road_edge_grass",
+                "A+ Dirt Edge Material": "ECA_road_edge_dirt",
+                "A+ Edge Decal Width": 2.0,
+                "A+ Median Material": "road_asphalt_2lane_west_coast_usa",
+                "A+ Terrain Material": "Asphalt",
+                "A+ Speed Limit": 110.0,
+                "A+ Edge Lines": true,
+                "A+ Wear": 0.3,
                 "A Enabled": true,
                 "A Count": 1,
                 "A Through Roads": 2,
@@ -234,6 +261,8 @@
                 "A Straightness": 0.9,
                 "A Profile Smoothing": 80.0,
                 "A Ditch Depth": 0.6,
+                "A Corner Radius": 12.0,
+                "A Taper Length": 60.0,
                 "A Decal Material": "road_asphalt_2lane_west_coast_usa",
                 "A Overlay Material": "AsphaltRoad_variation_two_way",
                 "A Grass Edge Material": "ECA_road_edge_grass",
@@ -259,6 +288,8 @@
                 "B Straightness": 0.5,
                 "B Profile Smoothing": 50.0,
                 "B Ditch Depth": 0.4,
+                "B Corner Radius": 9.0,
+                "B Taper Length": 40.0,
                 "B Decal Material": "road_asphalt_light",
                 "B Overlay Material": "AsphaltRoad_variation_01",
                 "B Grass Edge Material": "ECA_road_edge_grass",
@@ -284,6 +315,8 @@
                 "C Straightness": 0.15,
                 "C Profile Smoothing": 4.0,
                 "C Ditch Depth": 0.0,
+                "C Corner Radius": 5.0,
+                "C Taper Length": 20.0,
                 "C Decal Material": "m_dirt_variation_04_east_coast_usa",
                 "C Overlay Material": "dirt_tiretracks",
                 "C Grass Edge Material": "dirt_road_edge_grassy_d",
@@ -304,6 +337,14 @@
                 "Mud Decal Material": "mud_large",
                 "Rut Decal Material": "mud_furrows",
                 "Mud Puddle Material": "mud_water",
+                "Interchanges": true,
+                "Interchange Spacing": 3000.0,
+                "Interchange Clearance": 5.5,
+                "Interchange Ramp Width": 4.5,
+                "Crossroads Snap": 25.0,
+                "Roundabouts %": 0.0,
+                "Roundabout Radius": 18.0,
+                "Roundabout Width": 6.0,
                 "Fill Slope": 0.5,
                 "Cut Slope": 1.0,
                 "Max Earthwork Width": 30.0,
@@ -315,13 +356,15 @@
                 "Bridge Abutment": 6.0,
                 "Bridge Water Clearance": 3.0,
                 "Bridge Deck Depth": 1.5,
-                "Bridge Top Material": "DefaultRoadMaterialTop",
-                "Bridge Bottom Material": "DefaultRoadMaterialOther",
-                "Bridge Side Material": "DefaultRoadMaterialOther",
+                "Bridge Top Material": "m_asphalt_new_01",
+                "Bridge Bottom Material": "ind_concrete",
+                "Bridge Side Material": "ind_concrete",
                 "Centre Solid Material": "m_line_yellow",
                 "Centre Dashed Material": "m_line_white_discontinue",
                 "Edge Line Material": "m_line_white",
                 "Line Width": 0.15,
+                "Give-way Line Material": "m_line_white",
+                "Gore Material": "m_line_white",
                 "Junction Dirt Material": "dirt_road_flows",
                 "Junction Dirt Length": 25.0,
                 "Road Detail": true,
@@ -350,7 +393,7 @@
             }
         },
         {
-            "id": "90d66d08-9067-40d4-b79b-99aba1b09748",
+            "id": "6718a770-55ba-46c4-8576-b449dfc6b2a0",
             "type": "FOLIAGE",
             "name": "Coconut Groves",
             "custom_name": true,
@@ -468,7 +511,7 @@
             "children": []
         },
         {
-            "id": "4bcf2731-15de-480a-91ee-a15b4db35f32",
+            "id": "45652dad-81e1-4124-a3a6-8ea3d0d867a7",
             "type": "FOLIAGE",
             "name": "Home Gardens",
             "custom_name": true,
@@ -586,7 +629,7 @@
             "children": []
         },
         {
-            "id": "6fdf0adb-f975-49e4-8781-21fbc155fe6a",
+            "id": "eea8a2e8-a39a-42e7-996a-92aaa8ea5b11",
             "type": "MASK",
             "name": "River Banks",
             "custom_name": true,
@@ -618,7 +661,7 @@
             },
             "children": [
                 {
-                    "id": "d3ba6266-cb90-4220-9738-f390b3878607",
+                    "id": "ea7c6636-4e7d-4c7e-a606-9d62d0d9a2b9",
                     "type": "FOLIAGE",
                     "name": "Kumbuk Banks",
                     "custom_name": true,
@@ -738,7 +781,7 @@
             ]
         },
         {
-            "id": "fe834c0d-f567-4965-b05c-733171a76609",
+            "id": "9473e0a4-3068-4fe3-b9eb-b3fdb57806ca",
             "type": "GROUND_COVER",
             "name": "Ground Cover",
             "custom_name": false,

@@ -8,7 +8,7 @@ you describe a landscape as a tree of nodes (noise, erosion, water, roads, towns
 generates it. Change a setting and the map updates in a moment; when you're happy, export it as a level
 and drive it.
 
-![Terrano User Interface](../../../assets/ui/introduction.png)
+![Terrano 3D preview](../../../assets/ui/real-preview-viewport.gif)
 
 ## What it makes
 
@@ -23,6 +23,8 @@ and drive it.
 - **Roadside objects**: guardrails, poles, signs, lamps and delineators placed along the roads.
 
 Everything uses official BeamNG content by default, so the levels you create need no mods.
+
+![Terrano User Interface](../../../assets/ui/introduction.png)
 
 ## How a project works
 

@@ -17,14 +17,16 @@ Layout (2D):
 Profiles (heights): terrain sampled along each road, Gaussian-smoothed, clamped to the
 class's max grade, with junction ends pinned to the parent road's height.
 """
+from dataclasses import replace
+
 import numpy as np
 from scipy import ndimage as sp_ndimage
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
 
-from src.core.roads import (Road, Destination, RoadNetwork, world_to_pixel, pixel_to_world,
+from src.core.roads import (Road, Destination, RoadNetwork, Junction, world_to_pixel, pixel_to_world,
                             resample_polyline, spline_through, nearest_on_polyline,
-                            value_at_param, road_params)
+                            value_at_param, road_params, ROAD_CLASSES, class_rank)
 
 # Primitive move vectors (gcd 1) for each neighbourhood size
 _OFFSETS_8 = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
@@ -105,8 +107,13 @@ def contour_moves(grid, max_grade, neighborhood=32):
     return moves
 
 
-def build_graph(grid, params):
-    """Directed routing graph for one road class (CSR, node = row*res + col)."""
+BLOCKED_COST = 1e7      # per metre: cells a class may not enter (a highway it can't cross at grade)
+
+
+def build_graph(grid, params, blocked=None):
+    """Directed routing graph for one road class (CSR, node = row*res + col). blocked: optional bool
+    (res, res) grid of cells the route must not enter (crossing them costs BLOCKED_COST per metre, so a
+    path through them is only found when there is no other, and callers reject it)."""
     H = grid.heights
     R = grid.res
     idx = np.arange(R * R).reshape(R, R)
@@ -145,6 +152,13 @@ def build_graph(grid, params):
         if grid.water is not None:
             w = np.maximum(grid.water[r0:r1, c0:c1], grid.water[r0 + dr:r1 + dr, c0 + dc:c1 + dc])
             cost = cost * (1.0 + grid.water_cost * w)
+        if blocked is not None:
+            hit = blocked[r0 + dr:r1 + dr, c0 + dc:c1 + dc] | blocked[r0:r1, c0:c1]
+            if steps > 1:
+                rr, cc = np.meshgrid(np.arange(r0, r1), np.arange(c0, c1), indexing="ij")
+                for s in range(1, steps):
+                    hit = hit | blocked[np.rint(rr + dr * s / steps).astype(int), np.rint(cc + dc * s / steps).astype(int)]
+            cost = np.where(hit, length * BLOCKED_COST, cost)
         srcs.append(src.ravel())
         dsts.append(dst.ravel())
         costs.append(cost.ravel())
@@ -161,7 +175,7 @@ def _suitability(grid, cls):
     gy, gx = np.gradient(H, grid.cell)
     slope = sp_ndimage.gaussian_filter(np.hypot(gx, gy), 1.5)
     hn = (H - H.min()) / max(float(np.ptp(H)), 1e-6)
-    if cls == "A":
+    if cls in ("A+", "A"):
         score = np.exp(-slope / 0.05) * (1.2 - hn)
     elif cls == "B":
         score = np.exp(-slope / 0.10) * (1.1 - 0.5 * hn)
@@ -208,17 +222,21 @@ def sample_destinations(grid, classes, seed, existing_world=()):
     margin = max(2, int(0.04 * R))
     total = sum(p.count for p in classes.values() if p.enabled)
     base = R / np.sqrt(total + 1.0)
-    spacing = {"A": 1.6, "B": 1.0, "C": 0.7}
+    spacing = {"A+": 2.0, "A": 1.6, "B": 1.0, "C": 0.7}
     taken = [tuple(grid.world_to_cell(np.asarray(p))) for p in existing_world]
     out = []
-    for cls in ("A", "B", "C"):
+    for cls in ROAD_CLASSES:
         params = classes.get(cls)
         if params is None or not params.enabled:
+            continue
+        if cls == "A+":
+            # Highways come from their own edge-to-edge routes (highway_routes), drawn from their own
+            # random stream so the other classes' destinations don't change when they're switched on
             continue
         score = _suitability(grid, cls)
         inner = np.zeros_like(score)
         inner[margin:-margin, margin:-margin] = score[margin:-margin, margin:-margin]
-        picks = _poisson_pick(rng, inner, params.count, base * spacing[cls], taken)
+        picks = _poisson_pick(rng, inner, params.count, base * spacing.get(cls, 1.0), taken)
         if cls == "A" and params.through_roads > 0:
             edge = np.zeros_like(score)
             edge[0, :], edge[-1, :], edge[:, 0], edge[:, -1] = (
@@ -261,6 +279,11 @@ class _Network:
         self.grid = grid
         self.owner = np.full((grid.res, grid.res), -1, dtype=np.int64)  # road index, -2 = seed
         self.roads = []
+        self.junctions = []
+        self.used_ends = set()      # (road index, "start"/"end") ends another road continues from
+        self.blocked = None         # bool grid: cells lower classes may neither cross nor join (highways)
+        self.crossroads_snap = 0.0  # m: a T this close to one on the other side of its road meets it there
+        self.x_used = set()         # roads already part of a crossroads
 
     def cells(self):
         return np.flatnonzero(self.owner.ravel() != -1)
@@ -351,8 +374,11 @@ def _group_switchbacks(rc, graph, R, leg_moves):
 
 
 def _search(graph, net, cancel):
-    """Multi-source Dijkstra from the network: (dist, pred) over all cells, or None without a network."""
+    """Multi-source Dijkstra from the network: (dist, pred) over all cells, or None without a network.
+    Cells in `net.blocked` (a highway's corridor, its ramps and interchange cores) are no sources."""
     sources = net.cells()
+    if net.blocked is not None and sources.size:
+        sources = sources[~net.blocked.ravel()[sources]]
     if sources.size == 0:
         return None
     cancel()
@@ -378,8 +404,8 @@ def _route(graph, net, dest, cls, params, cancel, search=None, finish=True):
     if search is None:
         return None
     dist, pred = search
-    if not np.isfinite(dist[target]):
-        return None
+    if not np.isfinite(dist[target]) or dist[target] >= 0.5 * BLOCKED_COST * grid.cell:
+        return None     # unreachable, or only across a highway
     path = [target]
     while pred[path[-1]] >= 0:
         path.append(int(pred[path[-1]]))
@@ -405,14 +431,17 @@ def _route(graph, net, dest, cls, params, cancel, search=None, finish=True):
 
 def _finish_geometry(pts, params, grid):
     """Routed polyline -> road geometry: straights joined by arcs (corner radius grows with
-    straightness; hairpins get at least r_min), densified, without loops or cusps."""
-    r_min = hairpin_radius(params)
+    straightness; hairpins get at least r_min), densified, without loops or cusps. Classes with a
+    `min_radius` (highways) get no hairpin loops: every corner is a fillet of at least that radius
+    where the straights allow it."""
+    r_min = max(hairpin_radius(params), float(getattr(params, "min_radius", 0.0) or 0.0))
     half = grid.size / 2.0
     pts, fixed = _round_corners(_merge_collinear(pts), r_min * (1.5 + 6.0 * params.straightness), r_min,
                                 tol=grid.cell * (0.3 + 0.4 * params.straightness), half_size=half,
-                                clearance=params.width + 2.0 * params.shoulder + 4.0)
+                                clearance=params.width + 2.0 * params.shoulder + 4.0,
+                                bulbs=not getattr(params, "min_radius", 0.0))
     # Keep the limiter's fine spacing (r_min / 4): resampling coarser turns the arcs into polygons
-    ds = max(r_min / 4.0, 1.0)
+    ds = float(np.clip(r_min / 4.0, 1.0, 8.0))
     pts = _densify(np.clip(pts, -half, half), fixed, ds)[0]
     # Safety net: no self-crossing loops, nothing tighter than half the minimum radius
     pts = _remove_cusps(_remove_loops(pts, 30.0 * r_min), 0.5 * r_min)
@@ -423,19 +452,18 @@ def _finish_geometry(pts, params, grid):
 # Settlements: streets adopted into the network, connected through their gates
 # ---------------------------------------------------------------------------
 
-_RANK = {"A": 0, "B": 1, "C": 2}
-
-
 def _enabled_class(cls, enabled):
-    """`cls` if enabled, else the nearest enabled class (by rank), else None."""
+    """`cls` if enabled, else the nearest enabled class (by rank), else None. Never a divided class
+    (settlement streets aren't highways)."""
     if cls in enabled:
         return cls
-    ranked = sorted(enabled, key=lambda c: (abs(_RANK.get(c, 2) - _RANK.get(cls, 2)), _RANK.get(c, 2)))
+    ranked = sorted((c for c in enabled if not enabled[c].divided),
+                    key=lambda c: (abs(class_rank(c) - class_rank(cls)), class_rank(c)))
     return ranked[0] if ranked else None
 
 
 def _higher(a, b):
-    return a if _RANK.get(a, 2) <= _RANK.get(b, 2) else b
+    return a if class_rank(a) <= class_rank(b) else b
 
 
 class _Continuations:
@@ -471,7 +499,10 @@ def _attach(net, road, cont, classes, free_start=False, source="auto"):
             k = _prefix(owner.points, seam)
             head = _finish_geometry(np.vstack([road.points[:-1], owner.points[:k]]), params, net.grid)
             pts = np.vstack([head, owner.points[k:]])
-            net.replace_road(j, Road(cls, pts, source="settlement", join_road=owner.join_road))
+            # the far end keeps its junction, a continuation included (losing join_kind made it a T at
+            # the dead end of the road it carries on: a flared mouth into empty ground)
+            net.replace_road(j, Road(cls, pts, source="settlement", join_road=owner.join_road,
+                                     join_kind=owner.join_kind))
             if not free_start:
                 cont.start.discard(j)
             return j
@@ -481,17 +512,94 @@ def _attach(net, road, cont, classes, free_start=False, source="auto"):
             tail = _finish_geometry(np.vstack([owner.points[len(owner.points) - k:], road.points[::-1][1:]]),
                                     params, net.grid)
             pts = np.vstack([owner.points[:len(owner.points) - k], tail])
-            net.replace_road(j, Road(cls, pts, source="settlement", join_road=None))
+            net.replace_road(j, Road(cls, pts, source="settlement", join_road=None,
+                                     start_join=owner.start_join, start_kind=owner.start_kind))
             cont.end.discard(j)
             if free_start:
                 cont.end.add(j)
             return j
     params = road_params(road, classes)
-    index = net.add_road(Road(road.cls, _finish_geometry(road.points, params, net.grid), source=source,
+    if j is not None and j >= 0:
+        end = _open_end(net, j, road.points[-1], reach, road.cls)
+        if end is not None:
+            # A route arriving at the open end of the next class up continues that road (a lane-drop
+            # transition) instead of a T just short of its end
+            owner = net.roads[j]
+            q = owner.points[0] if end == "start" else owner.points[-1]
+            inward = owner.points[min(2, len(owner.points) - 1)] - q if end == "start" else \
+                owner.points[max(len(owner.points) - 3, 0)] - q
+            out_dir = -_unit(inward)
+            lead = 2.0 * net.grid.cell
+            pts = road.points[np.hypot(*(road.points - q).T) > 1.5 * lead]
+            pts = np.vstack([pts, q + out_dir * lead, q]) if len(pts) else np.vstack([q + out_dir * lead, q])
+            if len(pts) >= 2:
+                index = net.add_road(Road(road.cls, _finish_geometry(pts, params, net.grid), source=source,
+                                          join_road=j, join_kind="continue"))
+                net.used_ends.add((j, end))
+                if free_start:
+                    cont.start.add(index)
+                return index
+    pts = road.points
+    other = _crossroads_partner(net, j, pts) if j is not None and j >= 0 else None
+    if other is not None:
+        # A crossroads: meet the T on the other side of the parent at the same point
+        q = net.roads[other].points[-1]
+        keep = np.hypot(*(pts - q).T) > net.crossroads_snap
+        keep[0] = True
+        pts = np.vstack([pts[keep], q[None]])
+    index = net.add_road(Road(road.cls, _finish_geometry(pts, params, net.grid), source=source,
                               join_road=j))
+    if other is not None:
+        net.x_used.update({other, index})
+        net.junctions.append(Junction("X", (float(q[0]), float(q[1])), [j, other, index]))
     if free_start:
         cont.start.add(index)
     return index
+
+
+def _crossroads_partner(net, j, pts):
+    """A road T-joining road j on the opposite side within net.crossroads_snap m of where `pts` (a raw
+    route, ending on j) meets it, not yet part of a crossroads, else None."""
+    if net.crossroads_snap <= 0 or len(pts) < 3:
+        return None
+    owner = net.roads[j]
+    if owner.kind != "road" or owner.cls == "A+":
+        return None
+    q = pts[-1]
+    _jp, param = nearest_on_polyline(owner.points, q)
+    k = int(np.clip(np.floor(param), 0, len(owner.points) - 2))
+    t = owner.points[k + 1] - owner.points[k]
+
+    def side(p_from, p_end):
+        v = p_from - p_end
+        return np.sign(t[0] * v[1] - t[1] * v[0])
+    back = pts[max(len(pts) - 4, 0)]
+    mine = side(back, q)
+    best, best_d = None, net.crossroads_snap
+    for i, r in enumerate(net.roads):
+        if r.join_road != j or r.join_kind != "T" or r.kind != "road" or i in net.x_used or len(r.points) < 3:
+            continue
+        d = float(np.hypot(*(r.points[-1] - q)))
+        if d < best_d and side(r.points[max(len(r.points) - 4, 0)], r.points[-1]) == -mine:
+            best, best_d = i, d
+    return best
+
+
+def _open_end(net, j, q, reach, cls):
+    """"start"/"end" if road j has an open end (no junction there, not a settlement gate) within
+    `reach` of q that a road of class `cls`, one class below it, may carry on from; else None."""
+    owner = net.roads[j]
+    # one class below; or the same class carrying on an interchange's crossing road or a spur's A road
+    step = class_rank(cls) - class_rank(owner.cls)
+    if owner.kind != "road" or owner.source == "settlement" or \
+            not (step == 1 or (step == 0 and owner.source in ("interchange", "highway"))):
+        return None
+    edge = net.grid.size / 2.0 - 3.0 * net.grid.cell      # ends on the map edge lead off the map
+    for end, joined, p in (("start", owner.start_join, owner.points[0]), ("end", owner.join_road, owner.points[-1])):
+        if joined is None and (j, end) not in net.used_ends and np.hypot(*(np.asarray(q) - p)) <= reach \
+                and np.abs(p).max() < edge:
+            return end
+    return None
 
 
 def _add_streets(net, settlement, main_index, enabled):
@@ -567,9 +675,171 @@ def _connect_settlement(graph, net, settlement, cls, params, cont, enabled, clas
     return True
 
 
+HIGHWAY_SEED = 7717      # the highways' own random stream (switching them on reshuffles nothing else)
+
+
+def _edge_cells(R, margin=0):
+    """(row, col) of the map border cells."""
+    k = np.arange(R)
+    rows = np.concatenate([np.zeros(R, int), np.full(R, R - 1), k, k])
+    cols = np.concatenate([k, k, np.zeros(R, int), np.full(R, R - 1)])
+    rc = np.unique(np.column_stack([rows, cols]), axis=0)
+    return rc
+
+
+def _side_of(rc, R):
+    r, c = int(rc[0]), int(rc[1])
+    return [s for s, hit in (("N", r == 0), ("S", r == R - 1), ("W", c == 0), ("E", c == R - 1)) if hit]
+
+
+def _single_route(graph, grid, start, end):
+    """Cheapest grid path start -> end ((row, col) cells) as world points, or None."""
+    R = grid.res
+    a, b = int(start[0] * R + start[1]), int(end[0] * R + end[1])
+    dist, pred = dijkstra(graph, directed=True, indices=a, return_predecessors=True)
+    if not np.isfinite(dist[b]):
+        return None
+    path = [b]
+    while pred[path[-1]] >= 0:
+        path.append(int(pred[path[-1]]))
+    path = path[::-1]
+    rc = np.column_stack([np.array(path) // R, np.array(path) % R])
+    return grid.cell_to_world(rc)
+
+
+def highway_routes(grid, params, count, seed, avoid=(), cancel=_noop):
+    """
+    Edge-to-edge highways (A+ Through Roads): each starts on a map edge where the ground suits a road
+    and ends on another side, far away, by the cheapest path on the highway graph. Later ones keep
+    their ends away from earlier ones' ends. Returns [points (N, 2)] (raw routed polylines).
+    """
+    if count <= 0:
+        return []
+    rng = np.random.RandomState((int(seed) * 7919 + HIGHWAY_SEED) % (2 ** 31))
+    R = grid.res
+    score = _suitability(grid, "A+")
+    edges = _edge_cells(R)
+    w = score[edges[:, 0], edges[:, 1]] + 1e-6
+    graph = build_graph(grid, params)
+    used = [np.asarray(grid.world_to_cell(np.asarray(p)), float) for p in avoid]
+    out = []
+    for _ in range(int(count)):
+        cancel()
+        ok = np.ones(len(edges), bool)
+        for u in used:
+            ok &= np.hypot(*(edges - u).T) > 0.3 * R
+        if not ok.any():
+            break
+        p = w * ok
+        start = edges[rng.choice(len(edges), p=p / p.sum())]
+        sides = _side_of(start, R)
+        d = np.hypot(*(edges - start).T)
+        far = ok & (d > 0.75 * d.max()) & np.array([not set(_side_of(e, R)) & set(sides) for e in edges])
+        if not far.any():
+            far = ok & (d > 0.5 * d.max())
+        if not far.any():
+            break
+        q = w * far * d
+        end = edges[rng.choice(len(edges), p=q / q.sum())]
+        pts = _single_route(graph, grid, start, end)
+        used += [np.asarray(start, float), np.asarray(end, float)]
+        if pts is None or len(pts) < 2:
+            continue
+        out.append(pts)
+    return out
+
+
+SPUR_TAIL = (300.0, 900.0)     # m: the last part of a spur (min, max) is an A road
+
+
+SPUR_CLEARANCE = 600.0      # m: spur targets at least this far from existing highways
+SPUR_MIN_INSET = 1200.0     # m: ... and this far inside the map edge (at most 30% of the map)
+
+
+def _blocked_by(grid, roads, margin):
+    """Bool grid: cells within `margin` m of the given roads' centrelines."""
+    hit = np.zeros((grid.res, grid.res), bool)
+    for r in roads:
+        rc = grid.world_to_cell(resample_polyline(r.points, grid.cell * 0.5))
+        hit[rc[:, 0], rc[:, 1]] = True
+    if hit.any() and margin > 0:
+        hit = sp_ndimage.distance_transform_edt(~hit) * grid.cell <= margin
+    return hit
+
+
+def highway_spurs(grid, params, count, seed, targets, avoid=(), cancel=_noop, highways=()):
+    """
+    A+ Spurs: highways from a map edge to a target inside the map (the most central A destinations at
+    least SPUR_CLEARANCE from existing highways, which they never cross), ending SPUR_TAIL short of it:
+    [(highway points, tail points, target index)]. The tail continues the highway as an A road (a
+    transition) to the target.
+    """
+    if count <= 0 or not len(targets):
+        return []
+    rng = np.random.RandomState((int(seed) * 7919 + HIGHWAY_SEED * 3 + 1) % (2 ** 31))
+    R = grid.res
+    blocked = _blocked_by(grid, highways, params.width) if highways else None
+    graph = build_graph(grid, params, blocked)
+    far = _blocked_by(grid, highways, SPUR_CLEARANCE) if highways else None
+    edges = _edge_cells(R)
+    used = [np.asarray(grid.world_to_cell(np.asarray(p)), float) for p in avoid]
+    half = grid.size / 2.0
+    targets = list(targets)
+    inset = min(SPUR_MIN_INSET, 0.3 * grid.size)
+    # Without a destination far enough inside the map, the spur heads for the most central suitable spot
+    # away from the highways (its A road then stays open there for the network to carry on from)
+    if not any(half - np.abs(np.asarray(t)).max() >= inset for t in targets):
+        score = _suitability(grid, "A")
+        rr, cc = np.meshgrid(np.arange(R), np.arange(R), indexing="ij")
+        xz = grid.cell_to_world(np.stack([rr, cc], axis=-1).astype(float))
+        central = np.clip((half - np.abs(xz).max(axis=-1) - inset) / max(half - inset, 1.0), 0.0, 1.0)
+        score = score * central * (1.0 if far is None else ~far)
+        if score.max() > 0:
+            k = int(np.argmax(score))
+            targets.append(tuple(grid.cell_to_world(np.array([k // R, k % R], float))))
+    # Most central targets first (a spur from the edge to a destination near the edge is pointless)
+    order = sorted(range(len(targets)), key=lambda k: -(half - np.abs(np.asarray(targets[k])).max()))
+    order = [k for k in order if half - np.abs(np.asarray(targets[k])).max() >= inset]
+    if far is not None:
+        order = [k for k in order if not far[tuple(grid.world_to_cell(np.asarray(targets[k])))]]
+    out = []
+    for k in order:
+        if len(out) >= int(count):
+            break
+        cancel()
+        t_rc = np.asarray(grid.world_to_cell(np.asarray(targets[k])), float)
+        ok = np.ones(len(edges), bool)
+        for u in used:
+            ok &= np.hypot(*(edges - u).T) > 0.25 * R
+        if blocked is not None:
+            ok &= ~blocked[edges[:, 0], edges[:, 1]]
+        if not ok.any():
+            break
+        d = np.hypot(*(edges - t_rc).T)
+        near = ok & (d <= np.min(d[ok]) * 1.3 + 2)
+        start = edges[rng.choice(np.flatnonzero(near))]
+        pts = _single_route(graph, grid, start, t_rc.astype(int))
+        if pts is None or len(pts) < 4:
+            continue
+        if blocked is not None and blocked[tuple(grid.world_to_cell(pts).T)].any():
+            continue            # only reachable across a highway
+        used.append(np.asarray(start, float))
+        # One alignment for the highway and its tail (the tail carries on along it), split afterwards
+        pts[-1] = np.asarray(targets[k], np.float64)
+        pts = _finish_geometry(pts, params, grid)
+        s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
+        tail = float(np.clip(0.25 * s[-1], *SPUR_TAIL))
+        if s[-1] - tail < 2 * SPUR_TAIL[0]:
+            continue
+        cut = int(np.searchsorted(s, s[-1] - tail))
+        out.append((pts[:cut + 1], pts[cut:], k))
+    return out
+
+
 def generate_layout(heightmap, size, classes, seed=0, routing_res=256, manual_roads=(),
                     manual_destinations=(), procedural=True, mask=None, cancel=None, water=None,
-                    water_cost=0.0, settlements=(), random_destinations=True):
+                    water_cost=0.0, settlements=(), random_destinations=True, interchanges=None,
+                    junctions=None):
     """
     Build the 2D road layout.
 
@@ -588,6 +858,8 @@ def generate_layout(heightmap, size, classes, seed=0, routing_res=256, manual_ro
     cancel = cancel or _noop
     grid = RoutingGrid(heightmap, size, routing_res, mask, water, water_cost)
     net = _Network(grid)
+    if junctions is not None:
+        net.crossroads_snap = float(junctions.crossroads_snap)
 
     enabled = {c: p for c, p in classes.items() if p.enabled}
     for mr in manual_roads:
@@ -615,14 +887,35 @@ def generate_layout(heightmap, size, classes, seed=0, routing_res=256, manual_ro
         dests += sample_destinations(grid, sample, seed, existing)
 
     cont = _Continuations()
-    for cls in ("A", "B", "C"):
+    hw = enabled.get("A+")
+    if hw is not None and procedural:
+        ends = []
+        for pts in highway_routes(grid, hw, hw.through_roads, seed, cancel=cancel):
+            net.add_road(Road("A+", _finish_geometry(pts, hw, grid), source="highway"))
+            ends += [tuple(pts[0]), tuple(pts[-1])]
+        a = enabled.get("A")
+        targets = [d for d in dests if d.cls == "A" and not d.manual]
+        if a is not None and getattr(hw, "spurs", 0) > 0 and targets:
+            served = set()
+            for main, tail, k in highway_spurs(grid, hw, hw.spurs, seed, [d.pos for d in targets], ends, cancel,
+                                               highways=[r for r in net.roads if r.cls == "A+"]):
+                # main and tail are one finished alignment: the tail carries straight on from the highway
+                j = net.add_road(Road("A+", main, source="highway"))
+                net.add_road(Road("A", tail, source="highway", start_join=j, start_kind="continue"))
+                net.used_ends.add((j, "end"))
+                if k < len(targets):                    # not a spot of its own choosing
+                    served.add(id(targets[k]))
+            dests = [d for d in dests if id(d) not in served]
+        _add_interchanges(net, grid, hw, enabled.get("A"), interchanges, dests + gates, cancel)
+
+    for cls in ROAD_CLASSES:
         if cls not in enabled:
             continue
         params = enabled[cls]
         pending = [("d", d) for d in dests if d.cls == cls] + [("s", s) for s in by_class.get(cls, [])]
         if not pending:
             continue
-        graph = build_graph(grid, params)
+        graph = build_graph(grid, params, net.blocked if cls != "A+" else None)
         if not net.cells().size:
             kind, first = pending.pop(next((i for i, it in enumerate(pending) if it[0] == "s"), 0))
             if kind == "s":
@@ -649,7 +942,86 @@ def generate_layout(heightmap, size, classes, seed=0, routing_res=256, manual_ro
             if road is not None:
                 _attach(net, road, cont, classes)
 
-    return RoadNetwork(roads=net.roads, destinations=dests + gates)
+    if junctions is not None and junctions.roundabout_share > 0:
+        from src.core.road_junctions import roundabout_sites, build_roundabout
+        rng = np.random.RandomState((int(seed) * 7919 + 4242) % (2 ** 31))
+        for q, _j, kids in roundabout_sites(net.roads, net.junctions, grid, junctions, rng):
+            j = net.roads[kids[0]].join_road         # an earlier roundabout may have split the parent
+            jn = build_roundabout(net.roads, net.junctions, q, j, kids, junctions)
+            if jn is not None:
+                net.junctions.append(jn)
+        net.junctions = [x for x in net.junctions if x.kind != "merged"]
+    if hw is not None:
+        _bridge_highway_crossings(net, hw, interchanges)
+    return RoadNetwork(roads=net.roads, destinations=dests + gates, junctions=list(net.junctions))
+
+
+def _bridge_highway_crossings(net, hw, ip):
+    """Roads that still cross a highway (settlement streets are laid, not routed) bridge over it: an
+    overpass without ramps."""
+    from src.core.road_junctions import InterchangeParams, add_overpasses
+    ip = ip or InterchangeParams()
+    highways = [i for i, r in enumerate(net.roads) if r.cls == "A+"]
+    for k, r in enumerate(net.roads):
+        if r.cls == "A+" or r.kind != "road" or r.source == "interchange" or len(r.points) < 4:
+            continue
+        for i in highways:
+            if i in (r.join_road, r.start_join):
+                continue                # carries on from it (a spur's A road)
+            add_overpasses(net.roads, k, i, hw.width, ip)
+
+
+def _add_interchanges(net, grid, hw, a_params, ip, targets, cancel):
+    """Diamond interchanges on every highway (and overpasses where highways cross): the crossing roads
+    and ramps join the network before the A roads, which carry on from the crossing roads' ends. Once
+    there is one, lower classes may neither cross nor join a highway (net.blocked)."""
+    from src.core.road_junctions import Frame, site_scores, pick_sites, build_diamond, add_overpasses
+    highways = [i for i, r in enumerate(net.roads) if r.cls == "A+"]
+    if not highways or ip is None:
+        return
+    for a_i, i in enumerate(highways):
+        for j in highways[a_i + 1:]:
+            add_overpasses(net.roads, j, i, hw.width, ip)       # a later highway bridges an earlier one
+    if a_params is None or not ip.enabled:
+        return
+    pos = [tuple(d.pos) for d in targets if d.cls in ("A", "B")]
+    built = []
+    for i in highways:
+        cancel()
+        r = net.roads[i]
+        frame = Frame(r.points)
+        count = max(1, int(frame.length // ip.spacing))
+        for s0 in pick_sites(site_scores(frame, grid, pos, hw.width), ip.spacing, count):
+            crossing, ramps, gaps, junction = build_diamond(i, r, s0, hw, a_params, ip)
+            ci = net.add_road(crossing)
+            junction.roads.append(ci)
+            for ramp, direction in ramps:
+                if direction == "off":
+                    ramp.start_join, ramp.join_road = i, ci
+                else:
+                    ramp.start_join, ramp.join_road = ci, i
+                junction.roads.append(net.add_road(ramp))
+            r.barrier_gaps = list(r.barrier_gaps) + gaps
+            net.junctions.append(junction)
+            built.append((ci, junction))
+    if not built:
+        return
+    # Blocked for lower classes: the highways' corridors, the ramps, and the crossing roads between
+    # their ramp terminals (the A network joins them beyond, or carries on from their ends)
+    from src.core.road_junctions import RAMP_REACH
+    # (at least 1.5 cells: a one-cell line can be slipped through diagonally)
+    blocked = _blocked_by(grid, [net.roads[i] for i in highways],
+                          max(hw.width / 2.0 + hw.shoulder + 4.0, 1.5 * grid.cell))
+    ramps = [net.roads[k] for _ci, jn in built for k in jn.roads[2:]]
+    blocked |= _blocked_by(grid, ramps, ip.ramp_width + 2.0)
+    for ci, jn in built:
+        c = np.asarray(jn.pos)
+        core = hw.width / 2.0 + RAMP_REACH + 25.0
+        r = net.roads[ci]
+        keep = np.hypot(*(r.points - c).T) <= core
+        if keep.any():
+            blocked |= _blocked_by(grid, [Road("A", r.points[keep])], 2.0)
+    net.blocked = blocked
 
 
 # ---------------------------------------------------------------------------
@@ -1117,12 +1489,15 @@ def _separate_legs(road, params, others=(), iterations=80):
                 np.add.at(disp, j, -push)
                 np.add.at(count, i, 1.0)
                 np.add.at(count, j, 1.0)
-        for opts, oh, op, is_parent in others:
+        for opts, oh, op, link in others:
+            # link: which end of this road joins that one (True / "end", "start", "both"), or False
             ob = params.width / 2.0 + params.shoulder + op.width / 2.0 + op.shoulder + 1.0
             r_o = min(ob + float(np.abs(h).max() + np.abs(oh).max()), ob + 40.0)
             hits = cKDTree(opts).query_ball_point(pts, r=r_o)
+            at_end = link in (True, "end", "both")
+            at_start = link in ("start", "both")
             for a, lst in enumerate(hits):
-                if not lst or (is_parent and s[-1] - s[a] < 3.0 * ob):
+                if not lst or (at_end and s[-1] - s[a] < 3.0 * ob) or (at_start and s[a] < 3.0 * ob):
                     continue
                 lst = np.asarray(lst)
                 diff = pts[a] - opts[lst]
@@ -1145,12 +1520,14 @@ def _separate_legs(road, params, others=(), iterations=80):
     return moved
 
 
-def _merge_junction(pts, h, parent, params, pparams, max_dh, px=0.0, sigma=0.0, spans=()):
+def _merge_junction(pts, h, parent, params, pparams, max_dh, px=0.0, sigma=0.0, spans=(), keep_first=False):
     """
     The last samples of a joining road that lie on its parent's surface (within its half width and
     shoulder) take the parent's height there, and the profile before them is grade-limited towards
     the first of them. Pinning only the very end left the junction mouth up to the grade limit
     times its length off the parent, which the parent's stamp then cut into a step.
+    keep_first: the first sample is pinned too (the road's other end joins a road as well): the
+    grade limit then works within both pins instead of moving the first one.
     """
     from scipy.spatial import cKDTree
     if parent.heights is None or len(parent.points) < 2 or len(pts) < 3:
@@ -1174,11 +1551,14 @@ def _merge_junction(pts, h, parent, params, pparams, max_dh, px=0.0, sigma=0.0, 
     # Ease the approach onto the parent's surface over ~3 smoothing lengths (a smoothstep, no
     # corner); the clamp only acts if that would be steeper than the max grade
     span = max(int(round(3.0 * sigma)), 3)
+    first = float(h[0])
+    if keep_first:
+        span = max(min(span, t // 2), 1)      # the ease must not reach the other pinned end
     idx = np.arange(t + 1)
     x = np.clip((idx - (t - span)) / span, 0.0, 1.0)
     h[:t + 1] += (merged[0] - h[t]) * x * x * (3.0 - 2.0 * x)
     h[t:] = merged
-    h[:t + 1] = _clamp_grade(h[:t + 1], max_dh[:t], pin_end=h[t])
+    h[:t + 1] = _clamp_pins(h[:t + 1], max_dh[:t], pin_start=first if keep_first else None, pin_end=h[t])
     return h
 
 
@@ -1237,20 +1617,46 @@ def _clamp_grade(h, max_dh, pin_end=None):
     return np.asarray(h)
 
 
-def _vertical_curves(h, sigma, max_dh, pin=None, spans=(), env=None):
+def _clamp_pins(h, max_dh, pin_start=None, pin_end=None):
+    """_clamp_grade with optional pins at both ends: the profile is first kept inside the max-grade
+    cones of both pins (so they can both be met), then grade-limited towards the end pin."""
+    if pin_start is None:
+        return _clamp_grade(h, max_dh, pin_end)
+    h = np.array(h, dtype=np.float64, copy=True)
+    md = np.broadcast_to(np.asarray(max_dh, dtype=np.float64), (len(h) - 1,))
+    from_start = np.concatenate([[0.0], np.cumsum(md)])
+    lo, hi = pin_start - from_start, pin_start + from_start
+    if pin_end is not None:
+        to_end = from_start[-1] - from_start
+        lo, hi = np.maximum(lo, pin_end - to_end), np.minimum(hi, pin_end + to_end)
+        hi = np.maximum(hi, lo)
+    h = np.clip(h, lo, hi)
+    h[0] = pin_start
+    h = _clamp_grade(h, md, pin_end)
+    h[0] = pin_start
+    return h
+
+
+def _vertical_curves(h, sigma, max_dh, pin=None, spans=(), env=None, pin_start=None):
     """Round the profile's crests and dips (the grade clamp leaves kinks there, which throw cars
     at speed): a Gaussian pass of `sigma` samples, which never steepens the profile past its
-    max grade. The junction end stays pinned and bridge decks stay above water. Decks are rounded
+    max grade. The junction ends stay pinned and bridge decks stay above water. Decks are rounded
     too: kept straight, their ends made a sharp crest or dip at every abutment."""
     if sigma < 0.5 or len(h) < 3:
         return h
-    w = None
+    w = ws = None
     if pin is not None:
         w = np.clip(1.0 - (len(h) - 1 - np.arange(len(h))) / max(3.0 * sigma, 1.0), 0.0, 1.0)
+    if pin_start is not None:
+        ws = np.clip(1.0 - np.arange(len(h)) / max(3.0 * sigma, 1.0), 0.0, 1.0)
 
     def smooth(x):
         x = sp_ndimage.gaussian_filter1d(np.asarray(x, dtype=np.float64), sigma, mode="nearest")
-        return x if w is None else x + (pin - x[-1]) * w
+        if w is not None:
+            x = x + (pin - x[-1]) * w
+        if ws is not None:
+            x = x + (pin_start - x[0]) * ws
+        return x
 
     hs = smooth(h)
     if env is not None:
@@ -1263,7 +1669,7 @@ def _vertical_curves(h, sigma, max_dh, pin=None, spans=(), env=None):
             hs = smooth(np.maximum(hs, cover))
         hs = np.maximum(hs, env)
     # Deck ends, the junction blend and uneven sample spacing: back within max grade
-    hs = _clamp_grade(hs, max_dh, pin)
+    hs = _clamp_pins(hs, max_dh, pin_start, pin)
     if env is not None:
         hs = np.maximum(hs, env)
     return hs
@@ -1292,7 +1698,7 @@ def _lipschitz_envelope(m, max_dh):
     return out
 
 
-def find_bridge_spans(pts, terrain, h_free, water, ds, bridge, join_end):
+def find_bridge_spans(pts, terrain, h_free, water, ds, bridge, join_end, join_start=False):
     """
     Bridge spans (inclusive sample ranges) where the grade-limited road would ride far above
     the ground or crosses water. Gaps under ~20 m between candidate runs are merged, each
@@ -1301,6 +1707,7 @@ def find_bridge_spans(pts, terrain, h_free, water, ds, bridge, join_end):
     """
     if bridge is None or not bridge.enabled or len(pts) < 4:
         return []
+    start_gap = int(np.ceil(bridge.junction_gap / ds)) if join_start else 0
     cond = h_free - terrain > bridge.min_clearance
     if water is not None:
         cond |= water > terrain + 0.05
@@ -1320,7 +1727,7 @@ def find_bridge_spans(pts, terrain, h_free, water, ds, bridge, join_end):
     spans = []
     for a, b in merged:
         a, b = a - ext, b + ext
-        if a <= 0 or b >= last - end_gap + 1 or b >= last:
+        if a <= start_gap or b >= last - end_gap + 1 or b >= last:
             continue
         if (b - a) * ds > bridge.max_span:
             continue
@@ -1334,10 +1741,40 @@ def find_bridge_spans(pts, terrain, h_free, water, ds, bridge, join_end):
 CAUSEWAY_CLEARANCE = 1.0  # m: road surface above water it crosses without a bridge
 
 
+def _floor_value(spec, pts, network, classes):
+    """Height of a height_floor entry: a number, or ("over", road index, clearance): the highest point
+    of that road within its half width (+ 5 m) of `pts`, plus the clearance."""
+    if not isinstance(spec, (tuple, list)):
+        return float(spec)
+    _kind, j, clearance = spec
+    other = network.roads[int(j)] if 0 <= int(j) < len(network.roads) else None
+    if other is None or other.heights is None or len(other.points) < 2:
+        return -np.inf
+    from scipy.spatial import cKDTree
+    reach = road_params(other, classes).width / 2.0 + 5.0
+    hits = cKDTree(other.points).query_ball_point(pts, reach)
+    idx = sorted({k for lst in hits for k in lst})
+    if not idx:
+        return -np.inf
+    return float(np.max(np.asarray(other.heights)[idx])) + float(clearance)
+
+
 def _profile_one(road, network, hm, n, size, ds, classes, max_deviation, bridge, wl):
     """Resample one road and compute its heights and bridge spans (in place)."""
     params = road_params(road, classes)
-    if road.join_road is not None:
+    grade = (road.meta or {}).get("max_grade")
+    if grade:               # designed roads with their own grade limit (interchange ramps)
+        params = replace(params, max_grade=float(grade))
+    if road.kind == "ring":
+        # A roundabout: a closed loop on a level plateau (the approaches pin to it)
+        pts = resample_polyline(road.points, ds)
+        cr = world_to_pixel(pts, size, n)
+        terrain = sp_ndimage.map_coordinates(hm, [cr[:, 1], cr[:, 0]], order=1, mode="nearest")
+        road.points, road.bridges = pts, []
+        road.heights = np.full(len(pts), float(np.median(terrain)))
+        return
+    designed = road.kind != "road" or road.source == "interchange"   # geometry laid out on purpose
+    if road.join_road is not None and not designed:
         road.points = _trim_parallel_approach(road, network.roads[road.join_road], classes, size / (n - 1))
     pts = resample_polyline(road.points, ds)
     road.points = pts
@@ -1346,26 +1783,54 @@ def _profile_one(road, network, hm, n, size, ds, classes, max_deviation, bridge,
     terrain = sp_ndimage.map_coordinates(hm, [cr[:, 1], cr[:, 0]], order=1, mode="nearest")
     h = sp_ndimage.gaussian_filter1d(terrain, max(params.profile_smoothing / ds, 0.1),
                                      mode="nearest")
-    pin = None
-    if road.join_road is not None:
+    s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
+    blend = max(2.0 * params.profile_smoothing, 10.0)
+    pin = pin_start = None
+    if road.join_road is not None and network.roads[road.join_road].heights is not None:
         parent = network.roads[road.join_road]
         # Parent was resampled for carving: re-snap onto its final centreline
         jp, param = nearest_on_polyline(parent.points, pts[-1])
-        pts[-1] = jp
+        if road.kind == "road":         # ramps meet a carriageway's edge, not the centreline
+            pts[-1] = jp
         road.join_param = param
         pin = value_at_param(parent.heights, param)
-        s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
-        blend = max(2.0 * params.profile_smoothing, 10.0)
         w = np.clip(1.0 - (s[-1] - s) / blend, 0.0, 1.0)
         h = h + (pin - h[-1]) * w
+    if road.start_join is not None and network.roads[road.start_join].heights is not None:
+        parent = network.roads[road.start_join]
+        jp, param = nearest_on_polyline(parent.points, pts[0])
+        if road.kind == "road":
+            pts[0] = jp
+        road.start_param = param
+        pin_start = value_at_param(parent.heights, param)
+        w = np.clip(1.0 - s / blend, 0.0, 1.0)
+        h = h + (pin_start - h[0]) * w
     max_dh = params.max_grade * np.linalg.norm(np.diff(pts, axis=0), axis=1)
-    h = _clamp_grade(h, max_dh, pin)
+    h = _clamp_pins(h, max_dh, pin_start, pin)
 
     water = None
     if wl is not None:
         wcr = world_to_pixel(pts, size, wl.shape[0])
         water = sp_ndimage.map_coordinates(wl, [wcr[:, 1], wcr[:, 0]], order=0, mode="nearest")
-    spans = find_bridge_spans(pts, terrain, h, water, ds, bridge, road.join_road is not None)
+    spans = find_bridge_spans(pts, terrain, h, water, ds, bridge, road.join_road is not None,
+                              road.start_join is not None)
+    # Spans the layout asked for (overpasses), merged with the found ones
+    for s0, s1 in getattr(road, "forced_bridges", None) or []:
+        # the samples at or just outside [s0, s1] (tolerant of rounding in the arc lengths)
+        a = int(np.searchsorted(s, s0 + 1e-6, side="right")) - 1
+        b = int(np.searchsorted(s, s1 - 1e-6))
+        a, b = max(1, a), min(len(pts) - 2, b)
+        if b > a:
+            spans.append((a, b))
+    if spans:
+        spans.sort()
+        merged = [list(spans[0])]
+        for a, b in spans[1:]:
+            if a <= merged[-1][1] + 1:
+                merged[-1][1] = max(merged[-1][1], b)
+            else:
+                merged.append([a, b])
+        spans = [(int(a), int(b)) for a, b in merged]
     # Water the road crosses without a bridge (too long, too near a junction, bridges off): a
     # causeway, an embankment CAUSEWAY_CLEARANCE above the water. Never a road under water.
     causeway = None
@@ -1374,9 +1839,16 @@ def _profile_one(road, network, hm, n, size, ds, classes, max_deviation, bridge,
         for a, b in spans:
             causeway[a:b + 1] = False
         causeway = causeway if causeway.any() else None
+    floors = []
+    for s0, s1, spec in getattr(road, "height_floor", None) or []:
+        sel = (s >= s0) & (s <= s1)
+        if sel.any():
+            value = _floor_value(spec, pts[sel], network, classes)
+            if np.isfinite(value):
+                floors.append((sel, value))
 
     env = None
-    if spans or causeway is not None:
+    if spans or causeway is not None or floors:
         # Straight deck between the span ends, clear of water
         h = h.copy()
         lift = np.full(len(h), -np.inf)
@@ -1393,25 +1865,70 @@ def _profile_one(road, network, hm, n, size, ds, classes, max_deviation, bridge,
             if water is not None:
                 wet = water[a:b + 1] > terrain[a:b + 1]
                 lift[a:b + 1] = np.where(wet, water[a:b + 1] + bridge.water_clearance, -np.inf)
+        for sel, value in floors:
+            # Overpasses and plateaus: the profile rises at the max grade to clear them
+            lift[sel] = np.maximum(lift[sel], value)
+            dev[sel] = np.inf
+        if floors:
+            # The approaches too may leave the ground by the floor's height
+            reach = _lipschitz_envelope(lift, max_dh) - terrain
+            dev = np.where(np.isfinite(reach) & (reach > 0), np.maximum(dev, reach + 0.5), dev)
         env = _lipschitz_envelope(lift, max_dh) if np.isfinite(lift).any() else None
         if env is not None:
             h = np.maximum(h, env)
         if max_deviation is not None:
             for _ in range(3):
-                h = _clamp_grade(np.clip(h, terrain - dev, terrain + dev), max_dh, pin)
+                h = _clamp_pins(np.clip(h, terrain - dev, terrain + dev), max_dh, pin_start, pin)
                 if env is not None:
                     h = np.maximum(h, env)
         road.bridges = spans
     elif max_deviation is not None:
         for _ in range(3):
-            h = _clamp_grade(np.clip(h, terrain - max_deviation, terrain + max_deviation),
-                             max_dh, pin)
-    h = _vertical_curves(h, params.profile_smoothing / ds, max_dh, pin, road.bridges, env)
-    if road.join_road is not None:
+            h = _clamp_pins(np.clip(h, terrain - max_deviation, terrain + max_deviation),
+                            max_dh, pin_start, pin)
+    h = _vertical_curves(h, params.profile_smoothing / ds, max_dh, pin, road.bridges, env, pin_start)
+    if road.join_road is not None and network.roads[road.join_road].heights is not None:
         h = _merge_junction(pts, h, network.roads[road.join_road], params, road_params(
             network.roads[road.join_road], classes), max_dh, size / (n - 1),
-            params.profile_smoothing / ds, road.bridges)
-    road.heights = h
+            params.profile_smoothing / ds, road.bridges,
+            keep_first=road.start_join is not None and network.roads[road.start_join].heights is not None)
+    if road.start_join is not None and network.roads[road.start_join].heights is not None:
+        h = _merge_junction(pts[::-1], h[::-1], network.roads[road.start_join], params, road_params(
+            network.roads[road.start_join], classes), max_dh[::-1], size / (n - 1),
+            params.profile_smoothing / ds, road.bridges,
+            keep_first=road.join_road is not None and network.roads[road.join_road].heights is not None)[::-1]
+    road.heights = np.ascontiguousarray(h)
+
+
+def profile_order(network):
+    """Road indices with every road after the roads it joins (and the roads its height floors clear):
+    index order where that holds already, as the layout builds parents first."""
+    roads = network.roads
+    deps = []
+    for r in roads:
+        d = {j for j in (r.join_road, r.start_join) if j is not None and 0 <= j < len(roads)}
+        for _s0, _s1, spec in getattr(r, "height_floor", None) or []:
+            if isinstance(spec, (tuple, list)) and 0 <= int(spec[1]) < len(roads):
+                d.add(int(spec[1]))
+        deps.append(d)
+    order, state = [], [0] * len(roads)          # 0 new, 1 visiting, 2 done
+    for root in range(len(roads)):
+        if state[root]:
+            continue
+        stack = [(root, iter(sorted(deps[root])))]
+        state[root] = 1
+        while stack:
+            node, it = stack[-1]
+            nxt = next(it, None)
+            if nxt is None:
+                stack.pop()
+                state[node] = 2
+                order.append(node)
+            elif state[nxt] == 0:
+                state[nxt] = 1
+                stack.append((nxt, iter(sorted(deps[nxt]))))
+            # state 1: a cycle (shouldn't happen); its pin falls back to whatever is there
+    return order
 
 
 def compute_profiles(network, heightmap, size, classes, max_deviation=None, cancel=None, bridge=None,
@@ -1436,14 +1953,22 @@ def compute_profiles(network, heightmap, size, classes, max_deviation=None, canc
     wl = None
     if water_level is not None:
         wl = np.nan_to_num(np.asarray(water_level, dtype=np.float64), nan=-1e9)
-    for index, road in enumerate(network.roads):
+    finished = []
+    for index in profile_order(network):
+        road = network.roads[index]
         cancel()
         _profile_one(road, network, hm, n, size, ds, classes, max_deviation, bridge, wl)
+        finished.append(index)
+        if road.kind != "road" or road.source == "interchange":
+            continue        # laid out on purpose (ramps, rings, overpasses): never pushed around
         # Switchback legs that ended up side by side at different heights can't both be built:
         # push them apart until each pair has room for the slope between the two benches
-        done = [(r.points, r.heights, road_params(r, classes), r is parent)
-                for r in network.roads[:index] if r.heights is not None and len(r.points) > 1
-                for parent in [network.roads[road.join_road] if road.join_road is not None else None]]
+        def link(k):
+            e, s_ = road.join_road == k, road.start_join == k
+            return "both" if e and s_ else "end" if e else "start" if s_ else False
+        done = [(r.points, r.heights, road_params(r, classes), link(k))
+                for k in finished[:-1] for r in [network.roads[k]]
+                if r.heights is not None and len(r.points) > 1 and r.kind == "road"]
         for _round in range(3):
             moved = _separate_legs(road, road_params(road, classes), done)
             if not moved:
