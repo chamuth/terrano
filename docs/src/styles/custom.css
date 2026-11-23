@@ -1,0 +1,18 @@
+/* Terrano accent: the warm amber of the app icon's map pin, on Starlight's dark and light themes. */
+:root {
+	--sl-color-accent-low: #3a2a0e;
+	--sl-color-accent: #d99a2b;
+	--sl-color-accent-high: #f6d9a0;
+}
+
+:root[data-theme='light'] {
+	--sl-color-accent-low: #f8e6c2;
+	--sl-color-accent: #a86a0c;
+	--sl-color-accent-high: #4a2e05;
+}
+
+/* Wide reference tables: let them scroll sideways on narrow screens instead of squashing. */
+.sl-markdown-content table {
+	display: block;
+	overflow-x: auto;
+}

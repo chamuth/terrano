@@ -1,0 +1,33 @@
+{
+ "name": "us_grocery_store",
+ "roles": [
+  "core"
+ ],
+ "objects": [
+  {
+   "shape": "/levels/east_coast_usa/art/shapes/buildings/eca_bld_grocerystore.dae",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "front": "-y"
+  }
+ ],
+ "pad": {
+  "margin": 4.0,
+  "terrain_material": "Asphalt"
+ },
+ "driveways": [
+  {
+   "x": 0,
+   "width": 6.0
+  }
+ ],
+ "footprint": [
+  -10.2,
+  -11.0,
+  10.2,
+  11.0
+ ]
+}

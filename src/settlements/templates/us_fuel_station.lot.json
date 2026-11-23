@@ -1,0 +1,65 @@
+{
+ "name": "us_fuel_station",
+ "roles": [
+  "fuel"
+ ],
+ "objects": [
+  {
+   "shape": "/levels/east_coast_usa/art/shapes/buildings/eca_gastation_concretebase.DAE",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "yaw": 180
+  },
+  {
+   "shape": "/levels/east_coast_usa/art/shapes/buildings/eca_gastation_pricedisplay.DAE",
+   "pos": [
+    3.76,
+    0.23,
+    0.0
+   ],
+   "yaw": 88,
+   "scale": 1.2
+  },
+  {
+   "shape": "/levels/east_coast_usa/art/shapes/buildings/eca_gastation_pumps.DAE",
+   "pos": [
+    3.9,
+    -12.96,
+    0.0
+   ],
+   "yaw": -91
+  },
+  {
+   "shape": "/levels/east_coast_usa/art/shapes/buildings/eca_gastation_store.DAE",
+   "pos": [
+    10.26,
+    -33.2,
+    0.0
+   ],
+   "yaw": 179.5
+  }
+ ],
+ "pad": {
+  "margin": 4.0,
+  "terrain_material": "Asphalt"
+ },
+ "driveways": [
+  {
+   "x": -11.0,
+   "width": 7.0
+  },
+  {
+   "x": 12.0,
+   "width": 7.0
+  }
+ ],
+ "footprint": [
+  -14.93,
+  -37.33,
+  18.41,
+  2.06
+ ]
+}

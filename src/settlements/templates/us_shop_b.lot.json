@@ -1,0 +1,26 @@
+{
+ "name": "us_shop_b",
+ "roles": [
+  "core"
+ ],
+ "objects": [
+  {
+   "shape": "/levels/east_coast_usa/art/shapes/buildings/eca_bld_shop_town_b.dae",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "front": "-y"
+  }
+ ],
+ "pad": {
+  "margin": 1.0
+ },
+ "footprint": [
+  -6.2,
+  -8.01,
+  6.39,
+  6.87
+ ]
+}

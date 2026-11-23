@@ -1,0 +1,60 @@
+{
+  "trn_sl_kohomba_sl7af1_bark": {
+    "name": "trn_sl_kohomba_sl7af1_bark",
+    "mapTo": "trn_sl_kohomba_sl7af1_bark",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_b.color.png",
+        "normalMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_nm.normal.png",
+        "roughnessMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_r.data.png",
+        "ambientOcclusionMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_ao.data.png",
+        "baseColorFactor": [
+          0.4784,
+          0.4157,
+          0.3608,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "annotation": "NATURE",
+    "groundType": "WOOD",
+    "version": 1.5,
+    "persistentId": "1f2afd3f-5f24-51a5-a39a-9f1eb98155e0"
+  },
+  "trn_sl_kohomba_sl7af1_leaves": {
+    "name": "trn_sl_kohomba_sl7af1_leaves",
+    "mapTo": "trn_sl_kohomba_sl7af1_leaves",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/sl_kohomba/leaves_b.color.png",
+        "opacityMap": "/terrano_project/textures/terrano_trees/sl_kohomba/leaves_o.data.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/sl_kohomba/leaves_nm.normal.png",
+        "baseColorFactor": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 110,
+    "alphaTest": true,
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "translucentBlendOp": "None",
+    "annotation": "NATURE",
+    "groundType": "LEAVES_THIN",
+    "version": 1.5,
+    "persistentId": "5c18656b-7492-5128-a379-f0c2d2bdbf38"
+  }
+}
