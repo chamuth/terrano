@@ -358,8 +358,10 @@ def build_road_details(ent, i, count, classes, terrain, catalog):
     the i-th of `count` Road Network nodes."""
     from src.exporters.road_details import (plan_road_details, detail_decal_roads, decal_rows,
                                             decal_data_rects)
+    from src.core.carriageways import drawing_network
     seed = int(ent.get_property("Seed")) * 31 + i
-    plan = plan_road_details(ent.network, classes, ent.detail_params(), seed, decal_data_rects(catalog))
+    plan = plan_road_details(*drawing_network(ent.network, classes), ent.detail_params(), seed,
+                             decal_data_rects(catalog))
     roads = detail_decal_roads(plan, terrain.size, GROUP, catalog, terrain.world_heights,
                                key=str(i) if count > 1 else "")
     return roads, _decal_instances(decal_rows(plan, terrain.size, terrain.world_heights, seed), catalog)
@@ -421,7 +423,7 @@ def build_foliage(foliage_entities, terrain, catalog, sink=0.15):
 def build_roadside(roadside_entities, terrain, catalog):
     import json
     from src.exporters.beamng import roadside_objects, shape_extent_x
-    extent = (lambda p: shape_extent_x(catalog, p)) if catalog is not None else None
+    extent = (lambda p, axis=0: shape_extent_x(catalog, p, axis)) if catalog is not None else None
     statics, forest, _shapes = roadside_objects(roadside_entities, terrain.world_heights, terrain.size, GROUP, extent)
     groups = {}
     for o in statics:

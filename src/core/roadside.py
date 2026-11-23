@@ -24,9 +24,13 @@ from scipy import ndimage
 from src.core.roads import ROAD_CLASSES, road_params
 from src.core.road_carving import bridge_flags
 
-CATEGORIES = ("Guardrails", "Poles", "Curve Signs", "Speed Signs", "Junction Lamps", "Delineators")
+CATEGORIES = ("Guardrails", "Poles", "Curve Signs", "Speed Signs", "Junction Lamps", "Delineators",
+              "Highway Barriers", "Median Barrier", "Narrowing Signs")
 
 CATEGORY_COLORS = {
+    "Highway Barriers": (0.75, 0.8, 0.95, 1.0),
+    "Median Barrier": (0.9, 0.9, 0.75, 1.0),
+    "Narrowing Signs": (1.0, 0.6, 0.1, 1.0),
     "Guardrails": (0.85, 0.85, 0.9, 1.0),
     "Poles": (0.55, 0.35, 0.2, 1.0),
     "Curve Signs": (1.0, 0.85, 0.1, 1.0),
@@ -111,6 +115,17 @@ class _RoadGeom:
         self.n = np.column_stack([-self.t[:, 1], self.t[:, 0]])  # left of travel
         self.hw = params.width / 2.0
         self.edge = params.width / 2.0 + params.shoulder
+        self.shoulder = params.shoulder
+        self.divided = bool(getattr(params, "divided", False))
+        widths = getattr(road, "widths", None)
+        self.w = (np.asarray(widths, np.float64) if widths is not None and len(widths) == len(self.pts)
+                  else np.full(len(self.pts), float(params.width)))
+        # Divided roads: the median's width per sample (it narrows to nothing where the road continues
+        # as an undivided one)
+        self.median = None
+        if self.divided:
+            full = float(params.width)
+            self.median = np.clip(params.median_width - (full - self.w), 0.0, params.median_width)
         flags = bridge_flags(road)
         self.bridge = flags if flags is not None else np.zeros(len(self.pts), bool)
         ds = max(float(np.median(seg)) if len(seg) else 1.0, 1e-3)
@@ -123,6 +138,10 @@ class _RoadGeom:
     @property
     def length(self):
         return float(self.s[-1])
+
+    def edge_at(self, s):
+        """Surface edge + shoulder (m from the centreline) at arc lengths s (tapers included)."""
+        return np.interp(np.clip(np.asarray(s, np.float64), 0.0, self.s[-1]), self.s, self.w) / 2.0 + self.shoulder
 
     def at(self, s):
         """(xz, tangent, normal, height, bridge) interpolated at arc lengths s."""
@@ -176,7 +195,7 @@ class _Context:
         self.junctions = []  # (xz, parent _RoadGeom, s on parent)
         for geom, _i, network in roads:
             r = geom.road
-            if r.join_road is not None and 0 <= r.join_road < len(network.roads):
+            if r.join_road is not None and 0 <= r.join_road < len(network.roads) and r.join_kind == "T":
                 parent = next((g for g, j, net in roads if net is network and j == r.join_road), None)
                 if parent is not None:
                     jp = geom.pts[-1]
@@ -206,15 +225,69 @@ class _Context:
 # Categories
 # ---------------------------------------------------------------------------
 
+def _chain(ctx, geom, side, lat_extra, need, L, min_run, rows, caps=True, face_road=True):
+    """
+    Rows of a chained barrier along `geom` where `need` (per sample) holds: segments of length L at
+    the road's edge (per sample, tapers included) + `lat_extra` on `side` (+1 left / -1 right of travel;
+    0 = on the centreline), yaw and pitch along the road, at road height, with end caps (slot 1).
+    face_road: right-side rails are turned round so their face (-Y) points at the road.
+    """
+    for a, b in _runs(need):
+        s0, s1 = geom.s[a], geom.s[b]
+        if s1 - s0 < min_run:
+            continue
+        k = int(np.floor((s1 - s0) / L))
+        if k < 1:
+            continue
+        starts = s0 + np.arange(k) * L
+        p0, _t0, n0, h0, _ = geom.at(starts)
+        p1, _t1, n1, h1, _ = geom.at(starts + L)
+        lat0 = side * (geom.edge_at(starts) + lat_extra) if side else 0.0
+        lat1 = side * (geom.edge_at(starts + L) + lat_extra) if side else 0.0
+        a0 = p0 + n0 * np.reshape(lat0, (-1, 1))
+        a1 = p1 + n1 * np.reshape(lat1, (-1, 1))
+        mid = 0.5 * (a0 + a1)
+        d = a1 - a0
+        horiz = np.maximum(np.linalg.norm(d, axis=1), 1e-9)
+        yaw = np.arctan2(d[:, 1], d[:, 0])
+        pitch = np.arctan2(h1 - h0, horiz)
+        flip = side < 0 and face_road
+        if flip:  # right side: turn the rail around so its face (-Y) points at the road
+            yaw, pitch = yaw + np.pi, -pitch
+        hm_mid = 0.5 * (h0 + h1)
+        # Rails also run over water (bridges): only the mask limits them (both ends inside it)
+        ok = np.ones(len(mid), bool) if ctx.mask is None else \
+            (_sample(ctx.mask, a0, ctx.size) > 0.5) & (_sample(ctx.mask, a1, ctx.size) > 0.5)
+        chord = np.hypot(horiz, h1 - h0)    # what the segment must span (longer outside curves)
+        for m in np.flatnonzero(ok):
+            rows.append((mid[m, 0], mid[m, 1], hm_mid[m], yaw[m], pitch[m], 0, chord[m]))
+        if not caps:
+            continue
+        # end caps (slot 1) at both run ends
+        for e_pt, e_t, e_h, turn in ((a0[0], d[0], h0[0], 0.0), (a1[-1], d[-1], h1[-1], np.pi)):
+            if ctx.mask is not None and _sample(ctx.mask, e_pt[None], ctx.size)[0] <= 0.5:
+                continue
+            y = float(np.arctan2(e_t[1], e_t[0])) + turn + (np.pi if flip else 0.0)
+            rows.append((e_pt[0], e_pt[1], e_h, y, 0.0, 1, 0.0))
+
+
+def _gap_flags(geom, sides):
+    """Per sample: inside one of the road's barrier gaps on any of `sides` (0 = gaps on both sides)."""
+    out = np.zeros(len(geom.s), bool)
+    for s0, s1, side in getattr(geom.road, "barrier_gaps", None) or []:
+        if side in sides or (side == 0 and 2 not in sides):
+            out |= (geom.s >= s0) & (geom.s <= s1)
+    return out
+
+
 def _guardrails(ctx, p):
     rows = []
     L = max(p.segment_length, 0.5)
     for geom, _i, _net in ctx.roads:
-        if geom.cls not in p.classes or geom.length < L:
-            continue
+        if geom.cls not in p.classes or geom.length < L or geom.divided:
+            continue        # highways have their own continuous barriers
         lat = geom.edge + p.offset
         for side in (-1.0, 1.0):  # right, left of travel
-            rail = geom.pts + geom.n * (side * lat)
             # Lowest ground 2-6 m beyond the rail (the clear zone a car could run off into)
             ground = np.min([_sample(ctx.hm, geom.pts + geom.n * (side * (lat + d)), ctx.size)
                              for d in (2.0, 4.0, 6.0)], axis=0)
@@ -222,38 +295,38 @@ def _guardrails(ctx, p):
             outside = (side * geom.k) < 0  # turning away from this side
             tight = np.abs(geom.k) > 1.0 / max(p.curve_radius, 1.0)
             need = geom.bridge | (drop > p.min_drop) | (outside & tight & (drop > 0.5 * p.min_drop))
-            need = _fill_gaps(need, int(np.ceil(10.0 / geom.ds)))
-            for a, b in _runs(need):
-                s0, s1 = geom.s[a], geom.s[b]
-                if s1 - s0 < p.min_run:
-                    continue
-                k = int(np.floor((s1 - s0) / L))
-                if k < 1:
-                    continue
-                starts = s0 + np.arange(k) * L
-                p0, _t0, n0, h0, _ = geom.at(starts)
-                p1, _t1, n1, h1, _ = geom.at(starts + L)
-                a0 = p0 + n0 * (side * lat)
-                a1 = p1 + n1 * (side * lat)
-                mid = 0.5 * (a0 + a1)
-                d = a1 - a0
-                horiz = np.maximum(np.linalg.norm(d, axis=1), 1e-9)
-                yaw = np.arctan2(d[:, 1], d[:, 0])
-                pitch = np.arctan2(h1 - h0, horiz)
-                if side < 0:  # right side: turn the rail around so its face (-Y) points at the road
-                    yaw, pitch = yaw + np.pi, -pitch
-                hm_mid = 0.5 * (h0 + h1)
-                # Rails also run over water (bridges): only the mask limits them (both ends inside it)
-                ok = np.ones(len(mid), bool) if ctx.mask is None else                     (_sample(ctx.mask, a0, ctx.size) > 0.5) & (_sample(ctx.mask, a1, ctx.size) > 0.5)
-                chord = np.hypot(horiz, h1 - h0)    # what the segment must span (longer outside curves)
-                for m in np.flatnonzero(ok):
-                    rows.append((mid[m, 0], mid[m, 1], hm_mid[m], yaw[m], pitch[m], 0, chord[m]))
-                # end caps (slot 1) at both run ends
-                for e_pt, e_t, e_h, flip in ((a0[0], d[0], h0[0], 0.0), (a1[-1], d[-1], h1[-1], np.pi)):
-                    if ctx.mask is not None and _sample(ctx.mask, e_pt[None], ctx.size)[0] <= 0.5:
-                        continue
-                    y = float(np.arctan2(e_t[1], e_t[0])) + flip + (np.pi if side < 0 else 0.0)
-                    rows.append((e_pt[0], e_pt[1], e_h, y, 0.0, 1, 0.0))
+            need = _fill_gaps(need, int(np.ceil(10.0 / geom.ds))) & ~_gap_flags(geom, (int(side),))
+            _chain(ctx, geom, side, p.offset, need, L, p.min_run, rows)
+    return RoadsideItems.build(rows)
+
+
+def _highway_barriers(ctx, p):
+    """Continuous barriers on the outer edges of divided roads (both sides) and on the outer side of
+    their ramps, stopping only at the road's barrier gaps (ramp tapers, junction mouths)."""
+    rows = []
+    L = max(p.segment_length, 0.5)
+    for geom, _i, _net in ctx.roads:
+        ramp = getattr(geom.road, "kind", "road") == "ramp"
+        if not (ramp or (geom.cls in p.classes and geom.divided)) or geom.length < L:
+            continue
+        for side in ((-1.0,) if ramp else (-1.0, 1.0)):
+            need = ~_gap_flags(geom, (int(side),))
+            # Offset: beyond the paved edge (the verge shoulder isn't between the rail and the road)
+            _chain(ctx, geom, side, p.offset - geom.shoulder, need, L, min(p.min_run, 10.0), rows)
+    return RoadsideItems.build(rows)
+
+
+def _median_barrier(ctx, p):
+    """A barrier down the middle of divided roads' medians, ending where the median does."""
+    rows = []
+    L = max(p.segment_length, 0.5)
+    for geom, _i, _net in ctx.roads:
+        if not geom.divided or geom.cls not in p.classes or geom.length < L:
+            continue
+        need = ~_gap_flags(geom, (2,))
+        if geom.median is not None:
+            need &= geom.median >= p.min_drop     # Min Median: the narrowest median that still gets one
+        _chain(ctx, geom, 0.0, 0.0, need, L, min(p.min_run, 10.0), rows, face_road=False)
     return RoadsideItems.build(rows)
 
 
@@ -343,9 +416,9 @@ def _curve_signs(ctx, p):
 
 def _speed_signs(ctx, p):
     rows = []
-    slot = {c: i for i, c in enumerate(ROAD_CLASSES)}
+    slot = {"A": 0, "B": 1, "C": 2, "A+": 3}     # the category's object slots (A+ added last)
     for geom, _i, _net in ctx.roads:
-        if geom.cls not in p.classes or geom.length < 80.0:
+        if geom.cls not in p.classes or geom.length < 80.0 or geom.cls not in slot:
             continue
         lateral = geom.edge + p.offset
         rep = max(p.repeat, 100.0)
@@ -355,6 +428,26 @@ def _speed_signs(ctx, p):
                 rows.append(r)
         for s in np.arange(geom.length - 30.0, 30.0, -rep):
             r = _sign_rows(ctx, geom, s, False, lateral, slot[geom.cls])
+            if r:
+                rows.append(r)
+    return RoadsideItems.build(rows)
+
+
+def _narrowing_signs(ctx, p):
+    """'Road narrows' signs for traffic approaching a lane-drop taper (a wider road carrying on as a
+    narrower one), `advance` m before it on the right."""
+    rows = []
+    for geom, _i, _net in ctx.roads:
+        road = geom.road
+        if geom.cls not in p.classes or getattr(road, "kind", "road") != "road":
+            continue
+        lateral = geom.edge + p.offset
+        if road.taper_end is not None:
+            r = _sign_rows(ctx, geom, geom.length - float(road.taper_end[1]) - p.advance, True, lateral, 0)
+            if r:
+                rows.append(r)
+        if road.taper_start is not None:
+            r = _sign_rows(ctx, geom, float(road.taper_start[1]) + p.advance, False, lateral, 0)
             if r:
                 rows.append(r)
     return RoadsideItems.build(rows)
@@ -397,7 +490,7 @@ def place_roadside(heightmap, size, road_entities, params, seed=1, mask=None, we
     for ent in road_entities:
         classes = ent.class_params()
         for i, r in enumerate(ent.network.roads):
-            if r.heights is None or len(r.points) < 3 or not classes[r.cls].enabled:
+            if r.heights is None or len(r.points) < 3 or r.cls not in classes or not classes[r.cls].enabled:
                 continue
             roads.append((_RoadGeom(r, road_params(r, classes)), i, ent.network))
     ctx = _Context(heightmap, size, roads, mask, wet, road_distance)
@@ -409,6 +502,9 @@ def place_roadside(heightmap, size, road_entities, params, seed=1, mask=None, we
         "Speed Signs": lambda p: _speed_signs(ctx, p),
         "Junction Lamps": lambda p: _junction_lamps(ctx, p),
         "Delineators": lambda p: _delineators(ctx, p),
+        "Highway Barriers": lambda p: _highway_barriers(ctx, p),
+        "Median Barrier": lambda p: _median_barrier(ctx, p),
+        "Narrowing Signs": lambda p: _narrowing_signs(ctx, p),
     }
     for name in CATEGORIES:
         p = params.get(name)

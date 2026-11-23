@@ -187,8 +187,12 @@ def choose_spawn(road_entities, heightmap, size, spawn=None, heading=None):
             a = np.radians(float(heading))
             direction = np.array([np.sin(a), np.cos(a)])
     else:
-        roads = [r for e in road_entities for r in e.network.roads if len(r.points) > 4]
-        roads.sort(key=lambda r: ("ABC".index(r.cls), -r.length()))
+        from src.core.roads import class_rank
+        # Not on a highway's centreline (the median barrier) nor on a ramp: the best ordinary road
+        roads = [r for e in road_entities for r in e.network.roads if len(r.points) > 4
+                 and r.cls != "A+" and r.kind == "road"] or \
+                [r for e in road_entities for r in e.network.roads if len(r.points) > 4]
+        roads.sort(key=lambda r: (class_rank(r.cls), -r.length()))
         # On the main street of the largest town, when the roads were built around settlements
         sites = [s for e in road_entities if hasattr(e, "preceding_settlements")
                  for s in e.preceding_settlements() if s.kind in ("Town", "Village", "Hamlet")]
@@ -875,7 +879,8 @@ def _preview_images(level_dir, level_id, opts, catalog, hm, size, root, spawns, 
             if any(isinstance(v, str) for v in wanted.values()):
                 all_roads = [r for e in roads if getattr(e, "network", None) is not None for r in e.network.roads]
                 # the highest class present: back roads are often unpaved (invisible on dirt), trails under canopy
-                top = min((r.cls for r in all_roads), key="ABC".index, default=None)
+                from src.core.roads import class_rank
+                top = min((r.cls for r in all_roads), key=class_rank, default=None)
                 lines = [r.points + size / 2 for r in all_roads if r.cls == top]
                 first = spawns[0] if spawns else None
                 auto = level_shots(scene, first[2] if first else None, first[3][3:5] if first else None, lines)

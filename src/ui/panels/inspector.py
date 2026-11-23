@@ -931,7 +931,8 @@ class InspectorPanel(QWidget):
 
             crow = QHBoxLayout()
             cls = QComboBox()
-            cls.addItems(["A", "B", "C"])
+            from src.core.roads import ROAD_CLASSES
+            cls.addItems(list(ROAD_CLASSES))
             cls.setCurrentText(editor.road_class)
             cls.currentTextChanged.connect(editor.set_class)
             crow.addWidget(QLabel("Road class"))
