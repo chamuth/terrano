@@ -31,6 +31,8 @@ every other node sits underneath it and is processed top to bottom.
 - **Size** is the edge length of the square map in metres. BeamNG levels are commonly 1024, 2048 or 4096 m.
 - **Resolution** is the editor's heightmap resolution. Higher is sharper but slower: work at 512 or 1024
   and let the exporter pick the export resolution (`Auto`).
+
+The [Terrain](/terrain/overview/) section explains with pictures how a terrain stack is built.
 """),
     ("generator", "Generator", "src.core.scene.GeneratorEntity", """
 Generators create height. Each one draws a pattern (noise, cells, ramps, a constant) and combines it with
@@ -41,6 +43,8 @@ smaller ones for detail. Put a generator under a [Mask](/nodes/mask/) to apply i
 
 - **Amplitude** is in metres. **Scale** is the size of the features in metres.
 - **Seed** changes the random pattern without changing its character.
+
+[Generators](/terrain/generators/) in the Terrain section shows each type and setting with pictures.
 """),
     ("filter", "Filter", "src.core.scene.FilterEntity", """
 Filters reshape the terrain they receive: smoothing, terracing, erosion, rock strata, slumping and more.
@@ -50,6 +54,9 @@ The heavier filters (Erosion, Strata, Slump, Flow Warp) work in physical units, 
 same at any resolution. Erosion also produces flow, wear, deposition and debris maps that later
 [Masks](/nodes/mask/) and [Ground Cover](/nodes/ground-cover/) layers can read, for example to put
 gravel in the channels.
+
+The Terrain section shows them with pictures: [Filters](/terrain/filters/), [Erosion](/terrain/erosion/)
+and [Strata, Slump and Flow Warp](/terrain/strata-slump-flow/).
 """),
     ("mask", "Mask", "src.core.scene.MaskEntity", """
 A Mask limits its children to part of the map. Everything placed **under** a mask only applies where the
@@ -61,6 +68,8 @@ water, settlements, lot pads...).
 
 **Keep Out** turns a mask into an area that later foliage, roads, roadside objects and decals avoid,
 useful for keeping hand-made areas clean.
+
+[Masks](/terrain/masks/) in the Terrain section shows how to shape the terrain with them.
 """),
     ("water", "Water", "src.core.water_entity.WaterEntity", """
 Finds where water would collect and carves it in: rivers from the drainage network, lakes in
@@ -89,6 +98,9 @@ Layout** keeps the routes fixed while you keep editing the terrain.
 
 Markings, decals, wear, mud sections and road detail (tyre marks, cracks, potholes, puddles) are written
 on export.
+
+The [Roads](/roads/overview/) section explains layout, hand-drawn roads, earthworks, bridges and surfaces
+with pictures.
 """),
     ("buildings", "Buildings", "src.core.buildings_entity.BuildingsEntity", """
 Fills the settlements of preceding Settlement nodes with buildings along their streets: lots facing the
@@ -110,7 +122,7 @@ and Clutter. Placement follows forest patches, moisture, slope, height, sun expo
 materials painted by earlier Ground Cover nodes, and keeps clear of roads, water and buildings.
 
 Foliage doesn't change the terrain, so editing it never regenerates anything after it. **Item Types**
-picks the BeamNG forest items (including your own trees from the Tree Editor).
+picks the BeamNG forest items (including your own trees from the [Tree Editor](/tree-editor/overview/)).
 """),
     ("ground-cover", "Ground Cover", "src.core.ground_cover_entity.GroundCoverEntity", """
 Paints terrain materials in layers (bottom to top) and places BeamNG grass on them. Each layer is
@@ -121,11 +133,13 @@ Add, reorder and rename layers in the layer list at the top of the Inspector; th
 belong to the selected layer. Layers can also scatter terrain decals (fallen leaves, gravel).
 
 Settings named `L<n> …` in the tables below exist once per layer.
+
+The [Ground Cover](/ground-cover/overview/) section explains layers, rules, materials and grass with pictures.
 """),
     ("roadside", "Roadside", "src.core.roadside_entity.RoadsideEntity", """
 Dresses the roads of preceding Road Networks: guardrails where the ground drops away and along bridges,
 utility poles, curve warning signs, speed signs, junction lamps and delineators. Signs go on the right
-of the road, facing oncoming traffic.
+of the road, facing oncoming traffic. See [Roadside objects](/roads/roadside/).
 """),
 ]
 

@@ -7,7 +7,7 @@
     "dev": "astro dev",
     "start": "astro dev",
     "build": "astro build",
-    "gen": "python scripts/gen_nodes.py && python scripts/gen_examples.py",
+    "gen": "python scripts/gen_nodes.py && python scripts/gen_examples.py && python scripts/gen_tree_editor.py",
     "preview": "astro preview",
     "astro": "astro"
   },

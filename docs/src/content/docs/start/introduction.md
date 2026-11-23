@@ -8,6 +8,8 @@ you describe a landscape as a tree of nodes (noise, erosion, water, roads, towns
 generates it. Change a setting and the map updates in a moment; when you're happy, export it as a level
 and drive it.
 
+![Terrano User Interface](../../../assets/ui/introduction.png)
+
 ## What it makes
 
 - **Terrain**: layered noise, hydraulic and thermal erosion, rock strata, slumping, terraces and more.
@@ -24,7 +26,7 @@ Everything uses official BeamNG content by default, so the levels you create nee
 
 ## How a project works
 
-A project is a **tree of nodes** under a root *Terrain* node. Nodes are processed from top to bottom, each
+A project is a **tree of nodes** under a root _Terrain_ node. Nodes are processed from top to bottom, each
 one taking the terrain from the node before it and changing it: generators add height, filters reshape
 it, water carves rivers, roads carve their benches, and so on. Nodes placed under a [Mask](/concepts/masks/)
 only apply inside it.
