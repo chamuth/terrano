@@ -406,6 +406,7 @@ class MaterialsPanel(QWidget):
         for i, c in enumerate(cards):
             q = [QPointF(u * img.width, v * img.height) for u, v in c["quad"]]
             p.setPen(QPen(QColor("#ff40ff"), 1.5))
+            p.setBrush(Qt.BrushStyle.NoBrush)       # outline only (the stem dot below sets a brush)
             p.drawPolygon(QPolygonF(q))
             b = q[0] + (q[1] - q[0]) * c["stem"]
             p.setBrush(QColor("#40ff60"))

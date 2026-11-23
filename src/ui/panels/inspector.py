@@ -80,7 +80,7 @@ class CollapsibleGroup(QWidget):
 
         self.toggle_button = QToolButton()
         self.toggle_button.setObjectName("groupHeader")
-        self.toggle_button.setText(title)
+        self.toggle_button.setText(title.replace("&", "&&"))   # "Rock & Rain": no mnemonic underline
         self.toggle_button.setCheckable(True)
         self.toggle_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.toggle_button.setIconSize(QSize(14, 14))
