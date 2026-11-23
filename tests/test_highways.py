@@ -300,7 +300,15 @@ class TestInterchanges(unittest.TestCase):
                 self.assertEqual((r.start_join, r.join_road), (jn[0].roads[1], self.hw_i))
             seg = np.linalg.norm(np.diff(r.points, axis=0), axis=1)
             grade = np.abs(np.diff(r.heights)) / np.maximum(seg, 1e-9)
-            self.assertLessEqual(grade.max(), self.classes["A"].max_grade + 1e-6)
+            self.assertLessEqual(grade.max(), self.ent.interchange_params().ramp_grade + 1e-6)
+            # both ends sit on the roads they join: the highway's surface and the crossing road's
+            # (the second end's merge used to drag the first off its pin, leaving a step of metres)
+            from src.core.roads import nearest_on_polyline, value_at_param
+            for end, j in ((0, r.start_join), (-1, r.join_road)):
+                parent = self.net.roads[j]
+                _q, param = nearest_on_polyline(parent.points, r.points[end])
+                self.assertAlmostEqual(float(r.heights[end]), float(value_at_param(parent.heights, param)),
+                                       delta=0.02)
             # the ramp's width tapers from nothing where it meets the carriageway
             w = r.widths
             self.assertLess(float(w[0] if r.meta["direction"] == "off" else w[-1]), 0.5)
@@ -320,6 +328,38 @@ class TestInterchanges(unittest.TestCase):
         decks = beamng.bridge_meshroads(self.net, SIZE, self.classes, "g", self.ent.bridge_params(),
                                         self.ent.bridge_materials())
         self.assertTrue(any(f"_{jn.roads[1]}_bridge" in m["name"] for m in decks))
+        # real materials: the engine's DefaultRoadMaterial* show "NO MATERIAL" in BeamNG 0.40
+        from src.core.roads import BRIDGE_MATERIALS
+        for m in decks:
+            self.assertEqual((m["topMaterial"], m["sideMaterial"], m["bottomMaterial"]),
+                             (BRIDGE_MATERIALS["top"], BRIDGE_MATERIALS["side"], BRIDGE_MATERIALS["bottom"]))
+        self.assertEqual(beamng.bridge_material({"top": "DefaultRoadMaterialTop"}, "top"), BRIDGE_MATERIALS["top"])
+        # and the translucent decal materials used before them (see-through decks in game)
+        self.assertEqual(beamng.bridge_material({"top": "road1_concrete"}, "top"), BRIDGE_MATERIALS["top"])
+        self.assertEqual(beamng.bridge_material({"side": "concrete_plain"}, "side"), BRIDGE_MATERIALS["side"])
+        self.assertEqual(beamng.bridge_material({"side": "my_concrete"}, "side"), "my_concrete")
+        # the deck's ends lie on flush, flat road: no step across the whole width where the deck
+        # (flat across, top at the road height) meets the carved road, and the abutments stand
+        # clear of the highway's surface
+        from scipy import ndimage
+        from src.core.roads import world_to_pixel
+        s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(crossing.points, axis=0), axis=1))])
+        t = np.gradient(crossing.points, axis=0)
+        t /= np.linalg.norm(t, axis=1, keepdims=True)
+        nrm = np.column_stack([-t[:, 1], t[:, 0]])
+        w = road_params(crossing, self.classes).width
+        for k, sgn in ((a, -1), (b, 1)):
+            for out in np.arange(1.5, -(b - a) * (s[1] - s[0]) / 2.0, -1.0):
+                # flush where the deck overlaps the road; under the deck, never above it
+                x = s[k] + sgn * out
+                q = np.array([np.interp(x, s, crossing.points[:, 0]), np.interp(x, s, crossing.points[:, 1])])
+                h = float(np.interp(x, s, crossing.heights))
+                pts = np.array([q + nrm[k] * lat for lat in np.linspace(-w / 2, w / 2, 7)])
+                cr = world_to_pixel(pts, SIZE, N)
+                ground = ndimage.map_coordinates(self.carved.astype(np.float64), [cr[:, 1], cr[:, 0]], order=1)
+                if out > 0:
+                    self.assertLess(np.abs(ground - h).max(), 0.05, (k, out))
+                self.assertLess((ground - h).max(), 0.05, (k, out))
 
     def test_lower_classes_keep_off_the_highway(self):
         from src.core.road_junctions import _segment_crossings
@@ -362,9 +402,68 @@ class TestInterchanges(unittest.TestCase):
             self.assertGreater(np.min(np.linalg.norm(side.xz - spot, axis=1)), 1.0)
         decals = beamng.decal_roads(self.net, SIZE, self.classes, "g", beamng.BeamNGExportOptions(),
                                     self.ent.marking_materials())
-        gores = [d for d in decals if d["name"].endswith("_gore")]
-        self.assertEqual(len(gores), 4)
-        self.assertTrue(all(d["material"] == "italy_road_markings_zebra_diagonal" for d in gores))
+        gores = [d for d in decals if "_gore" in d["name"]]
+        self.assertTrue(all(d["material"] == "m_line_white" for d in gores))
+        # every ramp's gore gets chevrons: V pairs of bars, inside the wedge between its lane and the
+        # carriageway (never on the ramp's lane)
+        from src.core.roads import resample_polyline
+        ramps = [r for r in self.net.roads if r.kind == "ramp"]
+        self.assertEqual(len(ramps), 4)
+        count = [0] * len(ramps)
+        for d in gores:
+            xy = np.array([n[:2] for n in d["nodes"]]) - SIZE / 2.0
+            dists = [np.min(np.linalg.norm(resample_polyline(r.points, 0.25)[None, :, :] - xy[:, None, :], axis=2),
+                            axis=1) for r in ramps]
+            k = int(np.argmin([dd.max() for dd in dists]))
+            r, dist = ramps[k], dists[k]
+            count[k] += 1
+            self.assertTrue(np.all(dist > r.width / 2.0 - 0.3), d["name"])
+            self.assertTrue(np.all(dist < r.width / 2.0 + r.meta["gore_gap"] + 0.3), d["name"])
+        self.assertTrue(all(c >= 6 and c % 2 == 0 for c in count), count)
+
+    def test_lamps_clear_of_ramps(self):
+        # ramps leave the crossing road beside each other: lamps for one stood on the other
+        from tests.test_junctions import assert_lamps_clear
+        assert_lamps_clear(self, self.carved, self.ent, SIZE)
+
+    def test_ramp_mouths_verges_and_median(self):
+        decals = beamng.decal_roads(self.net, SIZE, self.classes, "g", beamng.BeamNGExportOptions(),
+                                    self.ent.marking_materials())
+        ramps = {i: r for i, r in enumerate(self.net.roads) if r.kind == "ramp"}
+        on = {i for i, r in ramps.items() if r.join_road == self.hw_i}
+        # Give-way lines only where off-ramps meet the crossing road, none at the highway merges
+        gw = {int(d["name"].split("_")[2]) for d in decals if d["name"].endswith("_giveway")}
+        self.assertEqual(gw & set(ramps), set(ramps) - on)
+
+        def xy(d):
+            return np.array([n[:2] for n in d["nodes"]], np.float64) - SIZE / 2.0
+        from src.core.roads import resample_polyline
+        # No verge (edge blend) decal over a ramp's lane or gore beside the carriageway
+        edges = [xy(d) for d in decals if "_edge" in d["name"]]
+        for r in ramps.values():
+            s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(r.points, axis=0), axis=1))])
+            lo = min(r.meta["alongside"][0], r.meta["gore"][0])
+            hi = max(r.meta["alongside"][1], r.meta["gore"][1])
+            keep = (s >= lo) & (s <= hi) & (r.widths > 0.8 * r.width)
+            lane = r.points[keep]
+            for e in edges:
+                d = np.min(np.linalg.norm(lane[:, None, :] - e[None, :, :], axis=2))
+                self.assertGreater(d, r.width / 2.0 - 0.2)
+        # On-ramps' lines stop at the crossing road's edge (they ran across it)
+        cross = self.net.roads[ramps[min(on)].start_join]
+        dense = resample_polyline(cross.points, 0.5)
+        for i in on:
+            for d in decals:
+                if d["name"].startswith(f"g_A_{i}_line"):
+                    dist = np.min(np.linalg.norm(xy(d)[:, None, :] - dense[None, :, :], axis=2))
+                    self.assertGreater(dist, cross.width / 2.0 - 0.3, d["name"])
+        # The median is paved with its own decal (the terrain showed through in game)
+        med = [d for d in decals if "_median" in d["name"]]
+        self.assertTrue(med)
+        p = self.classes["A+"]
+        self.assertTrue(all(d["material"] == p.median_material for d in med))
+        widest = max(n[3] for d in med for n in d["nodes"])
+        self.assertAlmostEqual(widest, p.median_width + beamng.MEDIAN_OVERLAP, places=2)
 
 
 if __name__ == "__main__":

@@ -195,7 +195,9 @@ class TestNewLevel(unittest.TestCase):
         for v in tdefs.values():
             if v.get("class") == "TerrainMaterial":
                 self.assertTrue(v["baseColorBaseTex"].startswith("/levels/my_level/art/terrains/terrano_base/"))
-                self.assertEqual(v["baseColorBaseTexSize"], SIZE)
+                # in terrain squares (the .ter size), like every stock level; metres stretched the map
+                self.assertEqual(v["baseColorBaseTexSize"], read_ter(os.path.join(d, "terrano.ter"))["size"])
+                self.assertNotEqual(v["baseColorBaseTexSize"], SIZE)
                 rel = v["baseColorBaseTex"][len("/levels/my_level/"):]
                 with Image.open(os.path.join(d, rel)) as im:
                     self.assertEqual(im.size, (BASE_TEX_PX, BASE_TEX_PX))
@@ -404,6 +406,26 @@ class TestTerrainBaseMaps(unittest.TestCase):
         flat = np.asarray(b0, np.float32)[276:492, 20:-20]
         self.assertTrue(np.allclose(flat, colors[0], atol=1))
         self.assertTrue(np.allclose(np.asarray(b0, np.float32)[-2, 2], (107, 102, 84), atol=12))
+
+    def test_narrow_paved_ground_keeps_its_colour(self):
+        """A 3.5 m median or 4.5 m ramp blended into the grass beside it at ~3 m per pixel: where no
+        road decal covers the terrain it read as green in game. Paved materials stay crisp."""
+        from src.exporters.terrain_maps import terrain_base_maps, paved_materials
+        self.assertEqual(paved_materials(["Grass", "lvl_Asphalt", "rock"], {"rock": "ROCK"}), [1])
+        self.assertEqual(paved_materials(["Grass", "lvl_road"], {"lvl_road": "ASPHALT"}), [1])
+        n = 1024
+        layers = np.zeros((n, n), np.uint8)
+        layers[:, 500:504] = 1                    # 4 m strip on a 1 m grid, base map 2 m per pixel
+        colors = [(60, 120, 40), (90, 90, 95)]
+        soft, _ = terrain_base_maps(layers, colors, [0.9, 0.5], 1024.0, px=512, flip=False)
+        crisp, _ = terrain_base_maps(layers, colors, [0.9, 0.5], 1024.0, px=512, flip=False, paved=[1])
+        strip = lambda im: np.asarray(im, np.float32)[100:400, 250:252].reshape(-1, 3).mean(0)  # noqa: E731
+        grey = np.asarray(colors[1], np.float32)
+        self.assertGreater(np.abs(strip(soft) - grey).max(), 10.0)       # blended towards the grass
+        self.assertLess(np.abs(strip(crisp) - grey).max() / grey.max(), 0.12)
+        # the grass beside it is unchanged
+        np.testing.assert_allclose(np.asarray(crisp, np.float32)[100:400, 100:200],
+                                   np.asarray(soft, np.float32)[100:400, 100:200], atol=1)
 
     def test_flat_per_material_maps_when_disabled(self):
         import tempfile

@@ -1,11 +1,11 @@
 {
-    "id": "c69fb1ad-f593-4912-884a-d494e7571109",
+    "id": "3b2c62e5-a3ff-46cd-bde6-841f58346167",
     "type": "ROOT",
     "name": "Terrain",
     "custom_name": false,
     "properties": {
         "Enabled": true,
-        "Resolution": "4096",
+        "Resolution": "1024",
         "Size": 1500.0,
         "Base Height": 0.0,
         "Export Resolution": "2048",
@@ -15,7 +15,7 @@
     },
     "children": [
         {
-            "id": "ec855950-008c-4611-9b62-d094c346101d",
+            "id": "8a7ce850-9f7d-416e-8f0f-dc6787969fd3",
             "type": "GENERATOR",
             "name": "Granite Domes",
             "custom_name": true,
@@ -51,7 +51,7 @@
             "children": []
         },
         {
-            "id": "5287b6f4-1629-404c-a363-4ec4b4e42e7a",
+            "id": "5ed22bff-9788-4431-a8a3-ceac1953d687",
             "type": "GENERATOR",
             "name": "Ridges",
             "custom_name": true,
@@ -87,7 +87,7 @@
             "children": []
         },
         {
-            "id": "d58867d7-275b-49b2-acab-5c662e9e8d27",
+            "id": "2d1b08ac-c6de-4b40-9899-8e31dd0c99ad",
             "type": "FILTER",
             "name": "Erosion",
             "custom_name": false,
@@ -178,7 +178,7 @@
             "children": []
         },
         {
-            "id": "469996cb-6d9c-44af-8afc-baebf1ace04c",
+            "id": "49a0fa11-9267-46bd-8c8e-ea9e6751dcd2",
             "type": "WATER",
             "name": "Creeks",
             "custom_name": true,
@@ -214,7 +214,7 @@
             "children": []
         },
         {
-            "id": "44eb622c-c624-4526-9a42-9c277d3d0000",
+            "id": "fcc0baac-3904-4212-b710-b17a19ae8610",
             "type": "ROAD",
             "name": "Trails",
             "custom_name": true,
@@ -225,6 +225,32 @@
                 "Routing Resolution": "512",
                 "Lock Layout": false,
                 "Water Crossing Cost": 2.0,
+                "A+ Enabled": false,
+                "A+ Count": 0,
+                "A+ Through Roads": 1,
+                "A+ Spurs": 0,
+                "A+ Lanes": 2,
+                "A+ Lane Width": 3.5,
+                "A+ Hard Shoulder": 3.0,
+                "A+ Inner Shoulder": 0.75,
+                "A+ Median Width": 3.5,
+                "A+ Shoulder": 1.5,
+                "A+ Max Grade %": 5.0,
+                "A+ Straightness": 1.0,
+                "A+ Profile Smoothing": 150.0,
+                "A+ Ditch Depth": 0.6,
+                "A+ Min Curve Radius": 400.0,
+                "A+ Taper Length": 250.0,
+                "A+ Decal Material": "road_asphalt_2lane_west_coast_usa",
+                "A+ Overlay Material": "AsphaltRoad_variation_01",
+                "A+ Grass Edge Material": "ECA_road_edge_grass",
+                "A+ Dirt Edge Material": "ECA_road_edge_dirt",
+                "A+ Edge Decal Width": 2.0,
+                "A+ Median Material": "road_asphalt_2lane_west_coast_usa",
+                "A+ Terrain Material": "Asphalt",
+                "A+ Speed Limit": 110.0,
+                "A+ Edge Lines": true,
+                "A+ Wear": 0.3,
                 "A Enabled": false,
                 "A Count": 4,
                 "A Through Roads": 2,
@@ -235,6 +261,8 @@
                 "A Straightness": 0.9,
                 "A Profile Smoothing": 80.0,
                 "A Ditch Depth": 0.6,
+                "A Corner Radius": 12.0,
+                "A Taper Length": 60.0,
                 "A Decal Material": "road_asphalt_2lane_west_coast_usa",
                 "A Overlay Material": "AsphaltRoad_variation_two_way",
                 "A Grass Edge Material": "ECA_road_edge_grass",
@@ -260,6 +288,8 @@
                 "B Straightness": 0.3,
                 "B Profile Smoothing": 10.0,
                 "B Ditch Depth": 0.0,
+                "B Corner Radius": 9.0,
+                "B Taper Length": 40.0,
                 "B Decal Material": "m_dirt_variation_04_east_coast_usa",
                 "B Overlay Material": "dirt_tiretracks",
                 "B Grass Edge Material": "dirt_road_edge_grassy_d",
@@ -285,6 +315,8 @@
                 "C Straightness": 0.0,
                 "C Profile Smoothing": 0.0,
                 "C Ditch Depth": 0.0,
+                "C Corner Radius": 5.0,
+                "C Taper Length": 20.0,
                 "C Decal Material": "m_dirt_variation_04_east_coast_usa",
                 "C Overlay Material": "dirt_tiretracks",
                 "C Grass Edge Material": "dirt_road_edge_grassy_d",
@@ -305,6 +337,14 @@
                 "Mud Decal Material": "mud_large",
                 "Rut Decal Material": "mud_furrows",
                 "Mud Puddle Material": "mud_water",
+                "Interchanges": true,
+                "Interchange Spacing": 3000.0,
+                "Interchange Clearance": 5.5,
+                "Interchange Ramp Width": 4.5,
+                "Crossroads Snap": 25.0,
+                "Roundabouts %": 0.0,
+                "Roundabout Radius": 18.0,
+                "Roundabout Width": 6.0,
                 "Fill Slope": 1.0,
                 "Cut Slope": 1.5,
                 "Max Earthwork Width": 8.0,
@@ -316,13 +356,15 @@
                 "Bridge Abutment": 6.0,
                 "Bridge Water Clearance": 3.0,
                 "Bridge Deck Depth": 1.5,
-                "Bridge Top Material": "DefaultRoadMaterialTop",
-                "Bridge Bottom Material": "DefaultRoadMaterialOther",
-                "Bridge Side Material": "DefaultRoadMaterialOther",
+                "Bridge Top Material": "m_asphalt_new_01",
+                "Bridge Bottom Material": "ind_concrete",
+                "Bridge Side Material": "ind_concrete",
                 "Centre Solid Material": "m_line_yellow",
                 "Centre Dashed Material": "m_line_white_discontinue",
                 "Edge Line Material": "m_line_white",
                 "Line Width": 0.15,
+                "Give-way Line Material": "m_line_white",
+                "Gore Material": "m_line_white",
                 "Junction Dirt Material": "dirt_road_flows",
                 "Junction Dirt Length": 25.0,
                 "Road Detail": true,
@@ -351,7 +393,7 @@
             }
         },
         {
-            "id": "35ec850a-f8da-4ad1-a031-42df0ee9a893",
+            "id": "1cc30a17-a37b-4170-a512-31499c14cbb8",
             "type": "MASK",
             "name": "Outside the Mud",
             "custom_name": true,
@@ -383,7 +425,7 @@
             },
             "children": [
                 {
-                    "id": "9c14ed1d-0b42-4cca-9575-f8fabd684564",
+                    "id": "a86d9df6-ba38-4c56-abec-d6cb63c7cdb7",
                     "type": "MASK",
                     "name": "Away from the Creeks",
                     "custom_name": true,
@@ -415,7 +457,7 @@
                     },
                     "children": [
                         {
-                            "id": "06d67530-965e-43b8-885f-8b3e43cd91d7",
+                            "id": "8a6f3559-1ca2-42bb-a7f4-5e3e4fdbc545",
                             "type": "GENERATOR",
                             "name": "Rock Steps",
                             "custom_name": true,
@@ -451,7 +493,7 @@
                             "children": []
                         },
                         {
-                            "id": "e4731b9a-62cd-4a5e-96ae-a7788e621049",
+                            "id": "8c1788ba-fa13-4512-b650-d6bb395ba2f8",
                             "type": "GENERATOR",
                             "name": "Embedded Boulders",
                             "custom_name": true,
@@ -491,7 +533,7 @@
             ]
         },
         {
-            "id": "6d97f725-5307-4dcc-ab06-a87c8fba448b",
+            "id": "b42b0d7d-7204-4a4f-82e0-82188c396210",
             "type": "MASK",
             "name": "On the Trails",
             "custom_name": true,
@@ -523,7 +565,7 @@
             },
             "children": [
                 {
-                    "id": "8c3fe046-36cc-4e99-9178-0ab54898b564",
+                    "id": "cdc1b048-a45e-4123-a230-59d21e34322e",
                     "type": "MASK",
                     "name": "Not in the Mud",
                     "custom_name": true,
@@ -555,7 +597,7 @@
                     },
                     "children": [
                         {
-                            "id": "751cae3e-50b2-408b-80c6-3448fc942196",
+                            "id": "f7043f0c-23ec-4667-9db1-4723ca90f63f",
                             "type": "FOLIAGE",
                             "name": "Trail Rocks",
                             "custom_name": true,
@@ -677,14 +719,14 @@
             ]
         },
         {
-            "id": "ddc7a122-2733-4cdc-81a4-afe4c9681d96",
+            "id": "b66dd352-9588-4601-ac1d-8e2d36bc9c10",
             "type": "FOLIAGE",
             "name": "Pines & Boulders",
             "custom_name": true,
             "properties": {
                 "Enabled": true,
                 "Seed": 1,
-                "Forest Coverage %": 75.0,
+                "Forest Coverage %": 45.0,
                 "Patch Scale": 180.0,
                 "Edge Softness": 0.15,
                 "Treeline (Height %)": 85.0,
@@ -795,7 +837,7 @@
             "children": []
         },
         {
-            "id": "475a243b-76b3-4ee4-9bd0-dc9456e9ef7b",
+            "id": "0daf5315-0268-47cc-9f96-9f2477f25077",
             "type": "GROUND_COVER",
             "name": "Granite Ground",
             "custom_name": true,

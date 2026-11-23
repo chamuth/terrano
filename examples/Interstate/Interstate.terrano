@@ -1,5 +1,5 @@
 {
-    "id": "0c8d610e-a598-46de-ada3-dad31e6b37d9",
+    "id": "61a5d3cf-0485-48ac-8c7e-ea2898b8f7ef",
     "type": "ROOT",
     "name": "Terrain",
     "custom_name": false,
@@ -15,7 +15,7 @@
     },
     "children": [
         {
-            "id": "d40e610e-18e7-4191-a45f-c0e395a8d11c",
+            "id": "ecaae393-adec-438f-b9ef-e7ac091381ca",
             "type": "GENERATOR",
             "name": "Plains",
             "custom_name": true,
@@ -51,7 +51,7 @@
             "children": []
         },
         {
-            "id": "35e81da0-7749-40dc-8b8c-88d88f29b75f",
+            "id": "b6088286-9264-4b58-a095-e3e4da0e769a",
             "type": "GENERATOR",
             "name": "Swells",
             "custom_name": true,
@@ -87,7 +87,7 @@
             "children": []
         },
         {
-            "id": "0fee7fb6-8dd5-4bc5-9ff9-ffe94e14bd6e",
+            "id": "25d20b2a-b90c-46a5-9054-3fea5344283c",
             "type": "WATER",
             "name": "Creeks",
             "custom_name": true,
@@ -123,7 +123,7 @@
             "children": []
         },
         {
-            "id": "d6e27662-2661-4e9a-b847-3bdc25c7e4c0",
+            "id": "4d92dc40-303e-4a85-b5fa-48eb4ba7ba9e",
             "type": "SETTLEMENT",
             "name": "Towns",
             "custom_name": false,
@@ -174,7 +174,7 @@
             "children": []
         },
         {
-            "id": "60355e0a-0485-4852-86da-5d20e4370014",
+            "id": "c69b792f-2e87-47c5-828f-fa60c1180502",
             "type": "SETTLEMENT",
             "name": "Villages",
             "custom_name": false,
@@ -225,7 +225,7 @@
             "children": []
         },
         {
-            "id": "1b725532-9b52-4012-a947-b670e61b2657",
+            "id": "965d0b90-5117-466a-a423-3b119595430d",
             "type": "SETTLEMENT",
             "name": "Farmsteads",
             "custom_name": false,
@@ -276,7 +276,7 @@
             "children": []
         },
         {
-            "id": "5f43729c-3c88-47bd-9f0e-55137ef89290",
+            "id": "cc3cb512-4f37-4eb1-9e78-6681cfefe859",
             "type": "ROAD",
             "name": "Roads",
             "custom_name": true,
@@ -308,7 +308,7 @@
                 "A+ Grass Edge Material": "ECA_road_edge_grass",
                 "A+ Dirt Edge Material": "ECA_road_edge_dirt",
                 "A+ Edge Decal Width": 2.0,
-                "A+ Median Material": "",
+                "A+ Median Material": "road_asphalt_2lane_west_coast_usa",
                 "A+ Terrain Material": "Asphalt",
                 "A+ Speed Limit": 110.0,
                 "A+ Edge Lines": true,
@@ -418,15 +418,15 @@
                 "Bridge Abutment": 6.0,
                 "Bridge Water Clearance": 3.0,
                 "Bridge Deck Depth": 1.5,
-                "Bridge Top Material": "DefaultRoadMaterialTop",
-                "Bridge Bottom Material": "DefaultRoadMaterialOther",
-                "Bridge Side Material": "DefaultRoadMaterialOther",
+                "Bridge Top Material": "m_asphalt_new_01",
+                "Bridge Bottom Material": "ind_concrete",
+                "Bridge Side Material": "ind_concrete",
                 "Centre Solid Material": "m_line_yellow",
                 "Centre Dashed Material": "m_line_white_discontinue",
                 "Edge Line Material": "m_line_white",
                 "Line Width": 0.15,
                 "Give-way Line Material": "m_line_white",
-                "Gore Material": "italy_road_markings_zebra_diagonal",
+                "Gore Material": "m_line_white",
                 "Junction Dirt Material": "dirt_road_flows",
                 "Junction Dirt Length": 25.0,
                 "Road Detail": true,
@@ -455,7 +455,7 @@
             }
         },
         {
-            "id": "5fe86b32-d834-4569-af0d-d5235130137d",
+            "id": "418346a7-94e1-4190-82d7-f41845f24cc1",
             "type": "BUILDINGS",
             "name": "Buildings",
             "custom_name": false,
@@ -475,7 +475,7 @@
             "children": []
         },
         {
-            "id": "ed9893e1-fe01-4a4e-b095-3d3701c147bb",
+            "id": "ef650da9-659f-4925-8eb8-f5b54aea1c62",
             "type": "FOLIAGE",
             "name": "Woods",
             "custom_name": true,
@@ -593,7 +593,7 @@
             "children": []
         },
         {
-            "id": "60eeb946-7e4b-49b5-ae56-946381ff6cc2",
+            "id": "751aa71e-292b-46d9-87f5-27c3e42891f5",
             "type": "GROUND_COVER",
             "name": "Ground Cover",
             "custom_name": false,
@@ -864,7 +864,7 @@
             }
         },
         {
-            "id": "79eefb48-ecdd-4208-ba5f-ee8cae030c34",
+            "id": "66f3985e-9ab7-43a9-83a6-ded29d79d625",
             "type": "ROADSIDE",
             "name": "Roadside",
             "custom_name": false,
@@ -970,5 +970,28 @@
             },
             "children": []
         }
-    ]
+    ],
+    "data": {
+        "beamng_level": {
+            "title": "Interstate",
+            "level_id": "interstate",
+            "description": "",
+            "authors": "Chamuth",
+            "sky": "Afternoon",
+            "levels_dir": "C:\\Users\\chamu\\AppData\\Local\\Temp/claude/31b3060b0fa91404/1e100e70-fe5d-4fa8-841b-7e431abe5a5e/scratchpad\\ui_levels",
+            "zip": true,
+            "zip_path": "C:/Users/chamu/AppData/Local/BeamNG/BeamNG.drive/current/mods/repo/interstate.zip",
+            "base_material": "Grass",
+            "resolution": "Auto",
+            "content": {
+                "markings": true,
+                "ai_roads": true,
+                "bridges": true,
+                "water": true,
+                "roadside": true,
+                "foliage": true,
+                "color_map": true
+            }
+        }
+    }
 }

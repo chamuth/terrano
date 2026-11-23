@@ -635,11 +635,16 @@ def material_base_colors(catalog, terrain_defs, layer_colors=None, source_levels
 
 
 def _terrain_textures(catalog, level_dir, level_id, terrain_defs, terrain_size, warnings, layer_colors=None,
-                      source_levels=None, ter=None, heightmap=None, color_map=True):
+                      source_levels=None, ter=None, heightmap=None, color_map=True, squares=None):
     """
     Make the terrain materials loadable together: write the level's base textures and point every
     *BaseTex at them, then check that detail and macro maps share one size. Returns the
     TerrainMaterialTextureSet sizes.
+
+    `*BaseTexSize` is in terrain squares, not metres: every stock level sets it to its .ter size
+    (derby: 2048 for 614 m, johnson_valley: 4096 for 3072 m). `squares` is that size; metres there
+    stretched the map by 1 / squareSize from the terrain's corner (roads and forest floor painted
+    hundreds of metres beside the real ones, the wrong colours under the roads).
 
     With `ter` (read_ter() of the exported terrain) and color_map, every material shares terrain-wide
     colour and roughness maps painted from the layer map with natural variation, like stock levels
@@ -650,7 +655,7 @@ def _terrain_textures(catalog, level_dir, level_id, terrain_defs, terrain_size, 
     out_dir = os.path.join(level_dir, *BASE_TEX_DIR.split("/"))
     os.makedirs(out_dir, exist_ok=True)
     vpath = f"/levels/{level_id}/{BASE_TEX_DIR}"
-    from src.exporters.terrain_maps import base_map_px, terrain_base_maps
+    from src.exporters.terrain_maps import base_map_px, terrain_base_maps, paved_materials
     whole = bool(color_map and ter is not None and len(ter.get("materials") or ()))
     px = base_map_px(ter["size"]) if whole else BASE_TEX_PX
 
@@ -677,7 +682,7 @@ def _terrain_textures(catalog, level_dir, level_id, terrain_defs, terrain_size, 
         for slot, path in flat.items():
             obj[f"{slot}BaseTex"] = path
         for slot in TERRAIN_SLOTS:
-            obj[f"{slot}BaseTexSize"] = float(terrain_size)
+            obj[f"{slot}BaseTexSize"] = float(squares or terrain_size)
         for kind, suffix in (("detail", "DetailTex"), ("macro", "MacroTex")):
             for slot in TERRAIN_SLOTS:
                 tex = obj.get(slot + suffix)
@@ -688,8 +693,9 @@ def _terrain_textures(catalog, level_dir, level_id, terrain_defs, terrain_size, 
     if whole:
         default = ((107, 102, 84), 0.8)
         mats = [picked.get(str(m).lower(), default) for m in ter["materials"]]
+        gms = {str(obj.get("internalName") or key): obj.get("groundmodelName") for key, obj in terrain_defs.items()}
         b, r = terrain_base_maps(ter["layers"], [c for c, _ in mats], [k for _, k in mats], terrain_size,
-                                 heightmap=heightmap, px=px)
+                                 heightmap=heightmap, px=px, paved=paved_materials(ter["materials"], gms))
         b.save(os.path.join(out_dir, "terrain_base_b.png"))
         r.save(os.path.join(out_dir, "terrain_base_r.png"))
         for obj in terrain_defs.values():
@@ -996,6 +1002,7 @@ def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entitie
     group = os.path.join(level_dir, "main", "MissionGroup", "terrano", "items.level.json")
     with open(group, encoding="utf-8") as f:
         objs = [json.loads(line) for line in f if line.strip()]
+    see_through = []          # translucent (decal) deck materials
     for o in objs:
         cls = o.get("class")
         if cls == "DecalRoad" and o.get("material"):
@@ -1004,6 +1011,9 @@ def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entitie
             for k in ("topMaterial", "bottomMaterial", "sideMaterial"):
                 if o.get(k):
                     res.material(o[k], own=True)
+                    d = res.materials.get(o[k]) or {}
+                    if d.get("translucent") and o[k] not in see_through:
+                        see_through.append(o[k])
         elif cls == "TSStatic" and o.get("shapeName"):
             res.shape(o["shapeName"])
         elif cls == "Prefab" and o.get("filename"):
@@ -1042,9 +1052,11 @@ def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entitie
     from src.exporters.beamng import read_ter
     ter_file = os.path.join(level_dir, f"{eo.terrain_name}.ter")
     ter = read_ter(ter_file) if opts.color_map and os.path.exists(ter_file) else None
+    with open(os.path.join(level_dir, f"{eo.terrain_name}.terrain.json"), encoding="utf-8") as f:
+        squares = int(json.load(f)["size"])
     tset = _terrain_textures(catalog, level_dir, level_id, terrain_defs, size, opts.warnings, layer_colors,
                              {l for l in res.terrain_levels if l}, ter=ter, heightmap=hm,
-                             color_map=opts.color_map)
+                             color_map=opts.color_map, squares=squares)
     terrain_defs[eo.texture_set] = dict({"name": eo.texture_set, "class": "TerrainMaterialTextureSet",
                                          "persistentId": _pid()}, **tset)
     os.makedirs(os.path.join(level_dir, "art", "terrains"), exist_ok=True)
@@ -1093,6 +1105,9 @@ def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entitie
         json.dump(info, f, indent=2)
 
     # -- warnings ------------------------------------------------------------------------------------
+    if see_through:
+        opts.warnings.append("Bridge deck materials " + ", ".join(see_through) + " are translucent (decal "
+                             "materials): the decks will be see-through. Pick opaque mesh materials.")
     for what, names in res.missing.items():
         if names:
             shown = sorted(names)
