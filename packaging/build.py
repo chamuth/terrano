@@ -44,6 +44,24 @@ GPU_FLAGS = ["--noinclude-pytest-mode=allow"]
 CUDA_PACKAGES = ["cuda_runtime", "cuda_nvrtc"]
 
 
+def copy_examples(dest):
+    """The example projects without their build scripts. Only files tracked by git are copied, so
+    local-only examples never ship (falls back to the whole folder outside a git checkout)."""
+    src = os.path.join(ROOT, "examples")
+    try:
+        files = subprocess.run(["git", "ls-files", "-z", "examples"], cwd=ROOT, check=True,
+                               capture_output=True).stdout.decode("utf-8").split("\0")
+    except (OSError, subprocess.CalledProcessError):
+        shutil.copytree(src, dest, ignore=shutil.ignore_patterns("*.py", "__pycache__"))
+        return
+    for rel in files:
+        if not rel or rel.endswith(".py"):
+            continue
+        target = os.path.join(dest, os.path.relpath(rel, "examples"))
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copy2(os.path.join(ROOT, rel), target)
+
+
 def platform_tag():
     system = {"Windows": "windows", "Linux": "linux", "Darwin": "macos"}.get(platform.system(), platform.system())
     return f"{system}-{platform.machine().lower().replace('amd64', 'x86_64')}"
@@ -161,9 +179,10 @@ def main():
     shutil.move(os.path.join(BUILD, "main.dist"), out)
     if args.gpu:
         copy_cuda(out)
+    for doc in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+        shutil.copy2(os.path.join(ROOT, doc), out)
     if args.examples:
-        shutil.copytree(os.path.join(ROOT, "examples"), os.path.join(out, "examples"),
-                        ignore=shutil.ignore_patterns("*.py", "__pycache__"))
+        copy_examples(os.path.join(out, "examples"))
     print(f"\nBuilt {out}")
     if args.zip:
         archive = shutil.make_archive(os.path.join(DIST, f"{NAME}-{tag}"), "zip", os.path.dirname(out), NAME)
