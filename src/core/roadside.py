@@ -27,6 +27,9 @@ from src.core.road_carving import bridge_flags
 CATEGORIES = ("Guardrails", "Poles", "Curve Signs", "Speed Signs", "Junction Lamps", "Delineators",
               "Highway Barriers", "Median Barrier", "Narrowing Signs", "Junction Signs")
 
+LAMP_CLEARANCE = 0.5   # m a junction lamp keeps beyond every road's shoulder edge
+LAMP_TRIES = 12        # 2 m steps away from the junction mouth before a lamp is dropped
+
 CATEGORY_COLORS = {
     "Highway Barriers": (0.75, 0.8, 0.95, 1.0),
     "Median Barrier": (0.9, 0.9, 0.75, 1.0),
@@ -234,6 +237,29 @@ class _Context:
             d = np.min(np.linalg.norm(xz[:, None, :] - self.junction_xz[None, :, :], axis=2), axis=1)
             ok &= d >= avoid_junctions
         return ok
+
+    def surface_clearance(self, xz):
+        """Metres from each point to the nearest road's shoulder edge, by the roads' own per-sample
+        widths (junction flares, tapers and ramps included; the road distance field is too coarse to
+        see them). Negative = on a road."""
+        xz = np.atleast_2d(np.asarray(xz, np.float64))
+        best = np.full(len(xz), np.inf)
+        for geom, _i, _net in self.roads:
+            lo, hi = geom.pts.min(axis=0), geom.pts.max(axis=0)
+            reach = float(geom.w.max()) / 2.0 + geom.shoulder + 1.0
+            near = np.all((xz >= lo - reach) & (xz <= hi + reach), axis=1)
+            if not near.any():
+                continue
+            a, b = geom.pts[:-1], geom.pts[1:]
+            ab = b - a
+            L2 = np.maximum(np.sum(ab * ab, axis=1), 1e-12)
+            for q in np.flatnonzero(near):
+                t = np.clip(np.sum((xz[q] - a) * ab, axis=1) / L2, 0.0, 1.0)
+                d = np.linalg.norm(a + ab * t[:, None] - xz[q], axis=1)
+                k = int(np.argmin(d))
+                w = max(geom.w[k], geom.w[k + 1])     # conservative: a flare peaks sharply at a sample
+                best[q] = min(best[q], d[k] - w / 2.0 - geom.shoulder)
+        return best
 
 
 # ---------------------------------------------------------------------------
@@ -517,8 +543,18 @@ def _junction_lamps(ctx, p):
         offsets = [(0.0, far)] + [(d, -far) for d in (-(branch.edge + 6.0), branch.edge + 6.0)]
         offsets += [(sgn * 20.0 * (k // 2 + 1), far) for k, sgn in enumerate([1, -1] * 4)]
         for along, side in offsets[:count]:
-            q, tq, nq, _hq, br = parent.at([s_par + along])
-            pos = q + nq * (side * lateral)
+            # Junction mouths flare and ramps start beside one another: a lamp that would stand on
+            # any road surface moves away from the mouth (or out from the far edge) until it's clear
+            step = np.sign(along)
+            for k in range(LAMP_TRIES):
+                a_k = along + step * 2.0 * k
+                lat_k = lateral + (0.0 if step else 1.0 * k)
+                q, tq, nq, _hq, br = parent.at([s_par + a_k])
+                pos = q + nq * (side * lat_k)
+                if ctx.surface_clearance(pos)[0] >= LAMP_CLEARANCE:
+                    break
+            else:
+                continue
             if br[0] or not ctx.allowed(pos, clearance_from_roads=0.5)[0]:
                 continue
             yaw = float(_yaw(tq)[0]) + (np.pi if side > 0 else 0.0)

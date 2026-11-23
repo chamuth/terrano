@@ -30,7 +30,7 @@ Ridged mountains with hydraulic and thermal erosion, deep glacial-style lakes an
 
 `Alpine_Lakes/Alpine_Lakes.terrano`: 4 km map at 512x512, heights -468 to 261 m.
 
-Generates: 17 river segments, 8 lakes, 0 swamp pools; 135,523 trees, shrubs and plants; 30,242 rocks (6,487 boulders).
+Generates: 13 river segments, 8 lakes, 0 swamp pools; 135,119 trees, shrubs and plants; 30,070 rocks (6,497 boulders).
 
 Things to try:
 
@@ -47,7 +47,7 @@ Hills that fall into the sea. A Water node sets the sea level, the main road net
 
 `Coastal_Highway/Coastal_Highway.terrano`: 4 km map at 512x512, heights -58 to 380 m.
 
-Generates: 6 river segments, 0 lakes, 0 swamp pools, sea at 94 m; 15 roads (A 18.2 km, B 4.2 km, C 1.6 km), 11 bridges; road widths A 7-9 m, B 4.75-6.25 m, C 2.5-3.5 m; 630,604 trees, shrubs and plants; 536,917 rocks (36,917 boulders); roadside: 390 guardrails, 651 poles, 35 curve signs, 28 junction lamps.
+Generates: 6 river segments, 0 lakes, 0 swamp pools, sea at 94 m; 15 roads (A 18.2 km, B 4.2 km, C 1.6 km), 11 bridges; road widths A 7-9 m, B 4.75-6.25 m, C 2.5-3.5 m; 630,361 trees, shrubs and plants; 536,943 rocks (36,943 boulders); roadside: 390 guardrails, 651 poles, 34 curve signs, 28 junction lamps, 40 junction signs.
 
 Things to try:
 
@@ -63,7 +63,7 @@ Twisty back roads and trails through dense, patchy woodland: a playground for ra
 
 `Forest_Rally_Stage/Forest_Rally_Stage.terrano`: 3 km map at 512x512, heights -149 to 140 m.
 
-Generates: 6 river segments, 0 lakes, 0 swamp pools; 25 roads (A 6.6 km, B 10.7 km, C 7.4 km), 18 bridges; road widths A 8-8.25 m, B 4.75-6.25 m, C 2.5-3.5 m; 229,370 trees, shrubs and plants; 6,885 rocks (813 boulders); roadside: 343 guardrails, 489 poles, 30 curve signs, 35 junction lamps.
+Generates: 6 river segments, 0 lakes, 0 swamp pools; 26 roads (A 4.6 km, B 13.1 km, C 8.2 km), 7 bridges; 1 crossroads, 0 roundabouts; road widths A 8-8.25 m, B 4.75-6.25 m, C 2.5-3.5 m; 229,834 trees, shrubs and plants; 6,832 rocks (798 boulders); roadside: 174 guardrails, 507 poles, 36 curve signs, 33 junction lamps, 3 narrowing signs, 18 junction signs.
 
 Things to try:
 
@@ -79,7 +79,7 @@ A small, rugged granite basin crossed by off-road trails you can only crawl up i
 
 `Rock_Crawl_Trails/Rock_Crawl_Trails.terrano`: 1.5 km map at 1024x1024, heights -68 to 140 m.
 
-Generates: 9 river segments, 0 lakes, 0 swamp pools; 25 roads (A 0.0 km, B 1.3 km, C 6.1 km), 0 bridges; road widths B 4.75-4.75 m, C 2.75-3.75 m; 37,505 trees, shrubs and plants; 27,566 rocks (9,008 boulders).
+Generates: 9 river segments, 0 lakes, 0 swamp pools; 24 roads (A 0.0 km, B 1.6 km, C 6.1 km), 0 bridges; road widths B 4.75-4.75 m, C 2.75-3.75 m; 37,311 trees, shrubs and plants; 27,788 rocks (9,024 boulders).
 
 Things to try:
 
@@ -101,7 +101,7 @@ Flat-topped mesas from a plateau noise and the Terrace filter, sparse juniper sc
 
 `Desert_Mesas/Desert_Mesas.terrano`: 3 km map at 512x512, heights -122 to 122 m.
 
-Generates: 14 roads (A 14.1 km, B 5.2 km, C 6.1 km), 12 bridges; road widths A 7.25-8.75 m, B 5.25-6.25 m, C 2.75-3.5 m; 34,169 trees, shrubs and plants; 13,017 rocks (3,344 boulders); roadside: 389 guardrails, 568 poles, 54 curve signs.
+Generates: 14 roads (A 14.1 km, B 5.3 km, C 6.1 km), 12 bridges; road widths A 7.25-8.75 m, B 5.25-6.25 m, C 2.75-3.5 m; 34,167 trees, shrubs and plants; 13,104 rocks (3,351 boulders); roadside: 396 guardrails, 571 poles, 54 curve signs, 1 narrowing signs, 18 junction signs.
 
 Things to try:
 
@@ -117,7 +117,7 @@ Things to try:
 
 Layered sedimentary badlands, built with the techniques of Houdini's strata and slump and Gaea's selective erosion: tilted rock layers, of which the hard ones resist erosion and stand as ledges, rain that falls mostly on the windward slopes, alluvial fans where the gullies reach the plain, sediment slumped into the gaps between the channels, and a flow warp that feathers the channels.
 
-`Badlands_Strata/Badlands_Strata.terrano`: 3 km map at 512x512, heights -221 to 193 m.
+`Badlands_Strata/Badlands_Strata.terrano`: 3 km map at 512x512, heights -220 to 193 m.
 
 Things to try:
 
@@ -134,7 +134,7 @@ Masks scope nodes to part of the map. A height mask splits lowland broadleaf for
 
 `Masked_Biomes/Masked_Biomes.terrano`: 3 km map at 512x512, heights -87 to 153 m.
 
-Generates: 3 river segments, 3 lakes, 0 swamp pools; 180,450 trees, shrubs and plants; 3,543 rocks (459 boulders).
+Generates: 5 river segments, 3 lakes, 0 swamp pools; 180,751 trees, shrubs and plants; 3,508 rocks (457 boulders).
 
 Things to try:
 
@@ -151,7 +151,7 @@ Everything together, ready for File > Create BeamNG Level: lakes, rivers and swa
 
 `Lake_District/Lake_District.terrano`: 4 km map at 1024x1024, heights -218 to 131 m.
 
-Generates: 15 river segments, 7 lakes, 174 swamp pools; 21 roads (A 16.0 km, B 12.9 km, C 2.7 km), 25 bridges; road widths A 7.25-8.75 m, B 5-6 m, C 2.5-3.5 m; 227,916 trees, shrubs and plants; 10,001 rocks (1,410 boulders); roadside: 1791 guardrails, 762 poles, 36 curve signs, 32 junction lamps.
+Generates: 14 river segments, 8 lakes, 190 swamp pools; 20 roads (A 19.6 km, B 11.4 km, C 4.1 km), 27 bridges; road widths A 7.25-8.75 m, B 5-6 m, C 2.75-3.5 m; 226,921 trees, shrubs and plants; 10,023 rocks (1,389 boulders); roadside: 2026 guardrails, 845 poles, 39 curve signs, 27 junction lamps, 4 narrowing signs, 33 junction signs.
 
 Things to try:
 
@@ -169,7 +169,7 @@ A river valley settled the way roads grow: one town by the river, villages a few
 
 `Rural_County/Rural_County.terrano`: 4 km map at 1024x1024, heights -106 to 85 m.
 
-Generates: 34 river segments, 4 lakes, 0 swamp pools; 24 roads (A 9.6 km, B 6.6 km, C 8.1 km), 3 bridges; road widths A 7.75-9 m, B 4.75-5.5 m, C 2.5-3.5 m; 160,478 trees, shrubs and plants; 4,143 rocks (713 boulders); 1 towns; 3 villages; 3 hamlets; 10 farmsteads; 1 industrial yards; 201 building lots (6 fuel stations and services); roadside: 230 guardrails, 432 poles, 42 curve signs, 40 junction lamps.
+Generates: 34 river segments, 4 lakes, 0 swamp pools; 22 roads (A 13.7 km, B 7.8 km, C 5.2 km), 6 bridges; road widths A 7.75-9 m, B 4.75-5.5 m, C 2.5-3.5 m; 160,875 trees, shrubs and plants; 4,186 rocks (726 boulders); 1 towns; 3 villages; 3 hamlets; 10 farmsteads; 1 industrial yards; 189 building lots (6 fuel stations and services); roadside: 587 guardrails, 592 poles, 53 curve signs, 32 junction lamps, 36 junction signs.
 
 Things to try:
 
@@ -187,7 +187,7 @@ Open rolling country crossed by an A+ highway: a dual carriageway with continuou
 
 `Interstate/Interstate.terrano`: 6 km map at 1024x1024, heights -71 to 63 m.
 
-Generates: 42 river segments, 11 lakes, 0 swamp pools; 67 roads (A 27.3 km, B 7.5 km, C 8.3 km), 12 bridges; 2 highways (8.7 km), 2 interchanges, 8 ramps; 0 crossroads, 2 roundabouts; road widths A 7-9 m, B 5-6 m, C 2.5-3.5 m; 269,719 trees, shrubs and plants; 4,260 rocks (814 boulders); 2 towns; 3 villages; 8 farmsteads; 243 building lots (2 fuel stations and services); roadside: 147 guardrails, 944 poles, 93 curve signs, 89 junction lamps, 6140 highway barriers, 2850 median barrier, 3 narrowing signs, 101 junction signs.
+Generates: 42 river segments, 11 lakes, 0 swamp pools; 67 roads (A 27.9 km, B 7.5 km, C 8.3 km), 12 bridges; 2 highways (8.7 km), 2 interchanges, 8 ramps; 0 crossroads, 2 roundabouts; road widths A 7-9 m, B 5-6 m, C 2.5-3.5 m; 269,704 trees, shrubs and plants; 4,280 rocks (810 boulders); 2 towns; 3 villages; 8 farmsteads; 243 building lots (2 fuel stations and services); roadside: 93 guardrails, 963 poles, 94 curve signs, 90 junction lamps, 6337 highway barriers, 2850 median barrier, 5 narrowing signs, 97 junction signs.
 
 Things to try:
 
@@ -205,7 +205,7 @@ Wet-zone lowland hills with a river, coconut groves on the low ground, village h
 
 `Sri_Lankan_Lowlands/Sri_Lankan_Lowlands.terrano`: 2 km map at 512x512, heights -40 to 29 m.
 
-Generates: 14 river segments, 0 lakes, 0 swamp pools; 10 roads (A 3.3 km, B 2.8 km, C 1.5 km), 0 bridges; road widths A 8.25-8.25 m, B 5.25-6 m, C 2.75-3.5 m; 56,580 trees, shrubs and plants.
+Generates: 14 river segments, 0 lakes, 0 swamp pools; 10 roads (A 3.8 km, B 2.3 km, C 1.9 km), 1 bridges; road widths A 8.25-8.25 m, B 5.25-6 m, C 2.75-3.5 m; 56,955 trees, shrubs and plants.
 
 Things to try:
 

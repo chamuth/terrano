@@ -151,6 +151,14 @@ class RoadDetailParams:
     puddle_size: float = 2.5
 
 
+# MeshRoad deck materials: opaque common-content mesh materials, always loaded. The engine's
+# DefaultRoadMaterialTop/Other (the first defaults) render as "NO MATERIAL" in BeamNG 0.40, and the
+# next ones (road1_concrete, concrete_plain) are translucent decal / alpha materials: see-through decks.
+# Exports replace all of those with these.
+BRIDGE_MATERIALS = {"top": "m_asphalt_new_01", "bottom": "ind_concrete", "side": "ind_concrete"}
+LEGACY_BRIDGE_MATERIALS = ("defaultroadmaterialtop", "defaultroadmaterialother", "road1_concrete", "concrete_plain")
+
+
 @dataclass
 class BridgeParams:
     enabled: bool = True
@@ -353,8 +361,29 @@ def taper_widths(road, base, s=None):
         # lies on the parent's centreline; the corners round off at its edge)
         radius, inset = (spec if isinstance(spec, (tuple, list)) else (spec, 0.0)) if spec else (0.0, 0.0)
         if radius and radius > 0:
-            w = w + flare_extra(np.maximum(dist - float(inset), 0.0), float(radius))
+            extra = flare_extra(np.maximum(dist - float(inset), 0.0), float(radius))
+            if inset > 0:
+                # Inside the parent the corners close again towards its centreline: kept at full width
+                # there, the mouth (and the round cap carving and paint end it with) reached metres past
+                # the parent's far edge
+                extra = extra * _smooth01(dist / float(inset))
+            w = w + extra
     return np.maximum(w, 0.0)
+
+
+def _join_sine(road, parent, at_end=True):
+    """|sin| of the angle at which `road` (its end, or its start) meets `parent`, at least 0.4."""
+    pts = road.points if at_end else road.points[::-1]
+    q = pts[-1]
+    s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
+    back = pts[int(np.searchsorted(s, max(s[-1] - 8.0, 0.0)))]
+    app = q - back
+    app = app / max(np.linalg.norm(app), 1e-9)
+    _jp, param = nearest_on_polyline(parent.points, q)
+    k = int(np.clip(np.floor(param), 0, len(parent.points) - 2))
+    t = parent.points[k + 1] - parent.points[k]
+    t = t / max(np.linalg.norm(t), 1e-9)
+    return max(abs(float(t[0] * app[1] - t[1] * app[0])), 0.4)
 
 
 def set_junction_flares(network, classes):
@@ -384,7 +413,8 @@ def set_junction_flares(network, classes):
             if parent.kind == "ring":
                 rr = min(rr, 0.35 * float(parent.meta.get("radius", 18.0)))
             if rr > 0.5:
-                setattr(road, attr, (rr, pp.width / 2.0))
+                # the parent's edge lies half its width / sin(angle) back along an oblique road
+                setattr(road, attr, (rr, pp.width / 2.0 / _join_sine(road, parent, attr == "flare_end")))
 
 
 def road_widths(road, classes):

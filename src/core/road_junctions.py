@@ -34,13 +34,15 @@ ACCEL = 200.0               # m: acceleration lane alongside after the gore
 MERGE_TAPER = 80.0          # m: the acceleration lane narrows into the carriageway
 GORE = 60.0                 # m: the ramp parts from the carriageway (separation 0 -> GORE_GAP)
 GORE_GAP = 3.0              # m of separation at the gore's nose
-CURVE = 120.0               # m (along the highway) of the S-curve between the gore and the crossing road
+# m (along the highway) of the S-curve between the gore and the crossing road: it climbs to the crossing
+# road's bridge approach (~5-10 m above the highway) at the ramp grade; at 120 m the ramps couldn't
+CURVE = 200.0
 SITE_STEP = 100.0           # m between candidate sites
 SITE_END_GAP = 700.0        # m: no interchange this close to a highway's end
 MIN_SITE_RADIUS = 600.0     # m: the highway may not curve tighter than this around a site
 MAX_SITE_GRADE = 0.03       # rise/run of the ground along the highway around a site
 SITE_MAX_RELIEF = 8.0       # m the ground there may stray from that grade (the profile cuts and fills it)
-SITE_SPAN = 480.0           # m either side of s0 the ramps need
+SITE_SPAN = 560.0           # m either side of s0 the ramps need
 
 
 @dataclass
@@ -209,7 +211,9 @@ def build_diamond(hw_index, hw_road, s0, hw, a_params, ip):
     c, _t, n = frame.at([s0])
     c, n = c[0], n[0]
     cross_pts = resample_polyline(np.vstack([c - n * CROSS_HALF, c + n * CROSS_HALF]), 2.0)
-    span = hw.width / 2.0 + hw.shoulder + 2.0
+    # the deck reaches past the highway's shoulder by the abutment the carving lays under its ends
+    # (road_carving.ABUTMENT) and a margin, so the highway's own surface never cuts into the abutments
+    span = hw.width / 2.0 + hw.shoulder + 6.0
     crossing = Road("A", cross_pts, source="interchange")
     crossing.forced_bridges = [(CROSS_HALF - span, CROSS_HALF + span)]
     crossing.height_floor = [(CROSS_HALF - span, CROSS_HALF + span,
@@ -223,7 +227,8 @@ def build_diamond(hw_index, hw_road, s0, hw, a_params, ip):
             r.width = float(ip.ramp_width)
             s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
             # widths by arc length (the profile resamples the points; apply_tapers maps it back)
-            r.meta = dict(info, direction=direction, width_profile=(s.tolist(), np.asarray(widths).tolist()))
+            r.meta = dict(info, direction=direction, width_profile=(s.tolist(), np.asarray(widths).tolist()),
+                          max_grade=float(ip.ramp_grade))
             # the barrier along the ramp starts once the ramp has its full width (over the taper the
             # highway's own barrier stays) and stops where it meets the crossing road
             end_len = float(np.sum(np.linalg.norm(np.diff(pts, axis=0), axis=1)))
@@ -274,9 +279,13 @@ def add_overpasses(roads, over_index, under_index, under_width, ip):
     """Where road `over_index` crosses road `under_index` (two highways), the first bridges the second:
     a forced span and a height floor clearing it. Returns the number of crossings."""
     over, under = roads[over_index], roads[under_index]
+    fo, fu = Frame(over.points), Frame(under.points)
     hits = _segment_crossings(np.asarray(over.points), np.asarray(under.points))
-    for s_over, _s_under, _p in hits:
-        half = under_width / 2.0 + 6.0
+    for s_over, s_under, _p in hits:
+        # clear of the lower road's surface and shoulder plus the abutments, measured across it: an
+        # oblique crossing needs a longer span along the upper road
+        sin_a = abs(float(np.cross(fo.at([s_over])[1][0], fu.at([s_under])[1][0])))
+        half = (under_width / 2.0 + 7.5) / max(sin_a, 0.35)
         over.forced_bridges.append((s_over - half, s_over + half))
         over.height_floor.append((s_over - half, s_over + half, ("over", under_index, ip.clearance + ip.deck_depth)))
     return len(hits)

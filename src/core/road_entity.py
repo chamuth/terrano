@@ -6,7 +6,7 @@ import numpy as np
 from src.core.backend import to_cpu, to_device
 from src.core.scene import Entity, EntityType
 from src.core.roads import (ROAD_CLASSES, RoadClassParams, EarthworkParams, BridgeParams, RoadDetailParams,
-                            RoadNetwork, Road, assign_widths, apply_tapers, set_transition_tapers,
+                            BRIDGE_MATERIALS, RoadNetwork, Road, assign_widths, apply_tapers, set_transition_tapers,
                             set_junction_flares)
 from src.core.road_generation import generate_layout, compute_profiles
 from src.core.road_carving import carve_roads
@@ -28,7 +28,7 @@ CLASS_DEFAULTS = {
                dirt_edge="ECA_road_edge_dirt", edge_width=2.0, unpaved=False,
                terrain="Asphalt", lanes=2, centre="None", edges=True, speed=110.0, wear=0.3,
                min_radius=400.0, corner=0.0, taper=250.0, lane_width=3.5, hard=3.0, inner=0.75, median=3.5,
-               median_material=""),
+               median_material="road_asphalt_2lane_west_coast_usa"),
     # Surface decals are full-coverage textures; the overlays add lane wear / tyre tracks on top
     # (AsphaltRoad_variation_* alone are ~10% opaque overlays meant for terrain-painted asphalt).
     "A": dict(count=4, through=2, width=8.0, width_var=15.0, shoulder=1.5, grade=6.0, straightness=0.9,
@@ -194,11 +194,11 @@ class RoadNetworkEntity(Entity):
         self.define_property("Bridge Water Clearance", float, b.water_clearance, 0.0, 50.0, group=g)
         # Export-only (BeamNG MeshRoad deck)
         self.define_property("Bridge Deck Depth", float, b.deck_depth, 0.1, 10.0, group=g, affects_output=False)
-        self.define_property("Bridge Top Material", str, "DefaultRoadMaterialTop", group=g, affects_output=False,
+        self.define_property("Bridge Top Material", str, BRIDGE_MATERIALS["top"], group=g, affects_output=False,
                              resource="material")
-        self.define_property("Bridge Bottom Material", str, "DefaultRoadMaterialOther", group=g,
+        self.define_property("Bridge Bottom Material", str, BRIDGE_MATERIALS["bottom"], group=g,
                              affects_output=False, resource="material")
-        self.define_property("Bridge Side Material", str, "DefaultRoadMaterialOther", group=g,
+        self.define_property("Bridge Side Material", str, BRIDGE_MATERIALS["side"], group=g,
                              affects_output=False, resource="material")
 
         # Export-only (BeamNG DecalRoad line markings)
@@ -213,8 +213,8 @@ class RoadNetworkEntity(Entity):
         # A line across the approach lane where a marked road meets another (empty: none)
         self.define_property("Give-way Line Material", str, "m_line_white", group=g, affects_output=False,
                              resource="decal_material")
-        # Chevrons over the wedge where an interchange ramp parts from (or joins) the highway
-        self.define_property("Gore Material", str, "italy_road_markings_zebra_diagonal", group=g,
+        # Chevron bars in the wedge where an interchange ramp parts from (or joins) the highway
+        self.define_property("Gore Material", str, "m_line_white", group=g,
                              affects_output=False, resource="decal_material")
         # Dirt tracked onto paved roads where an unpaved road joins them
         self.define_property("Junction Dirt Material", str, "dirt_road_flows", group=g, affects_output=False,

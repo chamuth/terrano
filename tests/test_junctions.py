@@ -47,10 +47,17 @@ class TestTJunctions(unittest.TestCase):
         for r in kids:
             radius, inset = r.flare_end
             self.assertAlmostEqual(radius, self.classes[r.cls].corner_radius)
-            self.assertAlmostEqual(r.widths[-1], r.width + 2 * radius, places=3)
             # the corners start at the parent's edge
             s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(r.points, axis=0), axis=1))])
             back = s[-1] - s
+            k = int(np.argmax(r.widths))
+            self.assertAlmostEqual(float(r.widths[k]), r.width + 2 * radius, delta=1.0)
+            self.assertAlmostEqual(float(back[k]), inset, delta=1.5)
+            # and close again inside the parent: the end on its centreline is the road's own width, so
+            # the mouth (and the round cap carving ends it with) stays off the parent's far side
+            self.assertAlmostEqual(r.widths[-1], r.width, places=3)
+            pp = self.net.roads[r.join_road]
+            self.assertLessEqual(r.widths[-1] / 2.0, pp.width / 2.0 + 0.01)
             self.assertAlmostEqual(float(np.interp(inset + radius + 1.0, back[::-1], r.widths[::-1])), r.width,
                                    places=3)
             # the carved surface covers the corners
@@ -59,7 +66,7 @@ class TestTJunctions(unittest.TestCase):
             q = r.points[np.searchsorted(-back, -(inset + 1.0))]
             t = r.points[-1] - r.points[-6]
             n = np.array([-t[1], t[0]]) / np.linalg.norm(t)
-            corner = q + n * (r.width / 2.0 + 0.6 * radius)
+            corner = q + n * (r.width / 2.0 + 0.4 * radius)     # inside the fillet 1 m from the edge
             c, rr = np.rint((corner + SIZE / 2) / px).astype(int)
             self.assertGreater(int(m[rr, c]), 100)
 
@@ -91,6 +98,25 @@ class TestTJunctions(unittest.TestCase):
         kids = [r for r in self.net.roads if r.join_road is not None and r.join_kind == "T"]
         # two warnings on the A road per side road, one per direction (slots 0/1)
         self.assertEqual(int(np.sum(signs.variant <= 1)), 2 * len(kids))
+
+    def test_junction_lamps_off_the_mouths(self):
+        assert_lamps_clear(self, self.carved, self.ent, SIZE)
+
+
+def assert_lamps_clear(test, carved, ent, size):
+    """Lamps beside a junction stood in flared mouths and on ramps starting beside it, on the asphalt:
+    they keep clear of every road's surface and shoulder by its own per-sample widths."""
+    net, classes = ent.network, ent.class_params()
+    res = place_roadside(carved, size, [ent], RoadsideEntity().category_params())
+    lamps = res.categories["Junction Lamps"]
+    test.assertGreater(len(lamps.xz), 0)
+    for q in lamps.xz:
+        for r in net.roads:
+            p = road_params(r, classes)
+            w = r.widths if r.widths is not None else np.full(len(r.points), p.width)
+            d = np.linalg.norm(r.points - q, axis=1)
+            k = int(np.argmin(d))
+            test.assertGreater(float(d[k] - w[k] / 2.0 - p.shoulder), 0.3, (q, r.cls, r.kind))
 
 
 class TestCrossroads(unittest.TestCase):

@@ -17,6 +17,8 @@ Layout (2D):
 Profiles (heights): terrain sampled along each road, Gaussian-smoothed, clamped to the
 class's max grade, with junction ends pinned to the parent road's height.
 """
+from dataclasses import replace
+
 import numpy as np
 from scipy import ndimage as sp_ndimage
 from scipy.sparse import csr_matrix
@@ -497,7 +499,10 @@ def _attach(net, road, cont, classes, free_start=False, source="auto"):
             k = _prefix(owner.points, seam)
             head = _finish_geometry(np.vstack([road.points[:-1], owner.points[:k]]), params, net.grid)
             pts = np.vstack([head, owner.points[k:]])
-            net.replace_road(j, Road(cls, pts, source="settlement", join_road=owner.join_road))
+            # the far end keeps its junction, a continuation included (losing join_kind made it a T at
+            # the dead end of the road it carries on: a flared mouth into empty ground)
+            net.replace_road(j, Road(cls, pts, source="settlement", join_road=owner.join_road,
+                                     join_kind=owner.join_kind))
             if not free_start:
                 cont.start.discard(j)
             return j
@@ -507,7 +512,8 @@ def _attach(net, road, cont, classes, free_start=False, source="auto"):
             tail = _finish_geometry(np.vstack([owner.points[len(owner.points) - k:], road.points[::-1][1:]]),
                                     params, net.grid)
             pts = np.vstack([owner.points[:len(owner.points) - k], tail])
-            net.replace_road(j, Road(cls, pts, source="settlement", join_road=None))
+            net.replace_road(j, Road(cls, pts, source="settlement", join_road=None,
+                                     start_join=owner.start_join, start_kind=owner.start_kind))
             cont.end.discard(j)
             if free_start:
                 cont.end.add(j)
@@ -1514,12 +1520,14 @@ def _separate_legs(road, params, others=(), iterations=80):
     return moved
 
 
-def _merge_junction(pts, h, parent, params, pparams, max_dh, px=0.0, sigma=0.0, spans=()):
+def _merge_junction(pts, h, parent, params, pparams, max_dh, px=0.0, sigma=0.0, spans=(), keep_first=False):
     """
     The last samples of a joining road that lie on its parent's surface (within its half width and
     shoulder) take the parent's height there, and the profile before them is grade-limited towards
     the first of them. Pinning only the very end left the junction mouth up to the grade limit
     times its length off the parent, which the parent's stamp then cut into a step.
+    keep_first: the first sample is pinned too (the road's other end joins a road as well): the
+    grade limit then works within both pins instead of moving the first one.
     """
     from scipy.spatial import cKDTree
     if parent.heights is None or len(parent.points) < 2 or len(pts) < 3:
@@ -1543,11 +1551,14 @@ def _merge_junction(pts, h, parent, params, pparams, max_dh, px=0.0, sigma=0.0, 
     # Ease the approach onto the parent's surface over ~3 smoothing lengths (a smoothstep, no
     # corner); the clamp only acts if that would be steeper than the max grade
     span = max(int(round(3.0 * sigma)), 3)
+    first = float(h[0])
+    if keep_first:
+        span = max(min(span, t // 2), 1)      # the ease must not reach the other pinned end
     idx = np.arange(t + 1)
     x = np.clip((idx - (t - span)) / span, 0.0, 1.0)
     h[:t + 1] += (merged[0] - h[t]) * x * x * (3.0 - 2.0 * x)
     h[t:] = merged
-    h[:t + 1] = _clamp_grade(h[:t + 1], max_dh[:t], pin_end=h[t])
+    h[:t + 1] = _clamp_pins(h[:t + 1], max_dh[:t], pin_start=first if keep_first else None, pin_end=h[t])
     return h
 
 
@@ -1751,6 +1762,9 @@ def _floor_value(spec, pts, network, classes):
 def _profile_one(road, network, hm, n, size, ds, classes, max_deviation, bridge, wl):
     """Resample one road and compute its heights and bridge spans (in place)."""
     params = road_params(road, classes)
+    grade = (road.meta or {}).get("max_grade")
+    if grade:               # designed roads with their own grade limit (interchange ramps)
+        params = replace(params, max_grade=float(grade))
     if road.kind == "ring":
         # A roundabout: a closed loop on a level plateau (the approaches pin to it)
         pts = resample_polyline(road.points, ds)
@@ -1802,7 +1816,9 @@ def _profile_one(road, network, hm, n, size, ds, classes, max_deviation, bridge,
                               road.start_join is not None)
     # Spans the layout asked for (overpasses), merged with the found ones
     for s0, s1 in getattr(road, "forced_bridges", None) or []:
-        a, b = int(np.searchsorted(s, s0)), int(np.searchsorted(s, s1))
+        # the samples at or just outside [s0, s1] (tolerant of rounding in the arc lengths)
+        a = int(np.searchsorted(s, s0 + 1e-6, side="right")) - 1
+        b = int(np.searchsorted(s, s1 - 1e-6))
         a, b = max(1, a), min(len(pts) - 2, b)
         if b > a:
             spans.append((a, b))
@@ -1874,11 +1890,13 @@ def _profile_one(road, network, hm, n, size, ds, classes, max_deviation, bridge,
     if road.join_road is not None and network.roads[road.join_road].heights is not None:
         h = _merge_junction(pts, h, network.roads[road.join_road], params, road_params(
             network.roads[road.join_road], classes), max_dh, size / (n - 1),
-            params.profile_smoothing / ds, road.bridges)
+            params.profile_smoothing / ds, road.bridges,
+            keep_first=road.start_join is not None and network.roads[road.start_join].heights is not None)
     if road.start_join is not None and network.roads[road.start_join].heights is not None:
         h = _merge_junction(pts[::-1], h[::-1], network.roads[road.start_join], params, road_params(
             network.roads[road.start_join], classes), max_dh[::-1], size / (n - 1),
-            params.profile_smoothing / ds, road.bridges)[::-1]
+            params.profile_smoothing / ds, road.bridges,
+            keep_first=road.join_road is not None and network.roads[road.join_road].heights is not None)[::-1]
     road.heights = np.ascontiguousarray(h)
 
 
