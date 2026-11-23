@@ -94,6 +94,7 @@ def terrain(size, resolution="512", base=0.0):
 # ---------------------------------------------------------------------------
 
 EXAMPLES = []
+LOCAL_ONLY = set()     # examples built locally but left out of the README
 
 
 def example(title, blurb, tips):
@@ -648,167 +649,13 @@ def Sri_Lankan_Lowlands():
     return root
 
 
-# Granite inselbergs of the dry zone (name, x, z, core diameter, falloff, height m, seed): each is a soft
-# circle mask holding a raise and ridged noise for the exfoliating rock
-DRY_ZONE_ROCKS = [("Elephant Rock", -650, -520, 60, 170, 75, 1), ("Gal Amuna", 820, -900, 120, 260, 140, 2),
-                  ("Kota Gala", 980, 640, 40, 200, 95, 3), ("Kuda Gala", -1050, 820, 30, 150, 60, 4),
-                  ("Ali Gala", 150, 1150, 20, 120, 45, 5), ("Gal Wala", -200, 150, 10, 80, 25, 6)]
-# Tanks (wewa), the old irrigation reservoirs: shallow basins the Water node fills
-DRY_ZONE_TANKS = [("Maha Wewa", -380, 230, 300, 160, 4.0), ("Buthawa Wewa", 520, 260, 220, 140, 3.5),
-                  ("Kotiyagala Wewa", -950, -250, 160, 120, 3.0)]
-
-
-def _circle(name, x, z, core, falloff, children):
-    return mask(name, {"Type": "Primitive", "Primitive Shape": "Circle", "Size": float(core),
-                       "Falloff": float(falloff), "X": float(x), "Y": float(z)}, children)
-
-
-@example("Sri Lankan Dry Zone (safari)",
-         "A dry-zone national park in the style of Yala and Wilpattu: flat scrub plains broken by granite "
-         "inselbergs, old irrigation tanks with drowned trees standing in them, grassy villus (seasonal "
-         "marsh pools), a river lined with Kumbuk, and red laterite jeep tracks with muddy wallows where "
-         "they dip. The forest is the dry-zone mosaic: Palu, Weera, satinwood and wood apple, with neem and "
-         "golden shower in the open and thorny Andara scrub on the plains. These trees are made with the "
-         "Tree Editor and saved in the project; shrubs and plants come from jungle_rock_island. The 11 terrain "
-         "materials are imported from photo-scanned ground textures (ambientCG, Poly Haven, Poliigon) by "
-         "`examples/dry_zone_materials.py`.",
-         ["The inselbergs are soft circle masks (Primitive, Falloff) holding a raise and ridged noise: move "
-          "one with its X / Y, or change Size (the flat core) and Falloff (the flanks).",
-          "The tanks are circle masks lowering the ground a few metres; the Water node fills them. Drowned "
-          "Trees comes before the Water node (Foliage keeps clear of earlier water only), so its dead trees "
-          "stand in the tanks.",
-          "Jeep Tracks: the C class has no Decal Material, so the tracks show the red laterite painted "
-          "under them (C Terrain Material dz_red_earth) with tyre tracks over it; C Mud % turns the dips "
-          "into rutted wallows painted with dz_muddy_track.",
-          "Bridges are off: the tracks cross the river and villus on low causeways.",
-          "Ground Cover: the dz_* materials are under Project in the Asset Browser. Select a layer and press "
-          "Solo to see where it paints: villu grass on the tank shores, leaf litter under the forest, red "
-          "earth patches on the open plains, rubble and granite on the inselbergs.",
-          "File > Tree Editor: dz_palu, dz_weera, dz_burutha, dz_divul, dz_andara and dz_dead, plus Kumbuk, "
-          "neem and golden shower from the Sri Lankan Lowlands set."])
-def Sri_Lankan_Dry_Zone():
-    import dry_zone_materials
-    import dry_zone_trees
-    folder = os.path.join(HERE, "Sri_Lankan_Dry_Zone")
-    print("    importing terrain materials")
-    dry_zone_materials.import_all(folder, progress=None)
-    print("    building trees")
-    dry_zone_trees.build_all(folder)
-
-    root = terrain(3000, resolution="1024")
-    # Plains falling gently towards the coast (south-west), so they drain and only the tanks hold water
-    root.add_child(gen("Fall to the Coast", {"Type": "Pattern", "Pattern Type": "Linear Ramp",
-                                             "Pattern Direction": 225.0, "Amplitude": 22.0}))
-    root.add_child(gen("Plains", {"Type": "Perlin Noise", "Scale": 900.0, "Amplitude": 7.0, "Octaves": 4,
-                                  "Seed": 31}))
-    for name, x, z, core, falloff, height, seed in DRY_ZONE_ROCKS:
-        root.add_child(_circle(name, x, z, core, falloff, [
-            gen("Dome", {"Type": "Constant", "Height Offset": float(height)}),
-            gen("Exfoliation", {"Type": "Perlin Noise", "Perlin Style": "Ridged", "Scale": 90.0, "Octaves": 4,
-                                "Amplitude": height * 0.18, "Seed": 900 + seed})]))
-    for name, x, z, core, falloff, depth in DRY_ZONE_TANKS:
-        root.add_child(_circle(name, x, z, core, falloff,
-                               [gen("Tank Bed", {"Type": "Constant", "Height Offset": -depth})]))
-    root.add_child(flt("Weathering", {"Type": "Thermal", "Talus Angle": 50.0}))
-    root.add_child(gen("Swells", {"Type": "Simplex Noise", "Scale": 200.0, "Amplitude": 2.0, "Seed": 32}))
-    root.add_child(flt("Erosion", {"Type": "Erosion", "Talus Angle": 40.0, "Sediment Fill": 0.0}))
-    # Dead trees in the low, wet ground: before the Water node, so they stand in the tanks and villus
-    root.add_child(P(named(FoliageEntity(), "Drowned Trees"),
-                     {"Seed": 41, "Forest Coverage %": 0.0, "Canopy Item Types": "dz_dead",
-                      "Canopy Habitat": "Anywhere", "Canopy Density /ha": 4.0, "Canopy Spacing": 14.0,
-                      "Canopy Max Height %": 4.0, "Canopy Moisture Preference": 1.0, "Canopy Scale Min": 0.7,
-                      "Canopy Scale Max": 1.2, "Small Trees Enabled": False, "Shrubs Enabled": False,
-                      "Clutter Enabled": False, "Rocks Enabled": False}))
-    root.add_child(P(named(WaterEntity(), "River & Tanks"),
-                     {"Min Catchment (km2)": 0.5, "Lake Min Area (ha)": 3.0, "Lake Min Depth": 1.5,
-                      "Max Width": 14.0, "Swamps": True, "Swamp Coverage %": 5.0, "Swamp Scale": 500.0,
-                      "Lake Color": "#7a6040"}))
-    red_track = {"Unpaved": True, "Decal Material": "", "Overlay Material": "dirt_tiretracks",
-                 "Grass Edge Material": "dirt_road_edge_grassy_d", "Dirt Edge Material": "", "Lanes": 0,
-                 "Centre Line": "None", "Edge Lines": False, "Ditch Depth": 0.0}
-    roads = {"Seed": 12, "Routing Resolution": "512", "Bridges": False, "Water Crossing Cost": 12.0, "Max Cut/Fill": 1.5, "Camber %": 0.0,
-             "Max Earthwork Width": 10.0, "Fill Slope": 0.8, "Mud Terrain Material": "dz_muddy_track",
-             "A Enabled": False, "Puddles /km": 14.0}
-    # park roads: wide orange gravel, gently graded; jeep tracks: narrow red earth following the ground
-    roads.update({f"B {k}": v for k, v in red_track.items()})
-    roads.update({"B Count": 2, "B Width": 5.0, "B Shoulder": 0.5, "B Max Grade %": 12.0,
-                  "B Profile Smoothing": 15.0, "B Terrain Material": "dz_park_road", "B Speed Limit": 40.0})
-    roads.update({f"C {k}": v for k, v in red_track.items()})
-    roads.update({"C Count": 16, "C Width": 3.0, "C Shoulder": 0.2, "C Max Grade %": 20.0,
-                  "C Straightness": 0.1, "C Profile Smoothing": 2.0, "C Terrain Material": "dz_red_earth",
-                  "C Speed Limit": 25.0, "C Wear": 1.5, "C Mud %": 15.0, "C Mud Length": 30.0,
-                  "C Rut Depth": 0.3, "C Mud Puddles /km": 5.0})
-    root.add_child(P(named(RoadNetworkEntity(), "Jeep Tracks"), roads))
-    # Forest mosaic: Palu-dominated patches with Weera under them, satinwood and wood apple; Andara scrub
-    root.add_child(P(named(FoliageEntity(), "Dry Zone Forest"),
-                     {"Seed": 42, "Forest Coverage %": 40.0, "Patch Scale": 300.0, "Road Clearance": 1.0,
-                      "Water Clearance": 6.0,
-                      "Canopy Item Types": "dz_palu, dz_palu, dz_palu, dz_burutha, dz_divul, sl_kohomba",
-                      "Canopy Density /ha": 55.0, "Canopy Spacing": 9.0, "Canopy Scale Min": 0.75,
-                      "Canopy Scale Max": 1.2,
-                      "Small Trees Item Types": "dz_weera, dz_weera, dz_divul, dz_burutha",
-                      "Small Trees Density /ha": 90.0, "Small Trees Scale Min": 0.6, "Small Trees Scale Max": 1.1,
-                      "Shrubs Item Types": "dz_andara, tro_bush_small, tro_bush_2_small, tro_bush_huge, "
-                                           "tro_tree_1_bush_large",
-                      "Shrubs Density /ha": 120.0, "Shrubs Scale Min": 0.6, "Shrubs Scale Max": 1.2,
-                      "Clutter Item Types": "tropical_plant_02_a, tropical_plant_02_b, tro_bush_2_tiny, "
-                                            "tro_bush_2_tiny_b, deadbranch_01, deadbranch_02, deadbranch_03",
-                      "Rocks Habitat": "Rocky", "Rocks Density /ha": 60.0, "Rocks Boulder %": 40.0,
-                      "Rocks Boulder Spacing": 10.0, "Rocks Min Slope": 18.0, "Rocks Cliff Reach": 25.0,
-                      "Rocks Scatter %": 2.0, "Rocks Scale Min": 0.7, "Rocks Scale Max": 1.8,
-                      "Rocks Align to Slope": 0.5,
-                      "Rocks Boulder Types": "pac_rock_large_1, pac_rock_large_2, pac_rock_large_3, "
-                                             "pac_rock_large_4, rock_01_a_large_a, rock_01_a_large_b, "
-                                             "rock_01_a_large_c, eca_rock_big_wide",
-                      "Rocks Item Types": "pac_rock_medium_1, pac_rock_medium_2, pac_rock_medium_flat, "
-                                          "pac_rock_small_1, pac_rock_small_3, rock_01_a_small_a, "
-                                          "rock_01_a_small_b, eca_rock_small_2"}))
-    # Ground before the plains scrub and river trees: "Under Forest" means the dry-zone forest's patches
-    gc = named(GroundCoverEntity().ensure_layers(), "Dry Zone Ground")
-    layers = {  # (material, preview colour, grass, extra settings) bottom to top
-        1: ("dz_savanna", "#6e6c3a", "italy/long_grass_green_distant, italy/small_grass_green_close", {}),
-        2: ("dz_scrub", "#6a5434", "italy/long_dry_grass_distant, italy/long_grass_green_distant",
-            {"Coverage %": 35.0, "Noise Scale": 350.0, "Moisture Max": 0.6, "Blend": 0.7}),
-        3: ("dz_red_earth", "#a0603a", "", {"Coverage %": 14.0, "Noise Scale": 110.0, "Slope Max": 10.0,
-                                            "Forest": "Outside Forest", "Blend": 0.6}),
-        4: ("dz_sand", "#b8946a", "", {"Erosion Map": "Deposition", "Erosion Min": 0.15, "Slope Max": 8.0}),
-        5: ("dz_leaf_litter", "#4a3a2c", "", {"Forest": "Under Forest",
-                                              "Decals": "nat_decals_fallen_leaves_01_decal", "Decals /ha": 20.0,
-                                              "Decal Size": 4.0}),
-        6: ("dz_villu_grass", "#5e6a30", "italy/small_grass_green_close, italy/long_grass_green_distant",
-            {"Water": "Shore", "Slope Max": 10.0, "Coverage %": 75.0, "Noise Scale": 40.0, "Blend": 0.8}),
-        7: ("dz_rubble", "#6a6660", "", {"Slope Min": 22.0, "Erosion Map": "Debris", "Erosion Min": 0.03}),
-        8: ("dz_granite", "#646a70", "", {"Slope Min": 34.0}),
-    }
-    for i, (mat, color, grass, extra) in layers.items():
-        P(gc, {f"L{i} Material": mat, f"L{i} Preview Color": color, f"L{i} Grass": grass})
-        # reset the default preset's filters and decals: only this layer's own settings apply
-        for key, _t, default, *_rest in LAYER_FIELDS:
-            if key not in ("Enabled", "Material", "Preview Color", "Grass", "Grass Density"):
-                gc.set_property(f"L{i} {key}", default({}))
-        P(gc, {f"L{i} {k}": v for k, v in extra.items()})
-    P(gc, {"Shore Width": 35.0, "Underwater Material": "dz_tank_mud", "Underwater Preview Color": "#4a4034"})
-    root.add_child(gc)
-    # The open plains: thorny Andara, lone golden shower, neem and Palu
-    root.add_child(P(named(FoliageEntity(), "Plains Scrub"),
-                     {"Seed": 43, "Forest Coverage %": 45.0, "Patch Scale": 120.0, "Road Clearance": 1.0,
-                      "Canopy Item Types": "sl_ehela, sl_kohomba, dz_palu", "Canopy Habitat": "Open",
-                      "Canopy Density /ha": 1.5, "Canopy Spacing": 25.0,
-                      "Small Trees Item Types": "dz_weera, dz_andara", "Small Trees Habitat": "Edge",
-                      "Small Trees Density /ha": 10.0,
-                      "Shrubs Item Types": "dz_andara, dz_andara, tro_bush_2_small, tro_bush_small",
-                      "Shrubs Habitat": "Edge + Open", "Shrubs Density /ha": 70.0, "Shrubs Spacing": 3.5,
-                      # tussocks of tall grass between the bushes
-                      "Clutter Item Types": "grassclump_large",
-                      "Clutter Habitat": "Anywhere", "Clutter Density /ha": 60.0, "Rocks Enabled": False}))
-    banks = P(named(FoliageEntity(), "Kumbuk Banks"),
-              {"Seed": 44, "Forest Coverage %": 0.0, "Canopy Item Types": "sl_kumbuk",
-               "Canopy Density /ha": 45.0, "Canopy Spacing": 10.0, "Canopy Habitat": "Anywhere",
-               "Small Trees Item Types": "dz_weera", "Small Trees Density /ha": 30.0,
-               "Small Trees Habitat": "Anywhere", "Clutter Enabled": False, "Rocks Enabled": False})
-    root.add_child(mask("River Banks", {"Type": "Feature", "Feature Type": "Water"}, [banks]))
-
-    return root
+# Examples kept out of the repository (their assets can't be published) live in local files that
+# register themselves here; LOCAL_ONLY keeps them out of the README.
+for _local in ["dry_zone_example.py"]:
+    _path = os.path.join(HERE, _local)
+    if os.path.exists(_path):
+        with open(_path, encoding="utf-8") as _f:
+            exec(compile(_f.read(), _path, "exec"), globals())
 
 
 # ---------------------------------------------------------------------------
@@ -896,7 +743,8 @@ def write_readme(results):
              "`python examples/build_examples.py` from the repo root.", ""]
     by_key = {r["key"]: r for r in results}
     for key, title, blurb, tips, _fn in EXAMPLES:
-        lines += readme_section(by_key[key], title, blurb, tips)
+        if key not in LOCAL_ONLY:
+            lines += readme_section(by_key[key], title, blurb, tips)
     with open(os.path.join(HERE, "README.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
 
@@ -919,7 +767,7 @@ def update_readme(results):
     sections = {p.split("\n", 1)[0].strip(): "## " + p.rstrip("\n") + "\n" for p in parts}
     by_key = {r["key"]: r for r in results}
     for key, title, blurb, tips, _fn in EXAMPLES:
-        if key in by_key:
+        if key in by_key and key not in LOCAL_ONLY:
             sections[title] = "\n".join(readme_section(by_key[key], title, blurb, tips))
     titles = [e[1] for e in EXAMPLES]
     order = [t for t in titles if t in sections] + [t for t in sections if t not in titles]
