@@ -1,0 +1,92 @@
+{
+  "trn_sl_tabebuia_sl98d5_bark": {
+    "name": "trn_sl_tabebuia_sl98d5_bark",
+    "mapTo": "trn_sl_tabebuia_sl98d5_bark",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_b.color.png",
+        "normalMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_nm.normal.png",
+        "roughnessMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_r.data.png",
+        "ambientOcclusionMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_ao.data.png",
+        "baseColorFactor": [
+          0.6039,
+          0.5804,
+          0.549,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "annotation": "NATURE",
+    "groundType": "WOOD",
+    "version": 1.5,
+    "persistentId": "067e03e9-0577-59d5-bd35-7104d863fe15"
+  },
+  "trn_sl_tabebuia_sl98d5_flowers": {
+    "name": "trn_sl_tabebuia_sl98d5_flowers",
+    "mapTo": "trn_sl_tabebuia_sl98d5_flowers",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/sl_tabebuia/flowers_b.color.png",
+        "opacityMap": "/terrano_project/textures/terrano_trees/sl_tabebuia/flowers_o.data.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/sl_tabebuia/flowers_nm.normal.png",
+        "baseColorFactor": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 110,
+    "alphaTest": true,
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "translucentBlendOp": "None",
+    "annotation": "NATURE",
+    "groundType": "LEAVES_THIN",
+    "version": 1.5,
+    "persistentId": "41e9fae4-5900-549c-b123-4e124786149d"
+  },
+  "trn_sl_tabebuia_sl98d5_leaves": {
+    "name": "trn_sl_tabebuia_sl98d5_leaves",
+    "mapTo": "trn_sl_tabebuia_sl98d5_leaves",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/terrano_project/textures/terrano_trees/sl_tabebuia/leaves_b.color.png",
+        "opacityMap": "/terrano_project/textures/terrano_trees/sl_tabebuia/leaves_o.data.png",
+        "normalMap": "/terrano_project/textures/terrano_trees/sl_tabebuia/leaves_nm.normal.png",
+        "baseColorFactor": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 110,
+    "alphaTest": true,
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "translucentBlendOp": "None",
+    "annotation": "NATURE",
+    "groundType": "LEAVES_THIN",
+    "version": 1.5,
+    "persistentId": "2207f0e1-b43b-54cb-8de2-9369e88e0ebf"
+  }
+}

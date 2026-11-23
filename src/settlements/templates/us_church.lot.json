@@ -1,0 +1,27 @@
+{
+ "name": "us_church",
+ "roles": [
+  "landmark",
+  "core"
+ ],
+ "objects": [
+  {
+   "shape": "/levels/east_coast_usa/art/shapes/buildings/eca_bld_church_a.dae",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "front": "-y"
+  }
+ ],
+ "pad": {
+  "margin": 4.0
+ },
+ "footprint": [
+  -5.2,
+  -8.2,
+  5.2,
+  10.4
+ ]
+}

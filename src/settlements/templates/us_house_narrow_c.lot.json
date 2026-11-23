@@ -1,0 +1,32 @@
+{
+ "name": "us_house_narrow_c",
+ "roles": [
+  "house"
+ ],
+ "objects": [
+  {
+   "shape": "/levels/east_coast_usa/art/shapes/buildings/eca_bld_house_05_c.dae",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "front": "-y"
+  }
+ ],
+ "pad": {
+  "margin": 2.0
+ },
+ "driveways": [
+  {
+   "x": "right",
+   "width": 3.0
+  }
+ ],
+ "footprint": [
+  -3.94,
+  -8.7,
+  3.66,
+  9.1
+ ]
+}
