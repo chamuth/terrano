@@ -3,8 +3,9 @@ title: The interface
 description: The panels, views, menus and keyboard shortcuts of the Terrano editor.
 ---
 
-Every panel is a dock: drag it by its title to rearrange the window, and use **Window** to show hidden
-panels or save layouts.
+The 3D Scene and 2D Heightmap fill the middle of the window, side by side; drag the bar between them to
+resize them. Every other panel is a dock: drag it by its title to rearrange the window. Use **Window** to
+show or hide the views and panels, save layouts, or reset the layout.
 
 ## Panels
 
