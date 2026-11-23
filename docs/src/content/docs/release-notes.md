@@ -5,6 +5,13 @@ description: What changed in each Terrano release.
 
 Downloads for every version are on the [GitHub releases page](https://github.com/chamuth/terrano/releases).
 
+## 0.1.2
+
+New builds, made in minutes instead of over half an hour.
+
+- **Downloads:** the program's libraries now sit in an `_internal` folder next to `terrano.exe`, and the Windows download is about 40 MB smaller. Unzip into a new folder rather than over an older version.
+- **New:** `terrano --self-test report.txt` checks an installation without opening a window (libraries, GPU or CPU backend, OpenGL) and writes a report to attach to bug reports.
+
 ## 0.1.1
 
 A bug-fix release.

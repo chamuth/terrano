@@ -18,7 +18,7 @@ Terrano is licensed under the GNU General Public License v3.0 (see `LICENSE`). T
 | NVIDIA CUDA runtime and NVRTC (GPU builds) | 12.9 | NVIDIA CUDA Toolkit EULA (redistributable components) | https://docs.nvidia.com/cuda/eula/ |
 | Python runtime | 3.13 | PSF License | https://www.python.org/ |
 
-The executables are compiled with [Nuitka](https://nuitka.net/) (AGPL-3.0), which also includes its runtime support code in the build. The AGPL-3.0 allows combining that code with GPL-3.0 software (section 13).
+The executables are built with [PyInstaller](https://pyinstaller.org/), whose bootloader (the `terrano` executable itself) is GPL-2.0-or-later with an exception that allows distributing it with programs under any licence.
 
 ## GT7 tone mapping
 
