@@ -64,6 +64,9 @@ def self_test(report_path=None):
         else:
             lines.append(f"opengl: {ctx.info['GL_RENDERER']}")
             ctx.release()
+        # The Real preview's ambient sound (an output device is optional, the modules are not)
+        from PyQt6 import QtMultimedia, QtSpatialAudio  # noqa: F401
+        lines.append("audio: QtMultimedia + QtSpatialAudio")
     except Exception:
         ok = False
         lines.append(traceback.format_exc())

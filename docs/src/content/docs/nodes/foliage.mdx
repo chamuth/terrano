@@ -12,6 +12,9 @@ Scatters trees, shrubs, rocks and forest-floor plants in five tiers: Canopy, Sma
 and Clutter. Placement follows forest patches, moisture, slope, height, sun exposure and the terrain
 materials painted by earlier Ground Cover nodes, and keeps clear of roads, water and buildings.
 
+A tier with a **Row Spacing** plants in rows along the contours instead of scattering (tea estates,
+vineyards, terrace hedges), each instance turned along its row.
+
 Foliage doesn't change the terrain, so editing it never regenerates anything after it. **Item Types**
 picks the BeamNG forest items (including your own trees from the [Tree Editor](/tree-editor/overview/)).
 
@@ -56,6 +59,8 @@ In the Inspector, hover a setting for its range and default, and right-click its
 | **Canopy Aspect Preference** | number | -0.3 | -1 – 1 |  |
 | **Canopy Ground Materials** | asset list | — | terrain material |  |
 | **Canopy Types by Material** | text | — |  | _Export only._ |
+| **Canopy Row Spacing** | number | 0 | 0 – 50 | Plants this tier in rows along the contours, about this far apart (m), each instance turned along its row (the model's +X axis), like tea or terrace hedges. Where the slope steepens every other row ends, and where it flattens new rows start between them. Spacing is then the distance along a row, and Density /ha up to about 7000 / (Spacing x Row Spacing) fills the rows. 0 scatters as usual. |
+| **Canopy Row Width** | number | 0.5 | 0.05 – 10 | How far (m) instances may stray from the middle of their row. |
 | **Canopy Item Types** | asset list | tree_douglasfir_large_a, tree_douglasfir_large_b, tree_douglasfir_large_c, tree_douglasfir_large_d | forest item | _Export only._ |
 
 ## Small Trees
@@ -79,6 +84,8 @@ In the Inspector, hover a setting for its range and default, and right-click its
 | **Small Trees Types by Material** | text | — |  | _Export only._ |
 | **Small Trees Seeding** | number | 0.5 | 0 – 1 |  |
 | **Small Trees Seed Radius** | number | 12 | 1 – 100 |  |
+| **Small Trees Row Spacing** | number | 0 | 0 – 50 | Plants this tier in rows along the contours, about this far apart (m), each instance turned along its row (the model's +X axis), like tea or terrace hedges. Where the slope steepens every other row ends, and where it flattens new rows start between them. Spacing is then the distance along a row, and Density /ha up to about 7000 / (Spacing x Row Spacing) fills the rows. 0 scatters as usual. |
+| **Small Trees Row Width** | number | 0.5 | 0.05 – 10 | How far (m) instances may stray from the middle of their row. |
 | **Small Trees Item Types** | asset list | tree_douglasfir_small_a, tree_douglasfir_small_b, tree_douglasfir_small_c, tree_douglasfir_small_d | forest item | _Export only._ |
 
 ## Shrubs
@@ -102,6 +109,8 @@ In the Inspector, hover a setting for its range and default, and right-click its
 | **Shrubs Types by Material** | text | — |  | _Export only._ |
 | **Shrubs Seeding** | number | 0.6 | 0 – 1 |  |
 | **Shrubs Seed Radius** | number | 8 | 1 – 100 |  |
+| **Shrubs Row Spacing** | number | 0 | 0 – 50 | Plants this tier in rows along the contours, about this far apart (m), each instance turned along its row (the model's +X axis), like tea or terrace hedges. Where the slope steepens every other row ends, and where it flattens new rows start between them. Spacing is then the distance along a row, and Density /ha up to about 7000 / (Spacing x Row Spacing) fills the rows. 0 scatters as usual. |
+| **Shrubs Row Width** | number | 0.5 | 0.05 – 10 | How far (m) instances may stray from the middle of their row. |
 | **Shrubs Item Types** | asset list | tree_beech_bush_a, tree_beech_bush_b, tree_beech_bush_c, tree_douglasfir_bush_a | forest item | _Export only._ |
 
 ## Rocks
@@ -123,6 +132,8 @@ In the Inspector, hover a setting for its range and default, and right-click its
 | **Rocks Aspect Preference** | number | 0 | -1 – 1 |  |
 | **Rocks Ground Materials** | asset list | — | terrain material |  |
 | **Rocks Types by Material** | text | — |  | _Export only._ |
+| **Rocks Row Spacing** | number | 0 | 0 – 50 | Plants this tier in rows along the contours, about this far apart (m), each instance turned along its row (the model's +X axis), like tea or terrace hedges. Where the slope steepens every other row ends, and where it flattens new rows start between them. Spacing is then the distance along a row, and Density /ha up to about 7000 / (Spacing x Row Spacing) fills the rows. 0 scatters as usual. |
+| **Rocks Row Width** | number | 0.5 | 0.05 – 10 | How far (m) instances may stray from the middle of their row. |
 | **Rocks Item Types** | asset list | italy_rockface_small_1, italy_rockface_small_2, italy_rockface_small_3, italy_rockface_small_4, italy_rockface_tiny_1, italy_rockface_tiny_2, italy_rockface_tiny_3 | forest item | _Export only._ |
 | **Rocks Boulder %** | number | 20 | 0 – 100 |  |
 | **Rocks Boulder Spacing** | number | 6 | 0.5 – 100 |  |
@@ -156,4 +167,6 @@ In the Inspector, hover a setting for its range and default, and right-click its
 | **Clutter Types by Material** | text | — |  | _Export only._ |
 | **Clutter Seeding** | number | 0.4 | 0 – 1 |  |
 | **Clutter Seed Radius** | number | 6 | 1 – 100 |  |
+| **Clutter Row Spacing** | number | 0 | 0 – 50 | Plants this tier in rows along the contours, about this far apart (m), each instance turned along its row (the model's +X axis), like tea or terrace hedges. Where the slope steepens every other row ends, and where it flattens new rows start between them. Spacing is then the distance along a row, and Density /ha up to about 7000 / (Spacing x Row Spacing) fills the rows. 0 scatters as usual. |
+| **Clutter Row Width** | number | 0.5 | 0.05 – 10 | How far (m) instances may stray from the middle of their row. |
 | **Clutter Item Types** | asset list | lush_ferns_01_a, lush_ferns_01_b, lush_ferns_02_a, lush_ferns_02_b | forest item | _Export only._ |

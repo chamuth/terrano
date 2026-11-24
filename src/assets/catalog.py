@@ -18,18 +18,20 @@ import numpy as np
 
 from src.assets.vfs import AssetVFS, norm, level_of, display_path, discover_sources
 
-CACHE_VERSION = 8
+CACHE_VERSION = 9
 # Official levels preferred when several define the same name (template first: small, self-contained)
 PREFERRED_LEVELS = ("template", "italy", "west_coast_usa", "east_coast_usa", "utah", "johnson_valley",
                     "small_island", "industrial", "jungle_rock_island", "hirochi_raceway", "derby", "cliff")
 # Engine built-ins: not defined in any game data file, but always available (MeshRoad defaults)
 BUILTIN_MATERIALS = ("DefaultRoadMaterialTop", "DefaultRoadMaterialOther", "WarningMaterial")
 KINDS = ("shape", "material", "terrain_material", "forest_item", "groundcover", "texture_set", "decal",
-         "prefab", "lot")
+         "prefab", "lot", "sound")
+SOUND_EXTS = (".ogg", ".wav", ".flac")
 KIND_LABELS = {
     "shape": "Models", "material": "Materials", "terrain_material": "Terrain Materials",
     "forest_item": "Forest Items", "groundcover": "Grass (GroundCover)", "texture_set": "Texture Sets",
     "decal": "Decals (DecalData)", "prefab": "Prefabs", "lot": "Lot Templates",
+    "sound": "Sounds",
 }
 # Field specs used by entity properties: a kind, a "|"-separated list of kinds, or decal_material
 FIELD_KINDS = {
@@ -89,7 +91,7 @@ class Asset:
     def ref(self):
         """The string a property stores for this asset: a shape's path; a GroundCover's level/name
         (they are scene objects, so names repeat across levels); otherwise its name."""
-        if self.kind in ("shape", "prefab"):
+        if self.kind in ("shape", "prefab", "sound"):
             return display_path(self.meta.get("path", self.vpath))
         if self.kind == "groundcover" and self.level:
             return f"{self.level}/{self.name}"
@@ -305,6 +307,10 @@ def scan_container(vfs, container):
             if rec is not None:
                 records.append(rec)
             continue
+        if low.endswith(SOUND_EXTS):
+            records.append({"kind": "sound", "name": os.path.basename(vpath).rsplit(".", 1)[0], "vpath": vpath,
+                            "meta": {}})
+            continue
         if low.endswith((".dae", ".cdae")):
             stem = low.rsplit(".", 1)[0]
             rec = shapes.setdefault(stem, {"kind": "shape", "name": os.path.basename(vpath).rsplit(".", 1)[0],
@@ -399,7 +405,7 @@ class AssetCatalog:
             self._by_name.setdefault((a.kind, a.name.lower()), []).append(a)
             if a.kind == "material" and a.meta.get("mapTo"):
                 self._by_mapto.setdefault(str(a.meta["mapTo"]).lower(), []).append(a)
-            if a.kind == "prefab":
+            if a.kind in ("prefab", "sound"):
                 key = norm(a.vpath)
                 cur = self._by_path.get(key)
                 if cur is None or cur.source.priority > a.source.priority:
@@ -476,6 +482,10 @@ class AssetCatalog:
         a = self._by_path.get(norm(path))
         return a if a is not None and a.kind == "prefab" else None
 
+    def sound(self, path):
+        a = self._by_path.get(norm(path))
+        return a if a is not None and a.kind == "sound" else None
+
     def resolve(self, spec, value, prefer_level=None):
         """Asset for a field value given its spec ('forest_item', 'shape|forest_item', ...)."""
         value = str(value).strip()
@@ -486,6 +496,8 @@ class AssetCatalog:
             return self.find("groundcover", value, prefer_level)
         if value.lower().endswith((".prefab", ".prefab.json")):
             return self.prefab(value) if "prefab" in kinds else None
+        if value.lower().endswith(SOUND_EXTS):
+            return self.sound(value) if "sound" in kinds else None
         if "/" in value or value.lower().endswith((".dae", ".cdae")):
             return self.shape(value) if "shape" in kinds else None
         for k in kinds:

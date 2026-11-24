@@ -132,6 +132,9 @@ class FoliageEntity(Entity):
                 seeding, radius = SEEDING_DEFAULTS[t]
                 self.define_property(f"{t} Seeding", float, seeding, 0.0, 1.0, group=grp)
                 self.define_property(f"{t} Seed Radius", float, radius, 1.0, 100.0, group=grp)
+            # Rows along the contours (tea bushes, terrace hedges): 0 = scattered
+            self.define_property(f"{t} Row Spacing", float, 0.0, 0.0, 50.0, group=grp)
+            self.define_property(f"{t} Row Width", float, 0.5, 0.05, 10.0, group=grp)
             # Export-only (BeamNG forest item names); changing them never re-places instances
             self.define_property(f"{t} Item Types", str, d["types"], group=grp, affects_output=False,
                                  resource="forest_item", multi=True)
@@ -164,7 +167,8 @@ class FoliageEntity(Entity):
                 treeline=float(p("Treeline Effect")), item_types=_item_types(p("Item Types")),
                 aspect_preference=float(p("Aspect Preference")),
                 ground_materials=_parse_types(p("Ground Materials")),
-                material_types=parse_material_types(p("Types by Material")))
+                material_types=parse_material_types(p("Types by Material")),
+                row_spacing=float(p("Row Spacing")), row_width=float(p("Row Width")))
             if t in SEEDING_DEFAULTS:
                 out[t].seeding, out[t].seed_radius = float(p("Seeding")), float(p("Seed Radius"))
             if t == "Rocks":

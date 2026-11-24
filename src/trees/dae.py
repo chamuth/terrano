@@ -64,15 +64,16 @@ def _instance(node, gid, material_ids):
         ET.SubElement(im, "bind_vertex_input", semantic="UVMap", input_semantic="TEXCOORD", input_set="0")
 
 
-def dae_bytes(model, name, materials):
-    """materials: {material slot: BeamNG material name} ("bark" is required: the collision binds it)."""
+def dae_bytes(model, name, materials, collision_material="bark", tool="Terrano tree generator"):
+    """materials: {material slot: BeamNG material name} (`collision_material` is required: the
+    collision binds it). No bb_autobillboard node when `model.billboard` is None."""
     root = ET.Element("COLLADA", xmlns="http://www.collada.org/2005/11/COLLADASchema", version="1.4.1")
     asset = ET.SubElement(root, "asset")
-    ET.SubElement(ET.SubElement(asset, "contributor"), "authoring_tool").text = "Terrano tree generator"
+    ET.SubElement(ET.SubElement(asset, "contributor"), "authoring_tool").text = tool
     ET.SubElement(asset, "unit", name="meter", meter="1")
     ET.SubElement(asset, "up_axis").text = "Z_UP"
 
-    used = sorted({m.material for _s, meshes in model.lods for m in meshes} | {"bark"})
+    used = sorted({m.material for _s, meshes in model.lods for m in meshes} | {collision_material})
     effects = ET.SubElement(root, "library_effects")
     mats = ET.SubElement(root, "library_materials")
     mat_id = {}
@@ -91,7 +92,8 @@ def dae_bytes(model, name, materials):
     scenes = ET.SubElement(root, "library_visual_scenes")
     vs = ET.SubElement(scenes, "visual_scene", id="Scene", name="Scene")
     base = _node(vs, "base00")
-    _node(base, f"bb_autobillboard{model.billboard}")
+    if model.billboard is not None:
+        _node(base, f"bb_autobillboard{model.billboard}")
     start = _node(base, "start01")
     for size, meshes in model.lods:
         node = _node(start, f"{name}_a{size}")
@@ -102,7 +104,7 @@ def dae_bytes(model, name, materials):
         col = _node(start, f"Colmesh_{name}-1")
         gid = f"Colmesh_{name}-mesh"
         _geometry(geoms, gid, [model.collision], mat_id)
-        _instance(col, gid, [mat_id["bark"]])
+        _instance(col, gid, [mat_id[collision_material]])
     ET.SubElement(ET.SubElement(root, "scene"), "instance_visual_scene", url="#Scene")
     ET.indent(root, "  ")
     return b'<?xml version="1.0" encoding="utf-8"?>\n' + ET.tostring(root, encoding="utf-8")

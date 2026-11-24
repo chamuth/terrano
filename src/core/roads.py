@@ -168,6 +168,10 @@ class BridgeParams:
     water_clearance: float = 3.0   # deck height above water (m)
     deck_depth: float = 1.5        # MeshRoad thickness (export)
     junction_gap: float = 30.0     # no bridge this close to a junction end (m)
+    # Substructure (export / preview only, src/core/bridge_structures.py)
+    supports: bool = True          # piers, girders, abutments and culverts under the deck
+    pier_spacing: float = 30.0     # m between piers on viaducts and water crossings
+    culvert_max_span: float = 15.0  # shorter spans over water become box culverts (m)
 
 
 @dataclass

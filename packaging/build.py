@@ -27,14 +27,15 @@ DATA_DIRS = ["src/settlements/templates"]
 DATA_FILES = ["src/trees/cards.json", "src/ui/terrano.png"]
 
 # Imported by name at run time, so PyInstaller can't see them
-MODULES = ["vispy.app.backends._pyqt6", "vispy.gloo.gl.gl2"]
+# QtMultimedia / QtSpatialAudio play the Real preview's ambient sound (FFmpeg plugin comes with the Qt hook)
+MODULES = ["vispy.app.backends._pyqt6", "vispy.gloo.gl.gl2", "PyQt6.QtMultimedia", "PyQt6.QtSpatialAudio"]
 PACKAGES = ["glcontext", "src"]       # glcontext: moderngl's per-platform context modules
 PACKAGE_DATA = ["vispy"]              # shaders, fonts, colour maps
 
 # Not needed at run time (keeps the build smaller)
 EXCLUDE = ["tests", "examples", "src.settlements.make_templates", "IPython", "matplotlib", "tkinter",
            "pytest", "jupyter", "notebook", "PyQt6.QtWebEngineWidgets", "PyQt6.QtWebEngineCore",
-           "PyQt6.QtQml", "PyQt6.QtQuick", "PyQt6.QtMultimedia", "PyQt6.QtBluetooth"]
+           "PyQt6.QtQml", "PyQt6.QtQuick", "PyQt6.QtBluetooth"]
 # SciPy subpackages Terrano never imports (it uses ndimage, interpolate, sparse, spatial and what they pull in)
 EXCLUDE += [f"scipy.{p}" for p in ("cluster", "datasets", "differentiate", "fftpack", "integrate", "io", "misc",
                                    "odr", "signal", "stats")]
