@@ -31,6 +31,7 @@ from src.core.foliage_entity import FoliageEntity  # noqa: E402
 from src.core.ground_cover_entity import GroundCoverEntity, LAYER_FIELDS  # noqa: E402
 from src.core.water_entity import WaterEntity  # noqa: E402
 from src.core.roadside_entity import RoadsideEntity  # noqa: E402
+from src.core.ambience_entity import AmbienceEntity  # noqa: E402
 from src.core.settlement_entity import SettlementEntity  # noqa: E402
 from src.core.buildings_entity import BuildingsEntity  # noqa: E402
 from src.core.preview import render_preview, enabled_entities  # noqa: E402
@@ -216,6 +217,7 @@ def Forest_Rally_Stage():
     root.add_child(P(named(RoadsideEntity(), "Stage Furniture"),
                      {"Curve Sign Classes": "A,B,C", "Curve Sign Warn Radius": 70.0, "Guardrail Classes": "A",
                       "Pole Classes": "A,B"}))
+    root.add_child(named(AmbienceEntity(), "Ambience"))
     return root
 
 
@@ -553,6 +555,7 @@ def Lake_District():
            "L3 Aspect": "Sun-facing Slopes"})
     root.add_child(gc)
     root.add_child(P(named(RoadsideEntity(), "Roadside"), {"Guardrail Height Offset": -0.05}))
+    root.add_child(P(named(AmbienceEntity(), "Ambience"), {"Shore Spacing": 150.0}))
     return root
 
 
@@ -567,7 +570,9 @@ def Lake_District():
           "Templates / Prefabs); that re-places the buildings without re-routing a road.",
           "Place Sites on a Settlement node to put a village exactly where you want it.",
           "Farmland is a Mask feature: the Fields ground cover paints crops only on the farms' fields.",
-          "Look at it in the Real view, or File > Create BeamNG Level to drive through it."])
+          "Look at it in the Real view, or File > Create BeamNG Level to drive through it.",
+          "The Ambience node gives the level its sound: town, field, forest and river zones, wind in the "
+          "trees and the river. Select it to see the zones; turn on Sound in the Real view to hear a preview."])
 def Rural_County():
     root = terrain(4000, resolution="1024")
     root.add_child(gen("Hills", {"Type": "Perlin Noise", "Scale": 1000.0, "Amplitude": 70.0, "Seed": 7}))
@@ -593,6 +598,7 @@ def Rural_County():
                "L1 Grass": "italy/long_dry_grass_distant"})
     root.add_child(mask("Farmland", {"Type": "Feature", "Feature Type": "Farmland"}, [fields]))
     root.add_child(named(RoadsideEntity(), "Roadside"))
+    root.add_child(named(AmbienceEntity(), "Ambience"))
     return root
 
 
@@ -689,7 +695,7 @@ def Sri_Lankan_Lowlands():
 
 # Examples kept out of the repository (their assets can't be published) live in local files that
 # register themselves here; LOCAL_ONLY keeps them out of the README.
-for _local in ["dry_zone_example.py"]:
+for _local in ["dry_zone_example.py", "ella_example.py"]:
     _path = os.path.join(HERE, _local)
     if os.path.exists(_path):
         with open(_path, encoding="utf-8") as _f:
@@ -746,6 +752,9 @@ def stats(root):
         lots = b.lots.lots
         fuel = sum(l.zone in ("fuel", "service") for l in lots)
         out.append(f"{len(lots)} building lots ({fuel} fuel stations and services)")
+    for a in _entities(root, EntityType.AMBIENCE):
+        zones, ribbons, shores = a.ambience.count()
+        out.append(f"ambience: {zones} sound zones, {ribbons} river ribbons, {shores} shore emitters")
     for r in _entities(root, EntityType.ROADSIDE):
         out.append("roadside: " + ", ".join(f"{len(v)} {k.lower()}" for k, v in r.roadside.categories.items()
                                             if len(v)))

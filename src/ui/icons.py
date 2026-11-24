@@ -40,6 +40,9 @@ GLYPHS = {
     "buildings": '<path d="M3 21h18"/><path d="M5 21V9l5-3v15"/><path d="M10 11h9v10"/>'
                  '<path d="M13 14h3M13 17.5h3M7.5 12v.01M7.5 15.5v.01"/>',
     "props": '<path d="M5.5 21.5V3"/><path d="M5.5 4h12l-3 4 3 4h-12"/><path d="M2.5 21.5h6"/>',
+    "sound": '<path d="M4 9.5h3.5L12 5v14l-4.5-4.5H4z"/><path d="M15.5 9a4 4 0 0 1 0 6"/>'
+             '<path d="M18 6.5a7.5 7.5 0 0 1 0 11"/>',
+    "mute": '<path d="M4 9.5h3.5L12 5v14l-4.5-4.5H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>',
     # --- file ---
     "new": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>'
            '<path d="M12 11.5v6M9 14.5h6"/>',
@@ -155,6 +158,7 @@ NODE_STYLES = {
     "SETTLEMENT": ("settlement", "#e07a5f", "Settlement"),
     "BUILDINGS": ("buildings", "#c9a27e", "Buildings"),
     "PROPS": ("props", "#5fd0c0", "Props"),
+    "AMBIENCE": ("sound", "#7fa8e0", "Ambience"),
 }
 STATUS_COLORS = {"dirty": "#f0b429"}
 

@@ -66,6 +66,7 @@ class BeamNGExportOptions:
     road_details: bool = True            # tyre marks, cracks, patches, potholes, dirt (road_details.py)
     ground_decals: bool = True           # Ground Cover layers' Decals over their area (ground_decals.py)
     buildings: bool = True               # lots of Buildings nodes: Prefabs, driveways, pad materials
+    ambience: bool = True                # sound zones, tree wind, river ribbons from Ambience nodes
     warnings: list = field(default_factory=list)
     # Asset catalog (src/assets/catalog.AssetCatalog): when given, shapes and forest items are checked
     # against game, mod and project content instead of only the target level's folder.
@@ -144,14 +145,18 @@ def read_ter(path):
             "materials": materials}
 
 
-def quantize_heights(heightmap):
-    """Float heights -> (u16 array, position_z, maxHeight)."""
+def quantize_heights(heightmap, signature=True):
+    """Float heights -> (u16 array, position_z, maxHeight). With `signature`, the lowest bits carry
+    Terrano's hidden signature (core/watermark.py: at most one step, maxHeight / 65535, per sample)."""
     hm = np.asarray(heightmap, dtype=np.float64)
     z0 = float(hm.min())
     span = float(hm.max()) - z0
     max_height = float(np.ceil(max(span, 1.0) * 1.01 + 1.0))
-    v = np.rint((hm - z0) / max_height * 65535.0)
-    return np.clip(v, 0, 65535).astype("<u2"), z0, max_height
+    v = (hm - z0) / max_height * 65535.0
+    if signature and v.ndim == 2 and v.shape[0] == v.shape[1]:
+        from src.core.watermark import embed_heights
+        return embed_heights(v), z0, max_height
+    return np.clip(np.rint(v), 0, 65535).astype("<u2"), z0, max_height
 
 
 # ---------------------------------------------------------------------------
@@ -1367,6 +1372,14 @@ def bridge_material(materials, part):
     return name
 
 
+def deck_widths(road, p):
+    """Per-sample deck width: surface + shoulders, following the road's own width (a deck where a
+    highway narrows into an A road kept the full width and the ground beside the narrower road stood
+    above it)."""
+    W = _road_widths(road, p)
+    return (np.asarray(W, np.float64) if np.ndim(W) else np.full(len(road.points), float(W))) + 2.0 * p.shoulder
+
+
 def bridge_meshroads(network, size, classes, group, bridge, materials, tolerance=0.25):
     """MeshRoad decks for the bridge spans of a RoadNetwork."""
     out = []
@@ -1375,11 +1388,7 @@ def bridge_meshroads(network, size, classes, group, bridge, materials, tolerance
         if not spans or road.heights is None:
             continue
         from src.core.roads import road_params
-        p = road_params(road, classes)
-        # surface + shoulders, following the road's own width (a deck where a highway narrows into an
-        # A road kept the full width and the ground beside the narrower road stood above it)
-        W = _road_widths(road, p)
-        W = (np.asarray(W, np.float64) if np.ndim(W) else np.full(len(road.points), float(W))) + 2.0 * p.shoulder
+        W = deck_widths(road, road_params(road, classes))
         ds = road.length() / max(len(road.points) - 1, 1)
         over = max(1, int(np.ceil(1.5 / max(ds, 1e-6))))  # overlap the abutments slightly
         for k, (a, b) in enumerate(spans):
@@ -1406,6 +1415,87 @@ def bridge_meshroads(network, size, classes, group, bridge, materials, tolerance
                 "nodes": nodes,
             })
     return out
+
+
+BRIDGE_DIR = ("art", "terrano", "bridges")
+
+
+def bridge_support_meshes(road_entities, size, heights_fn):
+    """[(name, origin (BeamNG x, y, z), {slot: (positions, normals, uvs, indices)} relative to the origin,
+    {slot: material}, kind)] substructure of every bridge span of the Road Network nodes
+    (src/core/bridge_structures.py). Names are unique across the nodes."""
+    from src.core.bridge_structures import plan_network, mesh_solids
+    nets = [(e.network, e.class_params()) for e in road_entities if getattr(e, "network", None) is not None]
+    out = []
+    for i, ent in enumerate(road_entities):
+        net = getattr(ent, "network", None)
+        if net is None or not net.roads or not hasattr(ent, "bridge_params"):
+            continue
+        bp = ent.bridge_params()
+        if not bp.enabled or not bp.supports:
+            continue
+        classes = ent.class_params()
+        mats = {k: bridge_material(ent.bridge_materials(), k) for k in ("side", "bottom")}
+        key = f"{i}_" if len(road_entities) > 1 else ""
+        for sup in plan_network(net, size, classes, bp, heights_fn, getattr(ent, "water_level", None),
+                                [x for x in nets if x[0] is not net]):
+            pts = np.vstack([s.corners for s in sup.solids])
+            lo, hi = pts.min(axis=0), pts.max(axis=0)
+            origin = np.array([(lo[0] + hi[0]) / 2 + size / 2.0, (lo[1] + hi[1]) / 2 + size / 2.0, hi[2]])
+            origin = np.round(origin, 3)
+            meshes = mesh_solids(sup.solids, size, origin)
+            name = f"{GROUP_NAME}_{key}{net.roads[sup.road].cls}_{sup.road}_bridge{sup.span}_{sup.kind}"
+            name = name.replace("+", "p")
+            out.append((name, origin, meshes, {k: mats[k] for k in meshes}, sup.kind))
+    return out
+
+
+def bridge_support_dae(name, meshes, materials):
+    """Collada bytes of one span's substructure: one detail level and a Colmesh of all its triangles."""
+    from types import SimpleNamespace
+    from src.trees.dae import dae_bytes
+    from src.trees.mesh import MeshData
+    parts = []
+    for slot, (p, n, uv, idx) in meshes.items():
+        parts.append(MeshData(slot, p, n, uv, np.ones((len(p), 4), np.float32), idx.astype(np.int32)))
+    off, P, N, U, F = 0, [], [], [], []
+    for m in parts:
+        P.append(m.positions), N.append(m.normals), U.append(m.uvs), F.append(m.faces + off)
+        off += len(m.positions)
+    coll_slot = "side" if "side" in materials else next(iter(materials))
+    coll = MeshData(coll_slot, np.vstack(P), np.vstack(N), np.vstack(U), np.ones((off, 4), np.float32),
+                    np.vstack(F))
+    model = SimpleNamespace(lods=[(2, parts)], billboard=None, collision=coll)
+    return dae_bytes(model, name, materials, collision_material=coll_slot, tool="Terrano bridge supports")
+
+
+def bridge_support_objects(road_entities, size, heights_fn, group, level_name):
+    """(TSStatic dicts, {level-relative path: dae bytes}) for the bridge substructure."""
+    objects, files = [], {}
+    for name, origin, meshes, mats, _kind in bridge_support_meshes(road_entities, size, heights_fn):
+        rel = "/".join(BRIDGE_DIR + (name + ".dae",))
+        files[rel] = bridge_support_dae(name, meshes, mats)
+        objects.append({"class": "TSStatic", "name": name, "persistentId": str(uuid.uuid4()), "__parent": group,
+                        "position": [float(v) for v in origin], "rotationMatrix": [1, 0, 0, 0, 1, 0, 0, 0, 1],
+                        "scale": [1, 1, 1], "shapeName": f"/levels/{level_name}/{rel}",
+                        "collisionType": "Collision Mesh", "decalType": "Collision Mesh"})
+    return objects, files
+
+
+def write_bridge_supports(level_dir, files):
+    """Write the support shapes (the folder is Terrano's: cleared first, so re-exporting is idempotent)."""
+    import shutil
+    folder = os.path.join(level_dir, *BRIDGE_DIR)
+    if os.path.isdir(folder):
+        shutil.rmtree(folder)
+    written = []
+    for rel, data in files.items():
+        path = os.path.join(level_dir, *rel.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(data)
+        written.append(path)
+    return written
 
 
 def terrain_layer_map(road_entities, n, base_material, ground_entities=(), road_masks=None, lot_paint=None,
@@ -2052,7 +2142,8 @@ DECAL_MATERIAL_WARNING = ("Road detail decals use materials defined in other lev
 
 
 def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=None, foliage_entities=(),
-                 ground_entities=(), water_entities=(), roadside_entities=(), building_entities=()):
+                 ground_entities=(), water_entities=(), roadside_entities=(), building_entities=(),
+                 ambience_entities=()):
     """
     Export into an existing BeamNG level folder (e.g. levels/my_map, a copy of a template).
 
@@ -2119,7 +2210,8 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
     written.append(ter_path)
 
     png_path = os.path.join(level_dir, f"{name}.terrainheightmap.png")
-    Image.fromarray(heights_u16.astype(np.uint16)).save(png_path)
+    from src.core.watermark import png_info, TAG
+    Image.fromarray(heights_u16.astype(np.uint16)).save(png_path, pnginfo=png_info())
     written.append(png_path)
 
     meta = {
@@ -2154,6 +2246,7 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
             "position": [0, 0, round(z0, 4)],
             "maxHeight": max_height,
             "squareSize": square_size,
+            "generator": f"{TAG['generator']} {TAG['version']}",       # dynamic field, kept by the editor
             "terrainFile": f"/levels/{level_name}/{name}.ter",
         }
         if options.texture_set:
@@ -2200,6 +2293,13 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
                                      ent.bridge_materials(), options.node_tolerance)
             bridge_count += len(decks)
             objects += decks
+    support_files = {}
+    if options.bridges and road_entities:
+        step(0.5, "Bridge supports")
+        supports, support_files = bridge_support_objects(road_entities, terrain_size, heights_fn, GROUP_NAME,
+                                                         level_name)
+        objects += supports
+    written += write_bridge_supports(level_dir, support_files)
 
     # Terrain decals of the Ground Cover layers (leaves, mud, gravel ...)
     ground_decal_count = 0
@@ -2317,6 +2417,17 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
         grass_count = len(grass)
         objects += grass
 
+    # Ambient sound: SFXSpace zones and SFXEmitters in our group, dynamicAudioEmitters/ files
+    audio = None
+    if options.ambience and ambience_entities:
+        step(0.9, "Ambient sound")
+        from src.exporters.ambience import export_ambience
+        audio_objects, audio_files, audio = export_ambience(
+            level_dir, group_dir, ambience_entities, foliage_entities if options.foliage else (), terrain_size,
+            GROUP_NAME, (float(exported.min()), float(exported.max())), options, extra_forest_types=list(roadside_forest))
+        objects += audio_objects
+        written += audio_files
+
     step(0.95, "Writing mission objects")
     items_path = os.path.join(group_dir, "items.level.json")
     _write_ndjson(items_path, objects)
@@ -2327,8 +2438,10 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
     parent = _read_ndjson(parent_items)
     if not any(o.get("name") == GROUP_NAME and o.get("class") == "SimGroup" for o in parent):
         # Append one line; never rewrite the level's own objects
+        from src.core.watermark import TAG
         line = json.dumps({"name": GROUP_NAME, "class": "SimGroup", "persistentId": str(uuid.uuid4()),
-                           "__parent": "MissionGroup"}, separators=(",", ":"))
+                           "__parent": "MissionGroup", "generator": f"{TAG['generator']} {TAG['version']}"},
+                          separators=(",", ":"))
         os.makedirs(mission, exist_ok=True)
         needs_newline = False
         if os.path.exists(parent_items) and os.path.getsize(parent_items) > 0:
@@ -2341,12 +2454,14 @@ def export_level(level_dir, heightmap, terrain_size, road_entities=(), options=N
 
     road_count = sum(len(e.network.roads) for e in road_entities)
     msg = (f"Exported {n}x{n} terrain ({square_size:.3f} m/px, height {z0:.1f}..{z0 + max_height:.1f} m), "
-           f"{road_count} roads ({bridge_count} bridges, {detail_count:,} road detail decals), "
+           f"{road_count} roads ({bridge_count} bridges with {len(support_files)} support structures, "
+           f"{detail_count:,} road detail decals), "
            f"{ground_decal_count:,} terrain decals, "
            f"{water_count} water objects, "
            f"{roadside_count:,} roadside objects, {building_count:,} building lots, "
            f"{foliage_count:,} foliage instances and {grass_count} grass "
-           f"(GroundCover) objects to {level_dir}")
+           f"(GroundCover) objects" + (f", {audio['zones']} sound zones, {audio['emitters']} sound emitters and "
+                                       f"{audio['ribbons']} river sound ribbons" if audio else "") + f" to {level_dir}")
     if options.warnings:
         msg += "\n\nWarnings:\n- " + "\n- ".join(options.warnings)
     step(1.0, "Done")
