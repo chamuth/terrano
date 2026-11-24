@@ -63,7 +63,7 @@ Twisty back roads and trails through dense, patchy woodland: a playground for ra
 
 `Forest_Rally_Stage/Forest_Rally_Stage.terrano`: 3 km map at 512x512, heights -149 to 140 m.
 
-Generates: 6 river segments, 0 lakes, 0 swamp pools; 26 roads (A 4.6 km, B 13.1 km, C 8.2 km), 7 bridges; 1 crossroads, 0 roundabouts; road widths A 8-8.25 m, B 4.75-6.25 m, C 2.5-3.5 m; 229,834 trees, shrubs and plants; 6,832 rocks (798 boulders); roadside: 174 guardrails, 507 poles, 36 curve signs, 33 junction lamps, 3 narrowing signs, 18 junction signs.
+Generates: 6 river segments, 0 lakes, 0 swamp pools; 25 roads (A 6.6 km, B 10.7 km, C 7.4 km), 18 bridges; road widths A 8-8.25 m, B 4.75-6.25 m, C 2.5-3.5 m; 229,258 trees, shrubs and plants; 6,842 rocks (813 boulders); ambience: 172 sound zones, 8 river ribbons, 0 shore emitters; roadside: 327 guardrails, 489 poles, 29 curve signs, 33 junction lamps, 1 narrowing signs, 35 junction signs.
 
 Things to try:
 
@@ -151,7 +151,7 @@ Everything together, ready for File > Create BeamNG Level: lakes, rivers and swa
 
 `Lake_District/Lake_District.terrano`: 4 km map at 1024x1024, heights -218 to 131 m.
 
-Generates: 14 river segments, 8 lakes, 190 swamp pools; 20 roads (A 19.6 km, B 11.4 km, C 4.1 km), 27 bridges; road widths A 7.25-8.75 m, B 5-6 m, C 2.75-3.5 m; 226,921 trees, shrubs and plants; 10,023 rocks (1,389 boulders); roadside: 2026 guardrails, 845 poles, 39 curve signs, 27 junction lamps, 4 narrowing signs, 33 junction signs.
+Generates: 15 river segments, 7 lakes, 174 swamp pools; 21 roads (A 16.0 km, B 12.9 km, C 2.7 km), 25 bridges; 1 crossroads, 0 roundabouts; road widths A 7.25-8.75 m, B 5-6 m, C 2.5-3.5 m; 228,073 trees, shrubs and plants; 10,005 rocks (1,410 boulders); ambience: 241 sound zones, 19 river ribbons, 81 shore emitters; roadside: 1753 guardrails, 762 poles, 36 curve signs, 30 junction lamps, 28 junction signs.
 
 Things to try:
 
@@ -169,7 +169,7 @@ A river valley settled the way roads grow: one town by the river, villages a few
 
 `Rural_County/Rural_County.terrano`: 4 km map at 1024x1024, heights -106 to 85 m.
 
-Generates: 34 river segments, 4 lakes, 0 swamp pools; 22 roads (A 13.7 km, B 7.8 km, C 5.2 km), 6 bridges; road widths A 7.75-9 m, B 4.75-5.5 m, C 2.5-3.5 m; 160,875 trees, shrubs and plants; 4,186 rocks (726 boulders); 1 towns; 3 villages; 3 hamlets; 10 farmsteads; 1 industrial yards; 189 building lots (6 fuel stations and services); roadside: 587 guardrails, 592 poles, 53 curve signs, 32 junction lamps, 36 junction signs.
+Generates: 34 river segments, 4 lakes, 0 swamp pools; 24 roads (A 9.6 km, B 6.6 km, C 8.1 km), 3 bridges; road widths A 7.75-9 m, B 4.75-5.5 m, C 2.5-3.5 m; 160,604 trees, shrubs and plants; 4,151 rocks (713 boulders); 1 towns; 3 villages; 3 hamlets; 10 farmsteads; 1 industrial yards; 201 building lots (6 fuel stations and services); ambience: 230 sound zones, 34 river ribbons, 66 shore emitters; roadside: 230 guardrails, 432 poles, 42 curve signs, 36 junction lamps, 20 junction signs.
 
 Things to try:
 
@@ -178,6 +178,7 @@ Things to try:
 - Place Sites on a Settlement node to put a village exactly where you want it.
 - Farmland is a Mask feature: the Fields ground cover paints crops only on the farms' fields.
 - Look at it in the Real view, or File > Create BeamNG Level to drive through it.
+- The Ambience node gives the level its sound: town, field, forest and river zones, wind in the trees and the river. Select it to see the zones; turn on Sound in the Real view to hear a preview.
 
 ## Interstate (highways and junctions)
 

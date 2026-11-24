@@ -83,6 +83,10 @@ class FoliageTierParams:
     clustering: float = 0.6        # 0 = even, 1 = only in clusters
     scatter: float = 0.05          # Rocky habitat everywhere else (0..1)
     sink: float = 0.0              # export: sink by this fraction of the model height
+    # Rows along the contours (tea, vineyards on terraces): 0 = scattered. Instances sit within
+    # row_width / 2 of rows about row_spacing apart, `spacing` apart along them, turned along the row
+    row_spacing: float = 0.0
+    row_width: float = 0.5
     align: float = 0.0             # export: tilt towards the terrain normal (0..1)
 
     def types(self):
@@ -469,6 +473,35 @@ class _Fields:
             d = d * np.clip(sample_grid(self.mask, xz, s), 0.0, 1.0)
         return np.clip(d, 0.0, 1.0).astype(np.float32)
 
+    def rows(self, tier):
+        """(smoothed height, gradient x, gradient z) grids for contour rows (cached per smoothing)."""
+        smooth = max(3.0 * tier.row_spacing, 6.0)
+        cache = self.__dict__.setdefault("_rows", {})
+        if smooth not in cache:
+            cell = self.size / (self.n - 1)
+            hs = ndimage.gaussian_filter(self.hm, smooth / cell / 2.0, mode="nearest")
+            gz, gx = np.gradient(hs, cell)
+            cache[smooth] = (hs.astype(np.float32), gx.astype(np.float32), gz.astype(np.float32))
+        return cache[smooth]
+
+    def row_offset(self, tier, xz):
+        """(plan distance (m) from the nearest row, row direction yaw) at world points.
+
+        Rows follow contours of the smoothed terrain. The height step between them is halved or
+        doubled (powers of two of ROW_BASE_STEP) wherever that keeps their spacing in plan closest to
+        `row_spacing`, so on steepening ground every other row ends and on flattening ground new rows
+        start between them, as on tea estates."""
+        hs, gx, gz = self.rows(tier)
+        s = self.size
+        h = sample_grid(hs, xz, s)
+        ax, az = sample_grid(gx, xz, s), sample_grid(gz, xz, s)
+        g = np.maximum(np.hypot(ax, az), np.tan(np.radians(2.0)))
+        rs = max(tier.row_spacing, 0.1)
+        k = np.round(np.log2(ROW_BASE_STEP / (g * rs)))
+        step = ROW_BASE_STEP / np.exp2(k)
+        off = h - np.round(h / step) * step
+        return np.abs(off) / g, np.arctan2(ax, -az)
+
     def material_mask(self, materials):
         """1 where a preceding Ground Cover painted one of `materials` (0 everywhere without one)."""
         key = tuple(materials)
@@ -574,6 +607,8 @@ _THIN_C = np.array([0.0, 0.05, 0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1.0, 1.3, 1.6, 2.0,
 _THIN_R = np.array([0.0, 0.046, 0.0861, 0.1527, 0.2028, 0.2432, 0.3027, 0.3502, 0.3818, 0.4186,
                     0.4419, 0.4701, 0.4942, 0.5153, 0.5382, 0.5534])
 MAX_FILL = 0.55  # highest achievable density, in instances per spacing^2
+ROW_BASE_STEP = 1.0  # m: contour rows are this height apart times a power of two
+ROW_FILL = 0.7    # instances per spacing along a full row (random sequential packing of 3 candidates)
 
 
 def _candidate_density(target, spacing):
@@ -608,8 +643,17 @@ def _place_points(tier, density, spacing, radius, fields, size, rng, clearance, 
     spacing = max(spacing, 0.25)
     target = density / 10000.0                         # per m^2
     peak = seed_fn.max if seed_fn is not None else 1.0
-    c_max = float(_candidate_density(target * peak, spacing))
-    cell = spacing / 2.5                                # up to 6.25/spacing^2 candidates per m^2
+    rows = tier.row_spacing > 0.0
+    if rows:
+        # Three candidates per spacing along each row; thinning leaves ~ROW_FILL per spacing, and the
+        # density asks for a share of that
+        width = min(max(tier.row_width, 0.05), tier.row_spacing)
+        c_max = 3.0 / (spacing * width)
+        fill = min(target / (ROW_FILL / (spacing * tier.row_spacing)), 1.0)
+        cell = 1.0 / np.sqrt(c_max)
+    else:
+        c_max = float(_candidate_density(target * peak, spacing))
+        cell = spacing / 2.5                            # up to 6.25/spacing^2 candidates per m^2
     n_cells = max(int(np.ceil(size / cell)), 1)
     base_p = min(c_max * cell * cell, 1.0)
     empty = np.zeros((0, 2)), np.zeros(0), False
@@ -632,11 +676,16 @@ def _place_points(tier, density, spacing, radius, fields, size, rng, clearance, 
         z = (rr + r0 + jitter[:, 1]) * cell - size / 2.0
         xz = np.column_stack([x, z])
         xz = xz[(np.abs(xz) <= size / 2.0).all(axis=1)]
+        if rows:
+            xz = xz[fields.row_offset(tier, xz)[0] <= width / 2.0]
         d = fields.density(tier, xz)
         if seed_fn is not None:
             d = d * seed_fn(xz)
-        # Local target = target * d; accept so the thinned result matches it
-        accept = _candidate_density(target * d, spacing) / c_max
+        if rows:
+            accept = np.clip(d * fill, 0.0, 1.0)
+        else:
+            # Local target = target * d; accept so the thinned result matches it
+            accept = _candidate_density(target * d, spacing) / c_max
         keep = rng.rand(len(xz)) < accept
         chunks.append(np.column_stack([xz[keep], d[keep]]))
     if not chunks:
@@ -692,9 +741,14 @@ def _place_tier(tier, fields, size, rng, clearance, placed, cancel, parents=None
     r = rng.rand(n)
     # Rocks: many small, few large; vegetation: bigger where conditions are good
     t = r * r if rocks else np.clip(0.6 * r + 0.4 * np.minimum(quality, 1.0), 0.0, 1.0)
+    yaw = rng.rand(n) * 2.0 * np.pi
+    if tier.row_spacing > 0.0 and n:
+        # Along the row (model +X), either way round, within a few degrees (no extra random draws)
+        flip, jit = np.divmod(yaw, np.pi)
+        yaw = fields.row_offset(tier, xz)[1] + flip * np.pi + (jit / np.pi - 0.5) * np.radians(8.0)
     return FoliageTier(
         xz=xz.astype(np.float32),
-        yaw=(rng.rand(n) * 2.0 * np.pi).astype(np.float32),
+        yaw=np.mod(yaw, 2.0 * np.pi).astype(np.float32),
         scale=(tier.scale_min + (tier.scale_max - tier.scale_min) * t).astype(np.float32),
         variant=rng.rand(n).astype(np.float32),
         group=group,

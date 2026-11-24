@@ -49,6 +49,15 @@ class ResourceField(QWidget):
         self.browse.setIcon(icons.icon("library"))
         self.browse.setToolTip("Browse BeamNG assets")
         self.browse.clicked.connect(self.open_picker)
+        self.is_sound = "sound" in str(spec).split("|")
+        if self.is_sound:
+            # Sounds have no thumbnail: a play / stop button instead
+            self.thumb.hide()
+            self.play = QToolButton()
+            self.play.setIcon(icons.icon("sound"))
+            self.play.setToolTip("Listen to this sound (click again to stop)")
+            self.play.clicked.connect(self._play)
+            lay.addWidget(self.play)
         lay.addWidget(self.thumb)
         lay.addWidget(self.edit, 1)
         lay.addWidget(self.badge)
@@ -113,7 +122,13 @@ class ResourceField(QWidget):
         first = next((a for _v, _s, a in results if a is not None), None)
         self._set_thumb(first)
 
+    def _play(self):
+        from src.ui.ambience_player import SamplePreview
+        SamplePreview.instance().toggle(self.edit.text().strip())
+
     def _set_thumb(self, asset):
+        if self.is_sound:
+            return
         if asset is None:
             self._thumb_key = None
             self.thumb.clear()

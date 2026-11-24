@@ -47,7 +47,8 @@ smaller ones for detail. Put a generator under a [Mask](/nodes/mask/) to apply i
 [Generators](/terrain/generators/) in the Terrain section shows each type and setting with pictures.
 """),
     ("filter", "Filter", "src.core.scene.FilterEntity", """
-Filters reshape the terrain they receive: smoothing, terracing, erosion, rock strata, slumping and more.
+Filters reshape the terrain they receive: smoothing, terracing (height bands, or contour beds like rice
+paddies), erosion, rock strata, slumping and more.
 The **Type** chooses the algorithm; the Inspector shows only the settings that apply to it.
 
 The heavier filters (Erosion, Strata, Slump, Flow Warp) work in physical units, so the result looks the
@@ -124,6 +125,9 @@ Scatters trees, shrubs, rocks and forest-floor plants in five tiers: Canopy, Sma
 and Clutter. Placement follows forest patches, moisture, slope, height, sun exposure and the terrain
 materials painted by earlier Ground Cover nodes, and keeps clear of roads, water and buildings.
 
+A tier with a **Row Spacing** plants in rows along the contours instead of scattering (tea estates,
+vineyards, terrace hedges), each instance turned along its row.
+
 Foliage doesn't change the terrain, so editing it never regenerates anything after it. **Item Types**
 picks the BeamNG forest items (including your own trees from the [Tree Editor](/tree-editor/overview/)).
 """),
@@ -145,6 +149,30 @@ utility poles, curve warning signs, speed signs, junction lamps and delineators,
 highways and down their medians, road-narrows signs before lane drops, and junction signs. Signs go on
 the right of the road, facing oncoming traffic. See [Roadside objects](/roads/roadside/) and
 [Highways and junctions](/roads/highways-junctions/).
+"""),
+    ("ambience", "Ambience", "src.core.ambience_entity.AmbienceEntity", """
+Gives the level its ambient sound, the way stock BeamNG levels do it. Place it last; it reads the
+terrain and the preceding Water, Foliage and Settlement nodes and changes no heights.
+
+- **Zones**: the map is cut into tiles of **Zone Cell** metres, each classed as Field, Forest, Forest River,
+  Hill, Mountain, Coast or Town, and merged into rectangles. Each becomes an `SFXSpace` playing the class's
+  ambience (a game-wide `SFXAmbience` such as `Amb_EC_Forest_Main`), so the sound changes as you drive
+  from fields into a forest or a town.
+- **Forest Wind**: wind in the trees and a roomtone bed, written to the level's
+  `dynamicAudioEmitters/forestData.audioSFX.json`. The game places the sound on the level's own trees; each
+  Foliage tier sets how large a sound its trees make (rocks make none).
+- **Rivers**: the Water nodes' rivers as sound ribbons (`ribbonData.audioSFX.json`); steep stretches use the
+  waterfall sound.
+- **Shores**: sound emitters along lake and sea shores.
+- **Reverb**: the level's reverb snapshot.
+
+**Region** fills the zone sounds, wind and reverb from one of the stock levels (East Coast, West Coast,
+Italy, Island, Jungle, Desert); settings you changed yourself stay when you switch.
+
+The game's sounds are FMOD events that only play in BeamNG. In the editor, turn on **Sound** in the Real
+view's toolbar to hear the mix with stand-in samples (the **Preview Sounds** group, by default loops from the
+game's `art_sound.zip`): beds crossfade at zone borders, the wind comes from the nearest trees, rivers and
+shores from their closest point. Select the node to see its zones in the 2D and 3D views.
 """),
 ]
 
