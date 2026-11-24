@@ -171,6 +171,13 @@ class TestNewLevel(unittest.TestCase):
         self.assertEqual(info["size"], [1000, 1000])
         self.assertIn("signmod", info["terrano_dependencies"])
         self.assertNotIn("my_level_old", info["terrano_dependencies"])     # never its own old copy
+        # Terrano's marks: credit line, generator tag, height signature, image metadata
+        from src.core.watermark import CREDIT_LINE, check_path
+        self.assertTrue(info["description"].endswith(CREDIT_LINE))
+        self.assertEqual(info["terrano"]["generator"], "Terrano")
+        self.assertTrue(all(r["found"] for r in check_path(d).values()) and check_path(d))
+        base = Image.open(os.path.join(d, "art", "terrains", "terrano_base", "terrain_base_b.png"))
+        self.assertTrue(base.text.get("Software", "").startswith("Terrano"))
 
         # Terrain materials: every .ter material defined, with a texture set on the TerrainBlock
         ter = load(d, "terrano.terrain.json")

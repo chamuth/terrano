@@ -163,6 +163,39 @@ class TerraceFilter:
         return result
 
 
+def contour_terraces(heightmap, terrain_size, step_height, riser_width=1.0, bund_height=0.0,
+                     smoothing=10.0, bund_width=0.8):
+    """
+    Terraces of a fixed height that follow the contours, like rice paddies or tea benches cut into a
+    hillside: flat beds of `step_height` (m) rise, and each bed climbs to the next over a riser
+    `riser_width` metres wide in plan (0 = a vertical step), measured against the local slope so
+    risers stay narrow on gentle and steep ground alike. `bund_height` raises a low earth wall
+    (`bund_width` m) along each bed's outer (downhill) edge, as paddies have. The contours are taken
+    from the terrain smoothed over `smoothing` metres, so the beds run in smooth curves, and the beds
+    are flat (the detail of the input is dropped).
+    """
+    hm = xp.asarray(heightmap, dtype=xp.float32)
+    n = hm.shape[0]
+    cell = float(terrain_size) / max(n - 1, 1)
+    step = max(float(step_height), 1e-3)
+    sigma = float(smoothing) / cell
+    hs = ndimage.gaussian_filter(hm, sigma) if sigma > 0.3 else hm
+    gz, gx = xp.gradient(hs, cell)
+    g = xp.maximum(xp.sqrt(gx * gx + gz * gz), xp.float32(1e-3))
+    lo = xp.floor(hs / step) * step
+    frac = hs - lo                                   # height above this bed's level
+    out = lo
+    if riser_width > 0:
+        dist_up = (step - frac) / g                  # plan distance (m) to the next contour above
+        t = xp.clip(1.0 - dist_up / float(riser_width), 0.0, 1.0)
+        out = out + step * (t * t * (3.0 - 2.0 * t))
+    if bund_height > 0 and bund_width > 0:
+        dist_down = frac / g                         # plan distance (m) from the bed's outer edge
+        u = xp.clip(dist_down / float(bund_width), 0.0, 1.0)
+        out = out + float(bund_height) * xp.sin(u * xp.float32(np.pi))
+    return out.astype(xp.float32)
+
+
 class ClipFilter:
     """
     Clip Filter - Limits height to min/max values

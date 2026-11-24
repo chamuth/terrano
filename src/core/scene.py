@@ -40,6 +40,7 @@ class EntityType(Enum):
     SETTLEMENT = 9
     BUILDINGS = 10
     PROPS = 11
+    AMBIENCE = 12
 
 class Entity(QObject):
     # Signal when properties change so Inspector/Viewport can update
@@ -767,6 +768,14 @@ class FilterEntity(Entity):
         # Terrace
         self.define_property("Terrace Step Count", int, 10, 2, 50, group="Terracing")
         self.define_property("Terrace Smoothness", float, 0.1, 0.0, 1.0, group="Terracing")
+        # Contours: fixed-height beds that follow the slope (paddies, tea benches) instead of the
+        # whole height range split into Step Count bands
+        self.define_property("Terrace Mode", str, "Step Count", options=["Step Count", "Contours"],
+                             group="Terracing")
+        self.define_property("Terrace Step Height", float, 1.5, 0.1, 100.0, group="Terracing")
+        self.define_property("Terrace Riser Width", float, 1.0, 0.0, 50.0, group="Terracing")
+        self.define_property("Terrace Bund Height", float, 0.0, 0.0, 2.0, group="Terracing")
+        self.define_property("Terrace Contour Smoothing", float, 10.0, 0.0, 200.0, group="Terracing")
         
         # Clip
         self.define_property("Clip Min Height", float, -100.0, -1000.0, 1000.0, group="Clipping")
@@ -788,6 +797,8 @@ class FilterEntity(Entity):
         if name == "Type":
             self.update_visibility()
             self.set_name_automatic(value)
+        elif name == "Terrace Mode":
+            self.update_visibility()
 
     def update_visibility(self):
         f_type = self.get_property("Type")
@@ -815,8 +826,13 @@ class FilterEntity(Entity):
         
         # Terrace
         is_terrace = (f_type == "Terrace")
-        self.set_property_visible("Terrace Step Count", is_terrace)
+        contours = is_terrace and self.get_property("Terrace Mode") == "Contours"
+        self.set_property_visible("Terrace Mode", is_terrace)
+        self.set_property_visible("Terrace Step Count", is_terrace and not contours)
         self.set_property_visible("Terrace Smoothness", is_terrace)
+        for name in ("Terrace Step Height", "Terrace Riser Width", "Terrace Bund Height",
+                     "Terrace Contour Smoothing"):
+            self.set_property_visible(name, contours)
         
         # Clip
         is_clip = (f_type == "Clip")
@@ -983,8 +999,17 @@ class FilterEntity(Entity):
             step_count = self.get_property("Terrace Step Count")
             smoothness = self.get_property("Terrace Smoothness")
             
-            filter_op = TerraceFilter(step_count, None, smoothness)
-            result = filter_op.apply(heightmap, terrain_size)
+            if self.get_property("Terrace Mode") == "Contours":
+                from src.filters.terrain_filters import contour_terraces
+                result = contour_terraces(heightmap, terrain_size, self.get_property("Terrace Step Height"),
+                                          self.get_property("Terrace Riser Width"),
+                                          self.get_property("Terrace Bund Height"),
+                                          self.get_property("Terrace Contour Smoothing"))
+                if smoothness > 0:
+                    result = (1.0 - smoothness) * result + smoothness * heightmap
+            else:
+                filter_op = TerraceFilter(step_count, None, smoothness)
+                result = filter_op.apply(heightmap, terrain_size)
             
             _blend(heightmap, result, mask)
         

@@ -681,6 +681,11 @@ class EditorWindow(QMainWindow):
                      "preview", checkable=False)
         image.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         image.setMenu(self._build_image_menu(image))
+        self.sound_btn = tool("Sound", "mute", "Ambient sound of the Ambience nodes (stand-in samples; the game "
+                              "plays its own FMOD events). Click to toggle; the arrow sets the volume")
+        self.sound_btn.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+        self.sound_btn.setMenu(self._build_sound_menu(self.sound_btn))
+        self.sound_btn.toggled.connect(self._set_sound)
         self.sky_combo = QComboBox()
         self.sky_combo.addItems(list(SKY_PRESETS))
         self.sky_combo.setCurrentText("Afternoon")             # NewLevelOptions' default
@@ -708,11 +713,55 @@ class EditorWindow(QMainWindow):
                                           self._update_frame_guide()))
         self.frame_guide_action = guide
         capture.setMenu(cmenu)
-        self.real_controls += [self.fly_btn, self.eye_btn, layers, image, self.sky_combo, capture]
+        self.real_controls += [self.fly_btn, self.eye_btn, layers, image, self.sound_btn, self.sky_combo, capture]
         h.addStretch(1)
         for w in self.real_controls:
             w.setVisible(False)
         return bar
+
+    def _build_sound_menu(self, parent):
+        from PyQt6.QtWidgets import QWidgetAction, QHBoxLayout
+        from src.ui.widgets.value_field import ValueField
+        menu = QMenu(parent)
+        box = QWidget()
+        lay = QHBoxLayout(box)
+        lay.setContentsMargins(8, 4, 8, 4)
+        lay.addWidget(QLabel("Volume %"))
+        field = ValueField(float(self.settings.value("real/volume", 70.0)), 0.0, 100.0, is_float=True, decimals=0,
+                           step=5)
+        field.setMinimumWidth(90)
+        field.valueChanged.connect(self._set_sound_volume)
+        lay.addWidget(field)
+        act = QWidgetAction(menu)
+        act.setDefaultWidget(box)
+        menu.addAction(act)
+        self.sound_volume_field = field
+        return menu
+
+    def _ambience_player(self):
+        if getattr(self, "ambience_player", None) is None:
+            from src.ui.ambience_player import AmbiencePlayer
+            self.ambience_player = AmbiencePlayer(self, self.ambience_entities, self)
+            self.ambience_player.set_volume(float(self.settings.value("real/volume", 70.0)) / 100.0)
+        return self.ambience_player
+
+    def _set_sound(self, on):
+        self.sound_btn.setIcon(icons.icon("sound" if on else "mute"))
+        player = self._ambience_player()
+        if not player.set_enabled(on):
+            self.sound_btn.blockSignals(True)
+            self.sound_btn.setChecked(False)
+            self.sound_btn.setIcon(icons.icon("mute"))
+            self.sound_btn.blockSignals(False)
+            self.status_label.setText(f"No audio output for the preview: {player.error or 'unavailable'}")
+            return
+        if on and not self.ambience_entities():
+            self.status_label.setText("Add an Ambience node to hear the level's ambient sound")
+
+    def _set_sound_volume(self, v):
+        self.settings.setValue("real/volume", float(v))
+        if getattr(self, "ambience_player", None) is not None:
+            self.ambience_player.set_volume(float(v) / 100.0)
 
     # Real preview image settings: QSettings key, default, Renderer.settings key
     IMAGE_SETTINGS = (("real/tonemap", "GT7", "tonemap"), ("real/auto_exposure", True, "auto_exposure"),
@@ -942,6 +991,12 @@ class EditorWindow(QMainWindow):
             self.viewport_2d.set_mask(rgb)
             if hasattr(self, 'viewport_3d'):
                 self.viewport_3d.set_mask(rgb)
+        elif entity and entity.entity_type == EntityType.AMBIENCE:
+            # Sound zones by class, river ribbons and shore emitters
+            rgb = entity.preview(max_resolution=512)
+            self.viewport_2d.set_mask(rgb)
+            if hasattr(self, 'viewport_3d'):
+                self.viewport_3d.set_mask(rgb)
         elif entity and entity.entity_type == EntityType.MASK:
             # Generate mask preview
             # We need the terrain size and resolution
@@ -1045,8 +1100,8 @@ class EditorWindow(QMainWindow):
         ent = self.inspector.current_entity
         if ent is not None and ent.entity_type == EntityType.MASK and ent.get_property("Type") == "Feature":
             self.schedule_mask_view()
-        elif ent is not None and ent.entity_type == EntityType.GROUND_COVER:
-            self.schedule_mask_view()  # repainted: refresh the colour preview
+        elif ent is not None and ent.entity_type in (EntityType.GROUND_COVER, EntityType.AMBIENCE):
+            self.schedule_mask_view()  # repainted / re-placed: refresh the colour preview
 
         # UI Feedback
         self.status_label.setText(f"Ready ({elapsed_time*1000:.1f} ms)")
@@ -1157,6 +1212,9 @@ class EditorWindow(QMainWindow):
 
     def roadside_entities(self, enabled_only=True):
         return self._entities_of_type(EntityType.ROADSIDE, enabled_only)
+
+    def ambience_entities(self, enabled_only=True):
+        return self._entities_of_type(EntityType.AMBIENCE, enabled_only)
 
     def building_entities(self, enabled_only=True):
         """Buildings and Props nodes in pipeline order: both hold `lots`, exported and previewed alike."""
@@ -1443,7 +1501,7 @@ class EditorWindow(QMainWindow):
         markings.setChecked(self.settings.value("beamng/markings", "true") == "true")
         ai_roads = QCheckBox("AI road network (invisible drivable roads for traffic and AI)")
         ai_roads.setChecked(self.settings.value("beamng/ai_roads", "true") == "true")
-        bridges = QCheckBox("Bridge decks (MeshRoad)")
+        bridges = QCheckBox("Bridges (decks and supports)")
         bridges.setChecked(self.settings.value("beamng/bridges", "true") == "true")
         water = QCheckBox("Export water (rivers, lakes, swamps, sea)")
         water.setChecked(self.settings.value("beamng/water", "true") == "true")
@@ -1454,6 +1512,9 @@ class EditorWindow(QMainWindow):
         buildings = QCheckBox("Export buildings (a Prefab per lot, driveways)")
         buildings.setChecked(self.settings.value("beamng/buildings", "true") == "true")
         buildings.setEnabled(bool(self.building_entities()))
+        ambience = QCheckBox("Export ambient sound (zones, wind in the trees, rivers, shores)")
+        ambience.setChecked(self.settings.value("beamng/ambience", "true") == "true")
+        ambience.setEnabled(bool(self.ambience_entities()))
         foliage = QCheckBox("Export foliage (forest items)")
         foliage.setChecked(self.settings.value("beamng/foliage", "true") == "true")
         foliage.setEnabled(bool(self.foliage_entities()))
@@ -1471,6 +1532,7 @@ class EditorWindow(QMainWindow):
         form.addRow(water)
         form.addRow(roadside)
         form.addRow(buildings)
+        form.addRow(ambience)
         form.addRow(foliage)
         form.addRow("Level forest", forest_mode)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
@@ -1484,7 +1546,7 @@ class EditorWindow(QMainWindow):
         self.settings.setValue("beamng/foliage", "true" if foliage.isChecked() else "false")
         self.settings.setValue("beamng/forest_mode", mode)
         for key, box in (("markings", markings), ("ai_roads", ai_roads), ("bridges", bridges), ("water", water),
-                         ("roadside", roadside), ("buildings", buildings)):
+                         ("roadside", roadside), ("buildings", buildings), ("ambience", ambience)):
             self.settings.setValue(f"beamng/{key}", "true" if box.isChecked() else "false")
 
         options = BeamNGExportOptions(
@@ -1493,7 +1555,7 @@ class EditorWindow(QMainWindow):
             write_terrain_block=block.isChecked(), markings=markings.isChecked(), ai_roads=ai_roads.isChecked(),
             bridges=bridges.isChecked(),
             water=water.isChecked(), roadside=roadside.isChecked(), buildings=buildings.isChecked(),
-            foliage=foliage.isChecked(), forest_mode=mode)
+            ambience=ambience.isChecked(), foliage=foliage.isChecked(), forest_mode=mode)
         if self.asset_service.scanned:
             options.catalog = self.asset_service.catalog
         size = self.root_terrain.get_property("Size")
@@ -1505,7 +1567,8 @@ class EditorWindow(QMainWindow):
             ok, msg, _files = export_level(level_dir, self.render_data.heightmap.copy(), size,
                                            self.road_entities(), options, self.foliage_entities(),
                                            self.ground_cover_entities(), self.water_entities(),
-                                           self.roadside_entities(), self.building_entities())
+                                           self.roadside_entities(), self.building_entities(),
+                                           ambience_entities=self.ambience_entities())
             if ok:
                 progress(0.95, "Copying project assets")
                 copied = install_project_assets(project_dir, level_dir)
@@ -1574,6 +1637,8 @@ class EditorWindow(QMainWindow):
             self.terrain_worker.wait()
 
         self.asset_service.shutdown()
+        if getattr(self, "ambience_player", None) is not None:
+            self.ambience_player.shutdown()
 
         # Save Session State
         self.settings.setValue("window/state", self.saveState())

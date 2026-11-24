@@ -461,3 +461,56 @@ class TestBeamNGForest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRows(unittest.TestCase):
+    def _plane(self, grade):
+        X, Z = grid()
+        return (grade * Z).astype(np.float32)
+
+    def test_rows_follow_the_contours(self):
+        from src.core.foliage import ROW_BASE_STEP
+        for grade in (0.12, 0.45):
+            hm = self._plane(grade)
+            fol = place(hm, single("Shrubs", density=5000.0, spacing=2.5, row_spacing=2.0, row_width=0.4))
+            t = fol.tiers["Shrubs"]
+            self.assertGreater(len(t), 1000)
+            # The height step between rows is ROW_BASE_STEP over a power of two, chosen so the rows lie
+            # 2 m / sqrt(2) .. 2 m * sqrt(2) apart in plan
+            step = ROW_BASE_STEP / 2.0 ** np.round(np.log2(ROW_BASE_STEP / (grade * 2.0)))
+            self.assertTrue(2.0 / np.sqrt(2) - 1e-6 <= step / grade <= 2.0 * np.sqrt(2) + 1e-6)
+            h = bilinear_heights(hm, t.xz, SIZE)
+            inner = (np.abs(t.xz) < SIZE / 2 - 30).all(axis=1)       # away from the smoothed edges
+            off = np.abs(h - np.round(h / step) * step)[inner] / grade
+            self.assertLessEqual(off.max(), 0.2 + 0.05)
+            # every row is used, and the rows are turned along the contour (model +X along x here)
+            levels = np.unique(np.round(h[inner] / step))
+            self.assertGreater(len(levels), 0.9 * (np.ptp(h[inner]) / step))
+            self.assertLess(np.abs(np.sin(t.yaw[inner])).max(), np.sin(np.radians(5.0)))
+            # along a row, instances keep the spacing
+            row = np.round(h / step)
+            for lv in levels[:5]:
+                xs = np.sort(t.xz[row == lv, 0])
+                self.assertGreaterEqual(np.diff(xs).min(), 2.5 - 0.5)   # width 0.4: chord >= spacing - width
+
+    def test_rows_end_where_the_slope_steepens(self):
+        X, Z = grid()
+        # gentle below z = 0, three times steeper above: half the rows stop at the break
+        hm = np.where(Z < 0, 0.12 * Z, 0.36 * Z).astype(np.float32)
+        fol = place(hm, single("Shrubs", density=5000.0, spacing=2.5, row_spacing=2.0, row_width=0.4))
+        z = fol.tiers["Shrubs"].xz[:, 1]
+        z = z[np.abs(fol.tiers["Shrubs"].xz[:, 0]) < SIZE / 2 - 30]
+        gentle = np.histogram(z[(z > -300) & (z < -100)], bins=200)[0]
+        steep = np.histogram(z[(z > 100) & (z < 300)], bins=200)[0]
+        rows = lambda hist: int(((hist[1:] > 0) & (hist[:-1] == 0)).sum())   # runs of occupied 1 m bins
+        self.assertGreater(rows(gentle), 50)
+        self.assertGreater(rows(steep), 50)
+        self.assertLess(abs(rows(gentle) - rows(steep)) / rows(gentle), 0.5)
+
+    def test_entity_properties(self):
+        e = FoliageEntity()
+        e.set_property("Shrubs Row Spacing", 2.2)
+        e.set_property("Shrubs Row Width", 0.3)
+        tp = e.tier_params()["Shrubs"]
+        self.assertEqual((tp.row_spacing, tp.row_width), (2.2, 0.3))
+        self.assertEqual(e.tier_params()["Canopy"].row_spacing, 0.0)

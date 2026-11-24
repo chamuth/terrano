@@ -764,7 +764,7 @@ class Renderer:
             self._grass_key = None
         elif old.sky != scene.sky:
             self._bake_horizon(scene.terrain, scene.sky)
-        if changed("terrain") or changed("roads") or changed("ground_decals"):
+        if changed("terrain") or changed("roads") or changed("ground_decals") or changed("bridges"):
             self._upload_roads(scene)
         if changed("terrain") or changed("water"):
             self._upload_water(scene)
@@ -1007,6 +1007,14 @@ class Renderer:
                 if self.catalog is not None:
                     self._material_job(mat)
                 self._decks.append((vbo, ibo, vao, mat))
+        for st in getattr(scene, "structures", None) or []:
+            data = np.hstack([st["positions"], st["normals"], st["uvs"]]).astype("f4")
+            vbo = self.ctx.buffer(data.tobytes())
+            ibo = self.ctx.buffer(np.asarray(st["indices"]).astype("u4").tobytes())
+            vao = self._vao(self.p_mesh, [(vbo, "3f 3f 2f", "in_pos", "in_nrm", "in_uv")], index_buffer=ibo)
+            if self.catalog is not None:
+                self._material_job(st["material"])
+            self._decks.append((vbo, ibo, vao, st["material"]))
 
     # -- water -------------------------------------------------------------------------------
     def _upload_water(self, scene):

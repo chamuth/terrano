@@ -462,6 +462,9 @@ class _StubEditor(__import__("PyQt6.QtWidgets", fromlist=["QWidget"]).QWidget):
     def foliage_entities(self):
         return []
 
+    def ambience_entities(self):
+        return []
+
 
 class TestNewLevelSettings(unittest.TestCase):
     """File > Create BeamNG Level remembers its fields in the project."""
@@ -564,3 +567,31 @@ class TestSiteEditing(unittest.TestCase):
         self.assertEqual(len(lines), 2)
         ed.detach()
         self.assertFalse(ed.active)
+
+
+class TestAmbienceUI(unittest.TestCase):
+    def tearDown(self):
+        from PyQt6.QtCore import QSettings
+        QSettings("Terrano", "Terrano").remove("inspector/collapsed/AMBIENCE")
+
+    def test_add_inspect_and_sound_toggle(self):
+        from src.ui.panels.hierarchy import HierarchyPanel
+        from src.ui.panels.inspector import InspectorPanel
+        from src.ui.widgets.resource_field import ResourceField
+        root, gen, _mask, _flt = scene()
+        panel = HierarchyPanel(root, QUndoStack())
+        panel.select_entity(gen)
+        panel.add_entity_to_selection(EntityType.AMBIENCE)
+        amb = panel.selected_entity()
+        self.assertEqual(amb.entity_type, EntityType.AMBIENCE)
+        inspector = InspectorPanel(QUndoStack())
+        inspector.set_entity(amb)                     # builds without an asset library
+        field = ResourceField(_StubService(), "sound", value=amb.preview_sound("Forest"))
+        self.assertTrue(field.is_sound and field.play is not None, "sound fields get a play button")
+        self.assertTrue(field.thumb.isHidden())
+        # Overlay before and after a placement
+        self.assertIsNone(amb.preview())
+        from src.core.backend import xp
+        root.process(xp.zeros((64, 64), xp.float32), terrain_size=1000.0, input_version="ROOT")
+        rgb = amb.preview(128)
+        self.assertEqual(rgb.shape, (128, 128, 3))
