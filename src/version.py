@@ -1,6 +1,6 @@
 """Terrano's version and project links (About box, executable metadata)."""
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 AUTHOR = "Chamuth Chamandana"
 REPO_URL = "https://github.com/chamuth/terrano"
