@@ -80,6 +80,9 @@ class SceneSerializer:
         elif type_str == "PROPS":
             from src.core.props_entity import PropsEntity
             entity = PropsEntity(name)
+        elif type_str == "AMBIENCE":
+            from src.core.ambience_entity import AmbienceEntity
+            entity = AmbienceEntity(name)
         else:
             # Fallback or error
             print(f"Unknown entity type: {type_str}")

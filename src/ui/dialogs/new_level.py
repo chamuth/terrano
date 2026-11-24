@@ -106,11 +106,14 @@ class NewLevelDialog(QDialog):
         for key, label, available in (
                 ("markings", "Road line markings", bool(editor.road_entities())),
                 ("ai_roads", "AI road network (traffic, AI drivers, navigation)", bool(editor.road_entities())),
-                ("bridges", "Bridge decks (MeshRoad)", bool(editor.road_entities())),
+                ("bridges", "Bridges (decks and supports)", bool(editor.road_entities())),
                 ("water", "Water (rivers, lakes, swamps, sea)", bool(editor.water_entities())),
                 ("roadside", "Roadside objects", bool(editor.roadside_entities())),
+                ("ambience", "Ambient sound (zones, wind in the trees, rivers, shores)",
+                 bool(editor.ambience_entities())),
                 ("foliage", "Foliage (forest items)", bool(editor.foliage_entities())),
-                ("color_map", "Terrain colour map (natural variation, like stock levels)", True)):
+                ("color_map", "Terrain colour map (natural variation, like stock levels)", True),
+                ("credit", "Credit Terrano (in the description and faintly on the colour map)", True)):
             box = QCheckBox(label)
             default = st.value(f"beamng/{key}", "true") == "true"
             box.setChecked(bool(saved.get("content", {}).get(key, default)) and available)
@@ -250,12 +253,13 @@ class NewLevelDialog(QDialog):
             resolution=0 if self.res.currentText() == "Auto" else int(self.res.currentText()),
             base_material=self.base.text().strip() or "Grass", markings=b["markings"].isChecked(),
             ai_roads=b["ai_roads"].isChecked(), bridges=b["bridges"].isChecked(), water=b["water"].isChecked(), roadside=b["roadside"].isChecked(),
-            foliage=b["foliage"].isChecked())
+            ambience=b["ambience"].isChecked(), foliage=b["foliage"].isChecked())
         opts = NewLevelOptions(level_id=lid, title=self.title.text().strip(),
                                description=self.description.toPlainText().strip(), authors=self.authors.text(),
                                levels_dir=levels_dir, zip_path=zip_path, sky=self.sky.currentText(),
                                overwrite=overwrite, project_dir=ed.project_manager.current_project_path,
                                color_map=b["color_map"].isChecked(),
+                               credit=b["credit"].isChecked(),
                                media=ed.root_terrain.level_media.copy())
         catalog, size = self.service.catalog, ed.root_terrain.get_property("Size")
 
@@ -263,7 +267,8 @@ class NewLevelDialog(QDialog):
             return create_level(catalog, opts, ed.render_data.heightmap.copy(), size, ed.root_terrain,
                                 ed.road_entities(), eo, ed.foliage_entities(), ed.ground_cover_entities(),
                                 ed.water_entities(), ed.roadside_entities(), progress=progress,
-                                building_entities=ed.building_entities())
+                                building_entities=ed.building_entities(),
+                                ambience_entities=ed.ambience_entities())
 
         self.hide()      # the progress dialog takes the focus
         try:

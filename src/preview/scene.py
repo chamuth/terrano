@@ -109,6 +109,7 @@ class PreviewScene:
     terrain: Terrain = None
     decals: list = field(default_factory=list)        # DecalRoad dicts, drawn in list order
     meshroads: list = field(default_factory=list)     # MeshRoad dicts (bridge decks)
+    structures: list = field(default_factory=list)    # bridge supports: {material, positions, normals, uvs, indices}
     instances: list = field(default_factory=list)     # [Instances]
     water: list = field(default_factory=list)         # River / WaterBlock / WaterPlane dicts
     grass: list = field(default_factory=list)         # GroundCover dicts (Types moved onto layers)
@@ -355,6 +356,19 @@ def build_roads(road_entities, terrain, catalog, ground_entities=()):
     return decals + instances, decks
 
 
+def build_bridge_supports(road_entities, terrain):
+    """Bridge substructure meshes as the export writes them (one dict per span and material), in the
+    level's frame."""
+    from src.exporters.beamng import bridge_support_meshes
+    out = []
+    for _name, origin, meshes, mats, _kind in bridge_support_meshes(road_entities, terrain.size,
+                                                                    terrain.world_heights):
+        for slot, (p, n, uv, idx) in meshes.items():
+            out.append({"material": mats[slot], "positions": (p + np.asarray(origin, np.float32)).astype(np.float32),
+                        "normals": n, "uvs": uv, "indices": idx})
+    return out
+
+
 def build_road_details(ent, i, count, classes, terrain, catalog):
     """Tyre mark / crack DecalRoads and decal instance dicts (class "DecalInstance") as exported for
     the i-th of `count` Road Network nodes."""
@@ -523,6 +537,10 @@ def build_preview_scene(heightmap, size, road_entities=(), foliage_entities=(), 
                    repr(e.bridge_materials() if hasattr(e, "bridge_materials") else None),
                    repr(e.detail_params() if hasattr(e, "detail_params") else None),
                    e.get_property("Seed")) for e in road_entities]),
+        ("bridges", 0.4, "Bridge supports", lambda: build_bridge_supports(road_entities, t),
+         [_ent_sig(e, "network", repr(e.bridge_params() if hasattr(e, "bridge_params") else None),
+                   repr(e.bridge_materials() if hasattr(e, "bridge_materials") else None))
+          for e in road_entities]),
         ("foliage", 0.5, "Foliage", lambda: build_foliage(foliage_entities, t, catalog),
          [_ent_sig(e, "foliage", repr(e.tier_params())) for e in foliage_entities]
          + [_ent_sig(e, "index_map", repr(e.layer_params())) for e in ground_entities
@@ -558,6 +576,7 @@ def build_preview_scene(heightmap, size, road_entities=(), foliage_entities=(), 
         setattr(sc, "_part_" + name, value)
         sc.keys[name] = key
     sc.decals, sc.meshroads = sc._part_roads
+    sc.structures = list(sc._part_bridges)
     sc.decals = list(sc._part_buildings[1]) + list(sc.decals) + list(sc._part_ground_decals)
     if prev.keys.get("roads") == sc.keys["roads"] and prev.deck_map is not None:
         sc.deck_map = prev.deck_map

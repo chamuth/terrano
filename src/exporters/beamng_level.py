@@ -64,6 +64,7 @@ class NewLevelOptions:
     overwrite: bool = False
     project_dir: str = None              # for copying <project>/assets
     color_map: bool = True               # terrain-wide base colour map with variation (else flat per material)
+    credit: bool = True                  # "Made with Terrano" in the description and on the base colour map
     media: object = None                 # core.level_media.LevelMedia: hand-picked pictures and spawn points
     warnings: list = field(default_factory=list)
     dependencies: dict = field(default_factory=dict)   # mod label -> [asset names]
@@ -635,7 +636,7 @@ def material_base_colors(catalog, terrain_defs, layer_colors=None, source_levels
 
 
 def _terrain_textures(catalog, level_dir, level_id, terrain_defs, terrain_size, warnings, layer_colors=None,
-                      source_levels=None, ter=None, heightmap=None, color_map=True, squares=None):
+                      source_levels=None, ter=None, heightmap=None, color_map=True, squares=None, credit=False):
     """
     Make the terrain materials loadable together: write the level's base textures and point every
     *BaseTex at them, then check that detail and macro maps share one size. Returns the
@@ -649,7 +650,7 @@ def _terrain_textures(catalog, level_dir, level_id, terrain_defs, terrain_size, 
     With `ter` (read_ter() of the exported terrain) and color_map, every material shares terrain-wide
     colour and roughness maps painted from the layer map with natural variation, like stock levels
     (src/exporters/terrain_maps.py). Otherwise each material gets one flat colour, BASE_TEX_PX square.
-    Colours: material_base_colors().
+    Colours: material_base_colors(). `credit` paints core/watermark.stamp_credit into the colour map.
     """
     from PIL import Image
     out_dir = os.path.join(level_dir, *BASE_TEX_DIR.split("/"))
@@ -694,10 +695,15 @@ def _terrain_textures(catalog, level_dir, level_id, terrain_defs, terrain_size, 
         default = ((107, 102, 84), 0.8)
         mats = [picked.get(str(m).lower(), default) for m in ter["materials"]]
         gms = {str(obj.get("internalName") or key): obj.get("groundmodelName") for key, obj in terrain_defs.items()}
+        paved = paved_materials(ter["materials"], gms)
         b, r = terrain_base_maps(ter["layers"], [c for c, _ in mats], [k for _, k in mats], terrain_size,
-                                 heightmap=heightmap, px=px, paved=paved_materials(ter["materials"], gms))
-        b.save(os.path.join(out_dir, "terrain_base_b.png"))
-        r.save(os.path.join(out_dir, "terrain_base_r.png"))
+                                 heightmap=heightmap, px=px, paved=paved)
+        from src.core.watermark import png_info, stamp_credit
+        if credit:
+            # the base map is the .ter grid flipped (row 0 = north); keep the credit off paved ground
+            b, _box = stamp_credit(b, terrain_size, np.isin(ter["layers"], paved)[::-1])
+        b.save(os.path.join(out_dir, "terrain_base_b.png"), pnginfo=png_info())
+        r.save(os.path.join(out_dir, "terrain_base_r.png"), pnginfo=png_info())
         for obj in terrain_defs.values():
             obj["baseColorBaseTex"] = f"{vpath}/terrain_base_b.png"
             obj["roughnessBaseTex"] = f"{vpath}/terrain_base_r.png"
@@ -843,6 +849,7 @@ def _preview_images(level_dir, level_id, opts, catalog, hm, size, root, spawns, 
     gets an eye-height view at the spawn. Without OpenGL the stored images are still written and a
     top-down map stands in for missing previews.
     """
+    from src.core.watermark import jpeg_comment
     from src.core.level_media import camera_from_dict
     roads, foliage, ground, water, roadside, buildings = entities
     media = opts.media
@@ -911,7 +918,7 @@ def _preview_images(level_dir, level_id, opts, catalog, hm, size, root, spawns, 
         img = rendered.get(f) or stored.get(f)
         if img is None:
             return False
-        img.convert("RGB").save(os.path.join(level_dir, f), quality=92)
+        img.convert("RGB").save(os.path.join(level_dir, f), quality=92, comment=jpeg_comment())
         return True
 
     if custom:
@@ -927,7 +934,8 @@ def _preview_images(level_dir, level_id, opts, catalog, hm, size, root, spawns, 
                 from src.core.preview import render_preview
                 img = render_preview(root, hm, size, px=1024)
                 name = f"{level_id}_preview0.jpg"
-                img.convert("RGB").resize((800, 800)).save(os.path.join(level_dir, name), quality=90)
+                img.convert("RGB").resize((800, 800)).save(os.path.join(level_dir, name), quality=90,
+                                                           comment=jpeg_comment())
                 opts.warnings.append(note + "wrote a top-down map instead.")
                 previews = [name]
             except Exception as e:
@@ -942,7 +950,7 @@ def _preview_images(level_dir, level_id, opts, catalog, hm, size, root, spawns, 
 
 def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entities=(), export_options=None,
                  foliage_entities=(), ground_entities=(), water_entities=(), roadside_entities=(), progress=None,
-                 building_entities=()):
+                 building_entities=(), ambience_entities=()):
     """Build a new level. Returns (success, message, level_dir).
 
     progress(fraction 0..1, label) is called between stages (the content export reports 5-70%)."""
@@ -986,7 +994,8 @@ def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entitie
     if progress is not None:
         eo.progress = lambda f, label: progress(0.05 + 0.65 * f, label)
     ok, msg, _files = export_level(level_dir, hm, size, road_entities, eo, foliage_entities, ground_entities,
-                                   water_entities, roadside_entities, building_entities)
+                                   water_entities, roadside_entities, building_entities,
+                                   ambience_entities=ambience_entities)
     if not ok:
         return False, msg, level_dir
     from src.exporters.beamng import DECAL_MATERIAL_WARNING
@@ -1014,6 +1023,17 @@ def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entitie
                     d = res.materials.get(o[k]) or {}
                     if d.get("translucent") and o[k] not in see_through:
                         see_through.append(o[k])
+        elif cls == "TSStatic" and "/art/terrano/bridges/" in str(o.get("shapeName", "")):
+            # bridge supports written by the export: not in the catalog, their materials are the decks'
+            from src.assets.collada import material_names
+            path = os.path.join(level_dir, *str(o["shapeName"]).split("/")[3:])
+            try:
+                with open(path, "rb") as f:
+                    names = material_names(f.read())
+            except OSError:
+                names = []
+            for m in names:
+                res.material(m)
         elif cls == "TSStatic" and o.get("shapeName"):
             res.shape(o["shapeName"])
         elif cls == "Prefab" and o.get("filename"):
@@ -1056,7 +1076,7 @@ def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entitie
         squares = int(json.load(f)["size"])
     tset = _terrain_textures(catalog, level_dir, level_id, terrain_defs, size, opts.warnings, layer_colors,
                              {l for l in res.terrain_levels if l}, ter=ter, heightmap=hm,
-                             color_map=opts.color_map, squares=squares)
+                             color_map=opts.color_map, squares=squares, credit=opts.credit)
     terrain_defs[eo.texture_set] = dict({"name": eo.texture_set, "class": "TerrainMaterialTextureSet",
                                          "persistentId": _pid()}, **tset)
     os.makedirs(os.path.join(level_dir, "art", "terrains"), exist_ok=True)
@@ -1084,9 +1104,12 @@ def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entitie
         (road_entities, foliage_entities, ground_entities, water_entities, roadside_entities, building_entities),
         lambda f, label: step(0.91 + 0.04 * f, label))
     deps = {k: sorted(v) for k, v in opts.dependencies.items()}
-    desc = opts.description or "Generated with Terrano."
+    from src.core.watermark import CREDIT_LINE, TAG
+    desc = opts.description or ("" if opts.credit else "Generated with Terrano.")
     if deps:
         desc += "\n\nRequires mods: " + ", ".join(sorted(deps))
+    if opts.credit:
+        desc = (desc.lstrip("\n") + "\n\n" if desc.strip() else "") + CREDIT_LINE
     info = {
         "title": opts.title or level_id,
         "description": desc,
@@ -1100,6 +1123,7 @@ def create_level(catalog, opts, heightmap, terrain_size, root=None, road_entitie
         "supportsTraffic": bool(road_entities),
         "supportsTimeOfDay": True,
         "terrano_dependencies": deps,
+        "terrano": dict(TAG),
     }
     with open(os.path.join(level_dir, "info.json"), "w", encoding="utf-8") as f:
         json.dump(info, f, indent=2)
