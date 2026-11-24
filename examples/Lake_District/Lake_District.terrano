@@ -1,5 +1,5 @@
 {
-    "id": "ddcf4929-6a74-47ea-a00e-817592a87723",
+    "id": "249c57e6-28e7-4dc4-b8ca-8355a4f20e2e",
     "type": "ROOT",
     "name": "Terrain",
     "custom_name": false,
@@ -15,7 +15,7 @@
     },
     "children": [
         {
-            "id": "b23f35aa-87ce-42da-afa4-1392d7ae7d5a",
+            "id": "c0ff07a9-be4e-453a-8c64-6ac9b807d55d",
             "type": "GENERATOR",
             "name": "Hills",
             "custom_name": true,
@@ -51,7 +51,7 @@
             "children": []
         },
         {
-            "id": "ff48060a-2d17-49a0-9455-65737e779f3c",
+            "id": "d314dfd4-3dd3-4c39-933f-a1c8ac22282d",
             "type": "GENERATOR",
             "name": "Basins",
             "custom_name": true,
@@ -87,7 +87,7 @@
             "children": []
         },
         {
-            "id": "44fc250d-daeb-4f9b-8efc-ecb766fa7442",
+            "id": "87b496d5-4120-4807-ae8c-25f1b1d36d8a",
             "type": "GENERATOR",
             "name": "Detail",
             "custom_name": true,
@@ -123,7 +123,7 @@
             "children": []
         },
         {
-            "id": "96b1f36c-7095-4a89-a836-d70a09e4d2e9",
+            "id": "039718a7-b3f4-4884-9b84-bd241a40daa5",
             "type": "FILTER",
             "name": "Erosion",
             "custom_name": false,
@@ -214,7 +214,7 @@
             "children": []
         },
         {
-            "id": "7005913e-f5d6-48c8-9243-60726e933d26",
+            "id": "2bc3f060-4c0b-4e6f-b3dd-6a8e1c557603",
             "type": "WATER",
             "name": "Lakes & Rivers",
             "custom_name": true,
@@ -250,7 +250,7 @@
             "children": []
         },
         {
-            "id": "6ddc3dd6-8301-4472-b49e-94f5075d9b62",
+            "id": "8d7b2887-ed99-4995-9d59-c5232ea0d904",
             "type": "ROAD",
             "name": "Roads",
             "custom_name": true,
@@ -429,7 +429,7 @@
             }
         },
         {
-            "id": "e2b21532-f1b6-402f-8bae-2c351d9f2b85",
+            "id": "efb51f3e-f501-4454-9544-d46141741fba",
             "type": "FOLIAGE",
             "name": "Forests",
             "custom_name": true,
@@ -547,7 +547,7 @@
             "children": []
         },
         {
-            "id": "633ee40a-b519-4af5-9240-45c8bc6eb50c",
+            "id": "be81276e-68e8-4f5b-8ccb-dd1d76cce07c",
             "type": "GROUND_COVER",
             "name": "Ground Cover",
             "custom_name": false,
@@ -818,7 +818,7 @@
             }
         },
         {
-            "id": "ff4f3bd5-e1fa-41b6-b672-67bbf5c81028",
+            "id": "23162362-8875-4eec-ab40-61f956576c07",
             "type": "ROADSIDE",
             "name": "Roadside",
             "custom_name": false,
@@ -921,6 +921,65 @@
                 "Junction Sign Scale": 1.0,
                 "Junction Sign Yaw Offset": 0.0,
                 "Junction Sign Height Offset": 0.0
+            },
+            "children": []
+        },
+        {
+            "id": "e6e7e9a8-4a56-47f2-9955-cfb380c98cb8",
+            "type": "AMBIENCE",
+            "name": "Ambience",
+            "custom_name": false,
+            "properties": {
+                "Enabled": true,
+                "Region": "East Coast",
+                "Seed": 1,
+                "Reverb": "Reverb_EC",
+                "Zones Enabled": true,
+                "Zone Cell": 128.0,
+                "Forest Cover %": 40.0,
+                "Town Cover %": 25.0,
+                "Coast Reach": 80.0,
+                "River Reach": 100.0,
+                "Hill Height %": 45.0,
+                "Mountain Height %": 75.0,
+                "Mountain Slope": 25.0,
+                "Field Ambience": "Amb_EC_Field",
+                "Forest Ambience": "Amb_EC_Forest_Main",
+                "Forest River Ambience": "Amb_EC_Forest_River",
+                "Hill Ambience": "Amb_EC_Field",
+                "Mountain Ambience": "Amb_WC_Mountain",
+                "Coast Ambience": "Amb_EC_Forest_Coast",
+                "Town Ambience": "Amb_EC_Town",
+                "Field Preview Sound": "/art/sound/environment/amb.ogg",
+                "Forest Preview Sound": "/art/sound/environment/amb_birds_01.ogg",
+                "Forest River Preview Sound": "/art/sound/environment/amb_birds_01.ogg",
+                "Hill Preview Sound": "/art/sound/environment/amb.ogg",
+                "Mountain Preview Sound": "/art/sound/wind.ogg",
+                "Coast Preview Sound": "/art/sound/environment/amb_beach_close_01.ogg",
+                "Town Preview Sound": "/art/sound/environment/amb.ogg",
+                "Forest Wind Enabled": true,
+                "Wind Biome": "Coniferous / Deciduous 1",
+                "Roomtone": true,
+                "Canopy Sound Class": "Large",
+                "Small Trees Sound Class": "Medium",
+                "Shrubs Sound Class": "Small",
+                "Rocks Sound Class": "Off",
+                "Clutter Sound Class": "Off",
+                "Rivers Enabled": true,
+                "Ribbon Spacing": 25.0,
+                "Waterfall Slope %": 8.0,
+                "River Speed": 1.0,
+                "River Event": "event:>Ambient>Water>River",
+                "River Front Event": "event:>Ambient>Rivers>front",
+                "Waterfall Event": "event:>Ambient>Water>Waterfall",
+                "Shores Enabled": true,
+                "Shore Spacing": 150.0,
+                "Shore Event": "event:>Ambient>Maps>East Coast>Water QP04 419_Large",
+                "Shore Reference Distance": 15.0,
+                "Shore Max Distance": 100.0,
+                "Wind Preview Sound": "/art/sound/environment/amb_windtrees_01.ogg",
+                "River Preview Sound": "/art/sound/environment/amb_river_crossing_01.ogg",
+                "Shore Preview Sound": "/art/sound/environment/amb_beach_close_02.ogg"
             },
             "children": []
         }

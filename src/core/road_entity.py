@@ -200,6 +200,11 @@ class RoadNetworkEntity(Entity):
                              affects_output=False, resource="material")
         self.define_property("Bridge Side Material", str, BRIDGE_MATERIALS["side"], group=g,
                              affects_output=False, resource="material")
+        # Export-only substructure, built in the Side / Bottom materials
+        self.define_property("Bridge Supports", bool, b.supports, group=g, affects_output=False)
+        self.define_property("Pier Spacing", float, b.pier_spacing, 10.0, 100.0, group=g, affects_output=False)
+        self.define_property("Culvert Max Span", float, b.culvert_max_span, 0.0, 40.0, group=g,
+                             affects_output=False)
 
         # Export-only (BeamNG DecalRoad line markings)
         g = "Markings"
@@ -257,6 +262,7 @@ class RoadNetworkEntity(Entity):
         self.road_masks = {}
         self.mud_mask = None       # float (N, N) 0..1: soft mask of the mud sections (Mud Sections feature)
         self.terrain_size = 1000.0
+        self.water_level = None    # preceding Water nodes' surface grid (NaN dry), for bridge supports
         self._layout_cache = None  # (key, RoadNetwork without heights)
 
     # --- Parameters -------------------------------------------------------
@@ -305,7 +311,9 @@ class RoadNetworkEntity(Entity):
         return BridgeParams(enabled=bool(g("Bridges")), min_clearance=float(g("Bridge Min Clearance")),
                             max_span=float(g("Bridge Max Span")), abutment=float(g("Bridge Abutment")),
                             water_clearance=float(g("Bridge Water Clearance")),
-                            deck_depth=float(g("Bridge Deck Depth")))
+                            deck_depth=float(g("Bridge Deck Depth")), supports=bool(g("Bridge Supports")),
+                            pier_spacing=float(g("Pier Spacing")),
+                            culvert_max_span=float(g("Culvert Max Span")))
 
     def interchange_params(self):
         from src.core.road_junctions import InterchangeParams
@@ -474,3 +482,4 @@ class RoadNetworkEntity(Entity):
         self.mud_mask = (mud_field(network, classes, terrain_size, hm.shape[0])
                          if any(r.mud for r in network.roads) else None)
         self.network, self.road_masks, self.terrain_size = network, masks, float(terrain_size)
+        self.water_level = level        # preceding Water nodes' surface (NaN dry): bridge supports
