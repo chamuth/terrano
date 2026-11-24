@@ -5,6 +5,19 @@ description: What changed in each Terrano release.
 
 Downloads for every version are on the [GitHub releases page](https://github.com/chamuth/terrano/releases).
 
+## 0.2.1
+
+Ambient sound, bridge supports, and terraced hillsides.
+
+- **New: Ambience node.** Gives a level its sound the way stock BeamNG levels do. It splits the map into zones (field, forest, forest river, hill, mountain, coast, town) and assigns each one one of the game's built-in ambiences. It also adds a reverb, wind in the trees for the level's forest, flowing water along the rivers, and lapping water along lake shores. A **Region** preset picks the sounds. Select the node to see its zones, and turn on **Sound** in the Real view toolbar to hear a preview while you fly around. See [Ambience](/nodes/ambience/).
+- **New: bridge supports.** Bridges now stand on something. Each span gets abutments with wingwalls and, depending on what it crosses, column or wall piers (**Pier Spacing**), piers set clear of a road passing underneath, or a box culvert over a narrow stream (**Culvert Max Span**). They are exported as models in the level and drawn in the Real preview. Turn them off with **Bridge Supports** on the Road Network node.
+- **New: contour terraces.** The Filter node's Terrace type has a **Terrace Mode**. **Contours** cuts flat beds of a fixed **Step Height** along the hillside, joined by narrow risers, with an optional bund along each bed's edge: rice paddies and terrace benches.
+- **New: planting in rows.** Each Foliage tier has a **Row Spacing**. It plants that tier in rows along the contours, each plant turned along its row, for tea estates, vineyards and hedges. Rows end where the slope steepens and new ones start where it flattens, as on real estates.
+- **New: credit in created levels.** Create Level has a **Credit Terrano** option, on by default. It adds a line to the level's description and a faint "Made with Terrano" in a corner of the terrain colour map. Exported terrain also carries an invisible Terrano signature in its heights and level files.
+- **Examples:** Forest Rally Stage, Lake District and Rural County have an Ambience node.
+
+The Ambience node's output hasn't been checked in game yet. Please report anything that sounds wrong.
+
 ## 0.2.0
 
 Highways and designed junctions. See [Highways and junctions](/roads/highways-junctions/) and the new **Interstate** example.
