@@ -81,6 +81,8 @@ class RoadClassParams:
     rut_material: str = "mud_furrows"   # export: rut decal over it
     mud_puddle_material: str = "mud_water"  # export: muddy water in the holes and scattered puddles
     mud_puddles_per_km: float = 0.0     # export: scattered mud puddles outside the sections
+    # Water crossed without a bridge: the road wades through on the bed (a ford) instead of a causeway
+    fords: bool = False
     # Geometry: smallest corner radius (0 = from the width, hairpin_radius()); A+ never gets hairpins
     min_radius: float = 0.0
     # Junctions: the corners of a road's mouth on its parent are rounded with this radius (0 = square)

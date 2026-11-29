@@ -39,7 +39,7 @@ SKINS = ["Tube", "Frond", "Spine Only"]
 ORIENTATIONS = ["Cluster", "Herringbone", "Upright"]
 ENVELOPES = ["None", "Clip", "Fill"]
 FORCE_TYPES = ["Direction", "Magnet", "Gnarl", "Curl", "Return", "Planar"]
-COLLISIONS = ["Trunk", "None"]
+COLLISIONS = ["Trunk", "Bark Mesh", "None"]
 WELDS = ["Fused", "Floating"]
 FRUIT_SHAPES = ["Sphere", "Ovoid", "Drupe", "Pear", "Pod", "Flat Pod"]
 
@@ -343,7 +343,8 @@ TREE = [
     P("Far Min Radius", "float", 0.05, 0, 1, "Detail Levels", "Thinner branches lose their skin at far "
       "detail (m)."),
     P("Collision", "enum", "Trunk", group="Collision", options=COLLISIONS,
-      tip="Trunk: a convex prism around the lower first trunk, so vehicles hit the trunk, not the crown."),
+      tip="Trunk: a convex prism around the lower first trunk, so vehicles hit the trunk, not the crown. "
+      "Bark Mesh: every wood surface of the middle detail level (roots, logs, stumps to climb over)."),
     P("Collision Radius %", "float", 90.0, 20, 200, "Collision", "Prism radius as % of the trunk."),
     P("Collision Height", "float", 10.0, 0.5, 40, "Collision", "Highest prism top (m; at most half the "
       "tree)."),

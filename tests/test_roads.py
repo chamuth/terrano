@@ -567,6 +567,37 @@ class TestBridgesWaterMarkings(unittest.TestCase):
         g = np.abs(np.diff(road.heights)) / np.linalg.norm(np.diff(road.points, axis=0), axis=1)
         self.assertLessEqual(g.max(), roads.class_params()["A"].max_grade + 1e-6)
 
+    def test_fords_wade_through_on_the_bed(self):
+        """A class with Fords crosses water on the bed: no causeway, no bridge, the road under water."""
+        from src.core.water_entity import WaterEntity
+        from src.core.foliage import sample_grid
+        from tests.test_water import FixedTerrain
+        X, Z = grid(self.N)
+        r = np.hypot(X, Z)
+        hm = (60.0 - 3.0 * np.clip((120.0 - r) / 40.0, 0.0, 1.0) + 0.002 * r).astype(np.float32)  # a pond
+        water = WaterEntity()
+        water.set_property("Lake Min Area (ha)", 0.5)
+        water.set_property("Lake Min Depth", 1.0)
+        water.set_property("Rivers", False)
+        root = TerrainEntity()
+        root.add_child(FixedTerrain(hm))
+        root.add_child(water)
+        roads = RoadNetworkEntity()
+        roads.set_property("Mode", "Manual Only")
+        roads.set_property("C Fords", True)
+        roads.set_property("C Max Grade %", 40.0)
+        roads.set_manual_data({"roads": [{"cls": "C", "points": [[-450, 5], [0, 0], [450, -5]]}], "destinations": []})
+        root.add_child(roads)
+        root.process(xp.zeros((self.N, self.N), xp.float32), terrain_size=SIZE, input_version="R")
+        self.assertTrue(roads.class_params()["C"].fords)
+        road = roads.network.roads[0]
+        level = np.nan_to_num(water.water.level_map, nan=-1e9).astype(np.float32)
+        w = sample_grid(level, road.points, SIZE, order=0)
+        wet = w > -1e8
+        self.assertGreater(wet.sum(), 20, "the trail crosses the pond")
+        self.assertEqual(road.bridges, [])
+        self.assertLess(float(np.min(road.heights[wet] - w[wet])), -1.0, "the ford is under water")
+
     def test_river_bridge_clears_water(self):
         from src.core.water_entity import WaterEntity
         X, Z = grid(self.N)
