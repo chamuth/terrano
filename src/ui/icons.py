@@ -123,6 +123,8 @@ GLYPHS = {
 }
 GLYPHS["real"] = '<circle cx="17" cy="6.5" r="2.5"/><path d="M2 20l6-9 4 5 3-3 7 7z"/>'
 GLYPHS["fly"] = '<path d="M3 11l18-8-8 18-2-8z"/>'
+GLYPHS["match_view"] = ('<path d="M3 8V4h4"/><path d="M17 4h4v4"/><path d="M21 16v4h-4"/><path d="M7 20H3v-4"/>'
+                        '<circle cx="12" cy="12" r="3"/>')
 GLYPHS["eye_height"] = '<circle cx="12" cy="5" r="2.5"/><path d="M12 8v7M8.5 21l3.5-6 3.5 6M7 11h10"/>'
 GLYPHS["camera"] = ('<path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/>')
 GLYPHS["spawn"] = ('<path d="M12 3v11"/><path d="M12 4h7l-2 3 2 3h-7"/><ellipse cx="12" cy="18" rx="7" ry="2.5"/>')

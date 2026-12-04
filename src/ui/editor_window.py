@@ -661,6 +661,10 @@ class EditorWindow(QMainWindow):
         self.fly_btn.toggled.connect(lambda on: self.real_viewport and self.real_viewport.set_fly(on))
         self.eye_btn = tool("Eye height", "eye_height", "Keep the fly camera 1.5 m above the ground, like a driver")
         self.eye_btn.toggled.connect(self._set_eye_height)
+        match = tool("From Editor", "match_view", "Copy the editor view's camera exactly: position, rotation "
+                     "and field of view",
+                     checkable=False)
+        match.clicked.connect(self._match_editor_camera)
         layers = tool("Layers", "eye", "Show or hide parts of the preview", checkable=False)
         layers.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(layers)
@@ -713,7 +717,7 @@ class EditorWindow(QMainWindow):
                                           self._update_frame_guide()))
         self.frame_guide_action = guide
         capture.setMenu(cmenu)
-        self.real_controls += [self.fly_btn, self.eye_btn, layers, image, self.sound_btn, self.sky_combo, capture]
+        self.real_controls += [self.fly_btn, self.eye_btn, match, layers, image, self.sound_btn, self.sky_combo, capture]
         h.addStretch(1)
         for w in self.real_controls:
             w.setVisible(False)
@@ -835,11 +839,12 @@ class EditorWindow(QMainWindow):
                 self.real_viewport.status_changed.connect(
                     lambda text: text and self.status_label.setText(text))
                 self.real_viewport.fly_toggled = self._on_real_fly_toggled
+                self.real_viewport.show_axes = True
                 for _q, _d, key in self.IMAGE_SETTINGS:
                     self.real_viewport.image_settings[key] = self._image_setting(key)
                 self.view_stack.addWidget(self.real_viewport)
-                self._sync_real_camera()
                 self._update_frame_guide()
+            self._sync_real_camera()
             sky = (getattr(self.root_terrain, "beamng_level", None) or {}).get("sky")
             if sky and not getattr(self, "_sky_from_project", False):
                 self.sky_combo.blockSignals(True)
@@ -853,6 +858,7 @@ class EditorWindow(QMainWindow):
             self.real_viewport.edit = self.prop_editor if self.active_editor is self.prop_editor else None
             self.real_viewport.setFocus()
         else:
+            self._sync_editor_camera()
             self.view_stack.setCurrentWidget(self.viewport_3d)
             self.view_mode = "editor"
         for w in self.real_controls:
@@ -873,13 +879,58 @@ class EditorWindow(QMainWindow):
         action = getattr(self, "frame_guide_action", None)
         rv.set_frame_guide(action is not None and action.isChecked())
 
-    def _sync_real_camera(self):
+    def _editor_camera_state(self):
+        """(center, distance, azimuth, elevation, fov) of the editor's 3D view camera."""
         cam = self.viewport_3d.view.camera
+        return (tuple(float(v) for v in cam.center), float(cam.distance or 1500.0), float(cam.azimuth),
+                float(cam.elevation), float(cam.fov))
+
+    def _sync_real_camera(self):
+        """Editor -> Real"""
         try:
-            self.real_viewport.sync_from_editor(tuple(cam.center), cam.distance or 1500.0, cam.azimuth,
-                                                cam.elevation, float(self.render_data.scale))
+            state = self._editor_camera_state()
+            if state == getattr(self, "_synced_camera", None):
+                return
+            *orbit, fov = state
+            self.real_viewport.sync_from_editor(*orbit, float(self.render_data.scale), fov=fov)
+            self._synced_camera = state
         except Exception:
-            pass
+            import traceback
+            traceback.print_exc()
+
+    def _match_editor_camera(self):
+        """Real toolbar 'From Editor'"""
+        rv = self.real_viewport
+        if rv is None:
+            return
+        state = self._editor_camera_state()
+        *orbit, fov = state
+        rv.sync_from_editor(*orbit, float(self.render_data.scale), fov=fov, exact=True)
+        self._synced_camera = state
+        if not rv.camera.eye_height and self.eye_btn.isChecked():
+            self.eye_btn.blockSignals(True)
+            self.eye_btn.setChecked(False)
+            self.eye_btn.blockSignals(False)
+        rv.setFocus()
+
+    def _sync_editor_camera(self):
+        """Real -> editor when switching back to the editor view."""
+        rv = self.real_viewport
+        if rv is None:
+            return
+        try:
+            center, distance, azimuth, elevation = rv.editor_camera(float(self.render_data.scale))
+            cam = self.viewport_3d.view.camera
+            cam.center = center
+            cam.distance = distance
+            cam.azimuth = azimuth
+            cam.elevation = elevation
+            cam.fov = float(rv.camera.fov)
+            self.viewport_3d.canvas.update()
+            self._synced_camera = self._editor_camera_state()
+        except Exception:
+            import traceback
+            traceback.print_exc()
 
     def _on_real_fly_toggled(self, on):
         self.fly_btn.blockSignals(True)

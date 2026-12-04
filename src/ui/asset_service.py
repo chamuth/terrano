@@ -158,6 +158,7 @@ class AssetService(QObject):
         if self._thread is not None:
             self._thread.cancel()
             self._thread.wait(5000)
+        self._shut_down = True
         self._pool.shutdown(wait=False, cancel_futures=True)
 
     # -- validation ------------------------------------------------------------------------------
@@ -190,7 +191,7 @@ class AssetService(QObject):
         key = self.thumb_key(asset)
         with self._thumb_lock:
             icon = self._thumbs.get(key)
-            if icon is not None or key in self._thumb_pending:
+            if icon is not None or key in self._thumb_pending or getattr(self, "_shut_down", False):
                 return icon
             self._thumb_pending.add(key)
         catalog = self.catalog

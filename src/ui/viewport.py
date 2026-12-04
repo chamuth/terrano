@@ -19,6 +19,8 @@ class TerrainViewport(QWidget):
     PREVIEW_MAX_RESOLUTION = 1024
     BASE_COLOR = (0.5, 0.5, 0.5, 1.0)
     MASK_UPDATE_INTERVAL = 0.05  # seconds; mask texture uploads are throttled to this
+    # Camera flip
+    CAMERA_FLIP = (False, False, True)
 
     _texcoord_faces_shape = None
 
@@ -63,7 +65,9 @@ class TerrainViewport(QWidget):
         # Camera Setup (Y-up for XZ terrain, 45-degree top-down view)
         # Default ISO view: 45 deg azimuth, 45 deg elevation
         self.view.camera = vispy.scene.cameras.TurntableCamera(up='+y', elevation=45, azimuth=45, fov=45, distance=1500, center=(0, 0, 0))
-        
+        # World z is BeamNG's north
+        self.view.camera.flip = self.CAMERA_FLIP
+
         # ---------------------------------------------------------
         # Orientation Gizmo (Overlay)
         # ---------------------------------------------------------
@@ -78,6 +82,7 @@ class TerrainViewport(QWidget):
         # center=(0, 1, 0) shifts the look-at point up, moving the gizmo down in view to show Y axis
         self.gizmo_view.camera = vispy.scene.cameras.TurntableCamera(up='+y', elevation=150, azimuth=-45, fov=0, distance=150.0, center=(0, 0.5, 0))
         self.gizmo_view.camera.interactive = False
+        self.gizmo_view.camera.flip = self.CAMERA_FLIP
         
         # Add visual to gizmo view
         # We use separate lines for X, Y, Z to allow picking
@@ -119,7 +124,8 @@ class TerrainViewport(QWidget):
         # Default Light: Match Camera (Azimuth 45, Elevation 45)
         # Vector approx (10, 14, 10) -> Normalized roughly (0.5, 0.7, 0.5)
         # User requested opposite direction (keeping Y positive for overhead light)
-        self.light_dir = (-8, -15, 10) 
+        # z mirrored with the camera
+        self.light_dir = (-8, -15, -10)
         self.shading_filter = ShadingFilter(shading='smooth', light_dir=self.light_dir)
         self.mesh = visuals.Mesh(color='gray', parent=self.view.scene)
         
@@ -594,7 +600,7 @@ class TerrainViewport(QWidget):
                 
                 # Update angles based on mouse delta
                 # Drag Right (dx > 0) -> Increase Azimuth (Rotate Right)
-                azimuth += dx * angle_speed
+                azimuth += dx * angle_speed * (-1.0 if self.CAMERA_FLIP[2] else 1.0)
                 
                 # Drag Down (dy > 0) -> Decrease Elevation (Sun goes down)
                 # Drag Up (dy < 0) -> Increase Elevation (Sun goes up)
@@ -654,12 +660,13 @@ class TerrainViewport(QWidget):
                 center = list(self.view.camera.center)
                 
                 # Right vector
+                fl = -1.0 if self.CAMERA_FLIP[2] else 1.0
                 cx = np.sin(azimuth_rad)
-                cz = np.cos(azimuth_rad)
-                
+                cz = np.cos(azimuth_rad) * fl
+
                 # Forward vector
                 fx = -np.cos(azimuth_rad)
-                fz = np.sin(azimuth_rad)
+                fz = np.sin(azimuth_rad) * fl
                 
                 center[0] += dx * cx + dy * fx
                 center[2] += dx * cz + dy * fz
@@ -847,6 +854,8 @@ class TerrainViewport(QWidget):
 
         # Hand VisPy our analytic normals: otherwise the ShadingFilter makes it compute
         # face + vertex normals on the CPU for every rebuild.
+        if self.CAMERA_FLIP[2]:
+            faces = np.ascontiguousarray(faces[:, ::-1])
         meshdata = MeshData(vertices=vertices, faces=faces)
         meshdata._vertex_normals = normals
 
