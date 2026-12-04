@@ -14,6 +14,7 @@ export default defineConfig({
       logo: { src: "./src/assets/terrano.png", alt: "Terrano" },
       favicon: "/favicon.png",
       customCss: ["./src/styles/custom.css"],
+      components: { Hero: "./src/components/Hero.astro" },
       social: [
         { icon: "github", label: "GitHub", href: "https://github.com/chamuth" },
       ],

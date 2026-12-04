@@ -1,0 +1,115 @@
+---
+// A YouTube video that loads the player only when clicked: until then it's the video's thumbnail
+// with a play button, so the page stays light and YouTube sets no cookies (youtube-nocookie).
+// Without JavaScript the thumbnail links to the video on YouTube.
+interface Props {
+  id: string;
+  title: string;
+  caption?: string;
+}
+
+const { id, title, caption } = Astro.props;
+---
+
+<figure class="youtube not-content">
+  <div class="youtube-frame">
+  <a
+    class="youtube-link"
+    href={`https://www.youtube.com/watch?v=${id}`}
+    data-id={id}
+    data-title={title}
+    aria-label={`Play video: ${title}`}
+  >
+    <img
+      src={`https://i.ytimg.com/vi/${id}/maxresdefault.jpg`}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      width="1280"
+      height="720"
+    />
+    <span class="youtube-play" aria-hidden="true">
+      <svg viewBox="0 0 68 48" width="68" height="48">
+        <path class="bg" d="M66.5 7.7a8.5 8.5 0 0 0-6-6C55.2.3 34 .3 34 .3s-21.2 0-26.5 1.4a8.5 8.5 0 0 0-6 6C.1 13 .1 24 .1 24s0 11 1.4 16.3a8.5 8.5 0 0 0 6 6C12.8 47.7 34 47.7 34 47.7s21.2 0 26.5-1.4a8.5 8.5 0 0 0 6-6C67.9 35 67.9 24 67.9 24s0-11-1.4-16.3z"></path>
+        <path d="M45 24 27 14v20z" fill="#fff"></path>
+      </svg>
+    </span>
+  </a>
+  </div>
+  {caption && <figcaption>{caption}</figcaption>}
+</figure>
+
+<script>
+  for (const link of document.querySelectorAll<HTMLAnchorElement>(".youtube-link")) {
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      const iframe = document.createElement("iframe");
+      iframe.src = `https://www.youtube-nocookie.com/embed/${link.dataset.id}?autoplay=1&rel=0`;
+      iframe.title = link.dataset.title ?? "YouTube video";
+      iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
+      iframe.referrerPolicy = "strict-origin-when-cross-origin";
+      iframe.allowFullscreen = true;
+      link.replaceWith(iframe);
+    }, { once: true });
+  }
+</script>
+
+<style>
+  .youtube {
+    margin: 0 0 3rem;
+  }
+  .youtube-frame {
+    position: relative;
+    display: block;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    border-radius: 0.5rem;
+    border: 1px solid var(--sl-color-gray-5);
+    background: #000;
+    box-shadow: var(--sl-shadow-lg);
+  }
+  .youtube-link,
+  .youtube-frame img,
+  .youtube-frame :global(iframe) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+  }
+  .youtube-frame img {
+    object-fit: cover;
+    transition: filter 0.2s ease;
+  }
+  .youtube-play {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    line-height: 0;
+  }
+  .youtube-play .bg {
+    fill: #212121;
+    fill-opacity: 0.8;
+    transition: fill 0.2s ease, fill-opacity 0.2s ease;
+  }
+  .youtube-link:hover img,
+  .youtube-link:focus-visible img {
+    filter: brightness(1.08);
+  }
+  .youtube-link:hover .youtube-play .bg,
+  .youtube-link:focus-visible .youtube-play .bg {
+    fill: #f00;
+    fill-opacity: 1;
+  }
+  .youtube-link:focus-visible {
+    outline: 2px solid var(--sl-color-accent-high);
+    outline-offset: -3px;
+  }
+  figcaption {
+    margin-top: 0.5rem;
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-sm);
+    text-align: center;
+  }
+</style>
