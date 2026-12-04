@@ -1812,7 +1812,8 @@ def _profile_one(road, network, hm, n, size, ds, classes, max_deviation, bridge,
     if wl is not None:
         wcr = world_to_pixel(pts, size, wl.shape[0])
         water = sp_ndimage.map_coordinates(wl, [wcr[:, 1], wcr[:, 0]], order=0, mode="nearest")
-    spans = find_bridge_spans(pts, terrain, h, water, ds, bridge, road.join_road is not None,
+    # Fording classes never bridge water (gorges still get bridges by clearance)
+    spans = find_bridge_spans(pts, terrain, h, None if params.fords else water, ds, bridge, road.join_road is not None,
                               road.start_join is not None)
     # Spans the layout asked for (overpasses), merged with the found ones
     for s0, s1 in getattr(road, "forced_bridges", None) or []:
@@ -1832,9 +1833,10 @@ def _profile_one(road, network, hm, n, size, ds, classes, max_deviation, bridge,
                 merged.append([a, b])
         spans = [(int(a), int(b)) for a, b in merged]
     # Water the road crosses without a bridge (too long, too near a junction, bridges off): a
-    # causeway, an embankment CAUSEWAY_CLEARANCE above the water. Never a road under water.
+    # causeway, an embankment CAUSEWAY_CLEARANCE above the water. Classes with Fords wade through
+    # on the bed instead (off-road trails: snorkel-deep crossings).
     causeway = None
-    if water is not None:
+    if water is not None and not params.fords:
         causeway = water > terrain
         for a, b in spans:
             causeway[a:b + 1] = False

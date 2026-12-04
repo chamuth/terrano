@@ -312,6 +312,20 @@ class TestMeshing(unittest.TestCase):
         data = dae_bytes(build_model(doc, 1), "x_v0", {"bark": "b", "leaves": "l", "leaves_distant": "d"})
         self.assertNotIn(b"Colmesh", data)
 
+    def test_bark_mesh_collision(self):
+        """Collision "Bark Mesh": the wood of the middle level (roots included), none of the leaves."""
+        doc, tree, tr, _br = simple_doc()
+        doc["generators"].append(graph.make_generator(doc, "Roots", tr["id"], "Roots",
+                                                      {"Count": 5.0, "Length": 3.0, "Ground Depth": -0.1}, seed=9))
+        graph.set_value(tree, "Collision", "Bark Mesh")
+        m = build_model(doc, 1)
+        wood = sum(x.triangles for x in m.lods[1][1] if x.material == "bark")
+        self.assertEqual(m.collision.triangles, wood)
+        self.assertGreater(float(np.linalg.norm(m.collision.positions[:, :2], axis=1).max()), 2.0, "roots collide")
+        from src.trees.dae import dae_bytes
+        data = dae_bytes(m, "x_v0", {"bark": "b", "leaves": "l", "leaves_distant": "d"})
+        self.assertIn(b"Colmesh", data)
+
     def test_templates_stay_in_budget(self):
         from src.trees.species import SPECIES
         for key in SPECIES:
