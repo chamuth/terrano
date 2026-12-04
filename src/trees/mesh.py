@@ -436,6 +436,26 @@ def _collision(skel, tv):
                     np.zeros((16, 4), np.float32), np.array(faces, np.int32))
 
 
+def _bark_collision(model, slots):
+    """Every wood surface of the middle detail level as one collision mesh (concave: BeamNG collides
+    vehicles with static triangles), for root tangles, logs and stumps vehicles have to climb over."""
+    lod = model.lods[min(1, len(model.lods) - 1)][1] if model.lods else []
+    wood = [m for m in lod if (slots.get(m.material) or {}).get("kind", "bark") == "bark"
+            or (not slots and m.material == "bark")]
+    if not wood:
+        return None
+    pos, nrm, faces, k = [], [], [], 0
+    for m in wood:
+        pos.append(m.positions)
+        nrm.append(m.normals)
+        faces.append(m.faces + k)
+        k += len(m.positions)
+    n = k
+    return MeshData("bark", np.concatenate(pos).astype(np.float32), np.concatenate(nrm).astype(np.float32),
+                    np.zeros((n, 2), np.float32), np.zeros((n, 4), np.float32),
+                    np.concatenate(faces).astype(np.int32))
+
+
 def trunk_radius(trunk, sink):
     """Radius at breast height (1.3 m above the ground), flare excluded as far as possible."""
     a = trunk.arc()
@@ -536,6 +556,6 @@ def build_model(doc, seed, cards_for=None):
             rng = np.random.default_rng([int(seed) & 0x7FFFFFFF, 104729, fs.seed & 0x7FFFFFFF])
             _fruits(b(fslot), b(sslot), fs, lod, rng)
         model.lods.append((size, [m for m in (bb.mesh() for bb in builders.values()) if m is not None]))
-    model.collision = _collision(skel, tv)
+    model.collision = _bark_collision(model, slots) if tv["Collision"].v == "Bark Mesh" else _collision(skel, tv)
     return model
 
