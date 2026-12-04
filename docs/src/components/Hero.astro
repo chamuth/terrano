@@ -1,0 +1,48 @@
+---
+// Starlight's hero with a cover image: the Lake District example, cut out of its background so the
+// terrain floats beside the title (above it on narrow screens). Only the splash page has a hero.
+import Default from "@astrojs/starlight/components/Hero.astro";
+import { Image } from "astro:assets";
+import cover from "../assets/home/cover.webp";
+---
+
+<div class="cover-hero">
+  <Image
+    class="cover"
+    src={cover}
+    alt="The Lake District example level in Terrano's Real view: lakes, rivers, forests and roads"
+    widths={[480, 800, 1185]}
+    sizes="(min-width: 50rem) 40rem, 90vw"
+    loading="eager"
+    fetchpriority="high"
+  />
+  <Default />
+</div>
+
+<style>
+  .cover-hero {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+  .cover {
+    display: block;
+    width: min(100%, 34rem);
+    height: auto;
+    margin: 0.5rem auto 0.5rem;
+    filter: drop-shadow(0 1.5rem 2rem rgb(0 0 0 / 0.45));
+  }
+  @media (min-width: 50rem) {
+    .cover {
+      position: absolute;
+      top: 50%;
+      right: -4%;
+      width: 58%;
+      margin: 0;
+      transform: translateY(-50%);
+    }
+    .cover-hero > :global(.hero) {
+      position: relative;
+    }
+  }
+</style>

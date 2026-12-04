@@ -1,0 +1,89 @@
+---
+// One homepage feature: a screenshot beside its title and description (alternating sides with
+// `reverse`), or above it with `wide`. The screenshot links to the full-size image.
+import type { ImageMetadata } from "astro";
+import { Image, getImage } from "astro:assets";
+
+interface Props {
+  title: string;
+  image: ImageMetadata;
+  alt: string;
+  reverse?: boolean;
+  wide?: boolean;
+  link?: string;
+  linkText?: string;
+}
+
+const { title, image, alt, reverse = false, wide = false, link, linkText = "Read more" } = Astro.props;
+const full = await getImage({ src: image, format: "webp" });
+const sizes = wide ? "(min-width: 72rem) 67.5rem, 100vw" : "(min-width: 72rem) 40rem, (min-width: 50rem) 60vw, 100vw";
+---
+
+<section class:list={["feature", "not-content", { reverse, wide }]}>
+  <a class="feature-shot" href={full.src} target="_blank" rel="noopener" title="Open full size">
+    <Image src={image} alt={alt} widths={[640, 960, 1280, 1800].filter((w) => w <= image.width)} sizes={sizes} />
+  </a>
+  <div class="feature-text">
+    <h3>{title}</h3>
+    <slot />
+    {link && <a class="feature-link" href={link}>{linkText} →</a>}
+  </div>
+</section>
+
+<style>
+  .feature {
+    display: grid;
+    gap: 1.25rem 2rem;
+    align-items: center;
+    margin-block: 3rem;
+  }
+  @media (min-width: 50rem) {
+    .feature:not(.wide) {
+      grid-template-columns: 3fr 2fr;
+    }
+    .feature.reverse:not(.wide) {
+      grid-template-columns: 2fr 3fr;
+    }
+    .feature.reverse:not(.wide) .feature-shot {
+      order: 2;
+    }
+  }
+  .feature.wide .feature-text {
+    max-width: 45rem;
+  }
+  .feature-shot {
+    display: block;
+    border-radius: 0.5rem;
+    overflow: hidden;
+    border: 1px solid var(--sl-color-gray-5);
+    box-shadow: var(--sl-shadow-md);
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+  }
+  .feature-shot:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--sl-shadow-lg);
+  }
+  .feature-shot img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .feature-text h3 {
+    margin: 0 0 0.5rem;
+    font-size: var(--sl-text-2xl);
+    color: var(--sl-color-white);
+    line-height: var(--sl-line-height-headings);
+  }
+  .feature-text :global(p) {
+    margin: 0 0 0.75rem;
+    color: var(--sl-color-gray-2);
+  }
+  .feature-link {
+    font-weight: 600;
+    color: var(--sl-color-accent-high);
+    text-decoration: none;
+  }
+  .feature-link:hover {
+    text-decoration: underline;
+  }
+</style>

@@ -14,23 +14,181 @@ hero:
       variant: minimal
 ---
 
-import { Card, CardGrid } from "@astrojs/starlight/components";
+import CompareSlider from "../../components/CompareSlider.astro";
+import Feature from "../../components/Feature.astro";
+import YouTube from "../../components/YouTube.astro";
 
-<CardGrid stagger>
-  <Card title="Terrain from nodes" icon="puzzle">
-    Stack noise generators, erosion, strata and masks in a tree. Every edit
-    regenerates only what changed.
-  </Card>
-  <Card title="Roads that drive" icon="random">
-    A/B/C road networks within a maximum grade, with switchbacks, bridges,
-    junctions, markings and wear.
-  </Card>
-  <Card title="Water, towns and forests" icon="seti:image">
-    Rivers and lakes from real drainage, settlements with streets and buildings,
-    forests and grass that follow the land.
-  </Card>
-  <Card title="One click to BeamNG" icon="rocket">
-    Create a complete level with sky, spawn point and previews, or export into a
-    level you already have.
-  </Card>
-</CardGrid>
+import overview from "../../assets/home/overview.jpg";
+import previewEditor from "../../assets/home/preview-editor.jpg";
+import previewReal from "../../assets/home/preview-real.jpg";
+import preview2Editor from "../../assets/home/preview2-editor.jpg";
+import preview2Real from "../../assets/home/preview2-real.jpg";
+import realRenderer from "../../assets/home/real-renderer.jpg";
+import roadNetworks from "../../assets/home/road-networks.jpg";
+import highwayInterchanges from "../../assets/home/highway-interchanges.jpg";
+import roundabouts from "../../assets/home/roundabouts.jpg";
+import roadEdges from "../../assets/home/road-edges.jpg";
+import groundCover from "../../assets/home/ground-cover-texturing.jpg";
+import proceduralPlacement from "../../assets/home/procedural-placement.jpg";
+import treeEditor from "../../assets/home/tree-editor.jpg";
+import treeStructure from "../../assets/home/tree-structure.jpg";
+import assetBrowser from "../../assets/home/asset-browser.jpg";
+
+<YouTube id="mdCLdm6fpiM" title="Terrano Demo" />
+
+## Editor view and Real view
+
+The **Editor** view is fast for shaping: plain terrain, with roads, rivers and every tree drawn as a
+marker. Switch to **Real** to see the same place the way BeamNG will draw it, built from the objects
+the exporter writes. Drag the slider to compare.
+
+<CompareSlider
+  before={previewEditor}
+  after={previewReal}
+  beforeLabel="Editor"
+  afterLabel="Real"
+  alt="A forest trail from above"
+  caption="A trail through pine forest: tree markers and the road centreline in the Editor view, the finished level in the Real view."
+/>
+
+<CompareSlider
+  before={preview2Editor}
+  after={preview2Real}
+  beforeLabel="Editor"
+  afterLabel="Real"
+  alt="A valley below a mountain ridge"
+  caption="The same camera in both views: foliage markers, roads and rivers in the Editor, forests, rocks and grass in Real."
+/>
+
+## Features
+
+<Feature
+  title="Terrain from a tree of nodes"
+  image={overview}
+  alt="The Terrano editor: the node tree on the left, the 3D and 2D views in the middle, and a Perlin noise generator's properties on the right"
+  link="/concepts/node-tree/"
+>
+  Generators, filters and masks form a tree that runs top to bottom like a layer
+  stack: hills, basins, detail, erosion, lakes and rivers, roads, forests,
+  ground cover, roadside objects and ambient sound. The 3D and 2D views update
+  as you drag a value.
+</Feature>
+
+<Feature
+  reverse
+  title="Masks that scope every node"
+  image={treeStructure}
+  alt="A node tree with nested masks next to a rocky trail in the Real view"
+  link="/concepts/masks/"
+>
+  Put a node under a mask and it only works there. Here rock steps and embedded
+  boulders stay outside the mud and away from the creeks, and trail rocks go on
+  the trails but never in the mud.
+</Feature>
+
+<Feature
+  title="A preview that renders like BeamNG"
+  image={realRenderer}
+  alt="The Real view over forest, lakes and a coastal road, with the Image menu open"
+  link="/start/interface/#views"
+>
+  The Real view uses physically based lighting, the game's level of detail
+  rules, sun shadows, ambient occlusion, temporal anti-aliasing, auto exposure
+  and BeamNG's GT7 tone mapping. Fly through the level at eye height, change the
+  time of day, and capture the level's preview images.
+</Feature>
+
+<Feature
+  reverse
+  title="Road networks that follow the land"
+  image={roadNetworks}
+  alt="Roads joining destinations across mountainous terrain, with rivers in blue, in the Editor view"
+  link="/roads/layout/"
+>
+  A, B and C roads are routed between destinations within each class's maximum
+  grade, with switchbacks on steep slopes, bridges over rivers and gorges, and
+  T-junctions where they meet. Place destinations and control points by hand
+  where you want them.
+</Feature>
+
+<Feature
+  title="Highways and interchanges"
+  image={highwayInterchanges}
+  alt="A divided highway through forest with a diamond interchange and an overpass"
+  link="/roads/highways-junctions/"
+>
+  A+ highways run edge to edge as two one-way carriageways with a median and
+  barriers. Diamond interchanges add an overpass and four ramps that climb to
+  the crossing road, and later highways bridge over earlier ones.
+</Feature>
+
+<Feature
+  reverse
+  title="Roundabouts and junctions"
+  image={roundabouts}
+  alt="A two-lane road with double yellow lines meeting a roundabout in a pine forest"
+  link="/roads/highways-junctions/"
+>
+  Junctions get flared corners, give-way lines and warning signs. Some level
+  junctions become roundabouts with a raised island, and roads facing each other
+  across a main road snap into crossroads.
+</Feature>
+
+<Feature
+  title="Road surfaces with real detail"
+  image={roadEdges}
+  alt="A two-lane asphalt road from above, with edge lines, double yellow centre lines, wear, and grass and dirt verges"
+  link="/roads/surfaces/"
+>
+  Markings, worn wheel tracks, cracks, patches and tyre marks, and grass or dirt
+  edges chosen by what grows beside the road. Unpaved trails get mud sections
+  with ruts and puddles.
+</Feature>
+
+<Feature
+  reverse
+  title="Ground cover texturing"
+  image={groundCover}
+  alt="A Ground Cover node's layers, their painted colours in the 2D view, and the selected layer's settings"
+  link="/ground-cover/overview/"
+>
+  Layers paint terrain materials by height, slope, moisture, curvature,
+  sun-facing slopes, forest, distance from roads and erosion. BeamNG grows grass
+  on the materials, so painting them places the grass too.
+</Feature>
+
+<Feature
+  title="Procedural placement"
+  image={proceduralPlacement}
+  alt="Foliage markers around lakes and rivers in the Editor view, with the project's trees in the Asset Browser below"
+  link="/nodes/foliage/"
+>
+  Foliage scatters canopy, small trees, shrubs, rocks and clutter by habitat:
+  forest patches from moisture and slope, understorey seeded around the trees,
+  rocks on cliffs and scree, and clear of roads, water and the areas you keep
+  out.
+</Feature>
+
+<Feature
+  reverse
+  title="Procedural tree editor"
+  image={treeEditor}
+  alt="The Tree Editor: the generator hierarchy of a tree, a broadleaf tree in the preview, and a gravity curve being edited"
+  link="/tree-editor/overview/"
+>
+  Grow your own trees from a hierarchy of generators: trunks, limbs, boughs,
+  twigs, leaves and fruit, shaped by curves, noise and forces. Build writes them
+  as ordinary BeamNG forest items with three detail levels, ready to place with
+  Foliage.
+</Feature>
+
+<Feature
+  title="The game's own assets"
+  image={assetBrowser}
+  alt="The Asset Browser listing BeamNG content by source, with material and model thumbnails"
+  link="/start/interface/#panels"
+>
+  The Asset Browser indexes your BeamNG install, mods and project: materials,
+  models, forest items, grass, decals and prefabs, with thumbnails. Pick them in
+  any node, and the levels you create only depend on what they actually use.
+</Feature>
