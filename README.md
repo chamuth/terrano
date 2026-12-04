@@ -10,9 +10,15 @@
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux-informational)
 ![BeamNG.drive](https://img.shields.io/badge/exports%20to-BeamNG.drive-orange)
 
-Terrano is a desktop editor for procedural terrain. You build a heightmap from a tree of generator, filter and mask nodes, then add water, roads, settlements, vegetation and props, and export the result to BeamNG.drive, either into a level you already have or as a complete new level.
+Terrano is a desktop editor for procedural terrains, road networks, object placement, tree development and generation. You build a heightmap from a tree of generator, filter and mask nodes, then add water, roads, settlements, vegetation and props, and export the result to BeamNG.drive, either into a level you already have or as a complete new level. Terrano supports exporting as a zip that you can ship instantly. Or a folder that you can manually develop in BeamNG's own level editor.
 
 ![Forest Rally Stage example](docs/src/assets/ui/introduction.png)
+
+## Inspiration
+
+- ![World Machine](https://www.world-machine.com/)
+- ![SideFX Houdini](https://www.sidefx.com/)
+- ![SpeedTree](https://unity.com/products/speedtree)
 
 ## Documentation
 
