@@ -36,6 +36,8 @@ Every number in Terrano is a scrub field:
 - **3D Scene (Real)**: orbit the same way, or press `F` to fly with `WASD` / `Q` `E`, right-drag to look and the
   wheel for speed. **Eye height** drives along at 1.5 m above the ground, over bridges too. The **Image**
   menu sets tone mapping, exposure, ambient occlusion and anti-aliasing.
+- Both 3D views, the 2D view and the game show the level the same way round, and both 3D views have the
+  same X / Y / Z axes gizmo in the corner. Switching between Editor and Real keeps the camera where it is.
 
 ## Keyboard shortcuts
 

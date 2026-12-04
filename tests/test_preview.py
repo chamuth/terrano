@@ -43,6 +43,79 @@ def scene_entities():
     return np.asarray(to_cpu(hm), np.float32), roads, fol, gc
 
 
+class _RealStub:
+    """The RealViewport camera-sync methods without a GL widget."""
+    def __init__(self):
+        from src.ui.real_viewport import RealViewport
+        self._R = RealViewport
+        self.camera = cam_mod.Camera()
+        self.fly = None
+
+    def sync_from_editor(self, *a, **k):
+        return self._R.sync_from_editor(self, *a, **k)
+
+    def editor_camera(self, *a, **k):
+        return self._R.editor_camera(self, *a, **k)
+
+    def fly_toggled(self, on):
+        self.fly = on
+
+    def update(self):
+        pass
+
+    def height_at(self, x, y):
+        return 0.0
+
+
+class TestEditorCameraSync(unittest.TestCase):
+    """The editor's VisPy turntable (z mirrored, TerrainViewport.CAMERA_FLIP) and the Real camera it is
+    synced to are the same rigid camera: the views show the same picture, not mirror images."""
+    S = 1000.0
+
+    def _editor_camera(self, az, el, center=(40.0, 12.0, -70.0), distance=300.0):
+        from vispy.scene.cameras import TurntableCamera
+        from src.ui.viewport import TerrainViewport
+        c = TurntableCamera(up='+y', elevation=el, azimuth=az, fov=45, distance=distance, center=center)
+        c.flip = TerrainViewport.CAMERA_FLIP
+        c._actual_distance = distance          # set by the projection once in a view
+        c._update_camera_pos()
+        return c
+
+    def test_same_view_space_coordinates(self):
+        rng = np.random.default_rng(1)
+        P = np.column_stack([rng.uniform(-500, 500, 40), rng.uniform(0, 300, 40), rng.uniform(-500, 500, 40)])
+        B = np.column_stack([P[:, 0] + self.S / 2, P[:, 2] + self.S / 2, P[:, 1], np.ones(len(P))])
+        for az in range(-180, 180, 30):
+            for el in (-30, 1, 10, 45, 80):         # outside 2..89: the exact copy is a fly camera
+                c = self._editor_camera(az, el)
+                local = np.array([c.transform.imap(p)[:3] for p in P])
+                rv = _RealStub()
+                rv.sync_from_editor(tuple(c.center), 300.0, az, el, self.S, fov=45.0, exact=True)
+                view = (B @ rv.camera.view().T)[:, :3]
+                np.testing.assert_allclose(view, local, atol=1e-6, err_msg=f"azimuth {az}, elevation {el}")
+                self.assertEqual(rv.camera.fov, 45.0)
+                self.assertEqual(rv.fly, not 2 <= el <= 89)
+
+    def test_round_trip(self):
+        for az in (-170.0, -45.0, 0.0, 45.0, 135.0):
+            rv = _RealStub()
+            rv.sync_from_editor((10.0, 5.0, -20.0), 250.0, az, 35.0, self.S)
+            center, distance, az2, el2 = rv.editor_camera(self.S)
+            np.testing.assert_allclose(center, (10.0, 5.0, -20.0), atol=1e-9)
+            self.assertAlmostEqual(distance, 250.0)
+            self.assertAlmostEqual(az2, az)
+            self.assertAlmostEqual(el2, 35.0)
+
+    def test_editor_pan_follows_the_screen(self):
+        """viewport.py's hand-written pan moves the centre along the camera's screen right."""
+        for az in range(-180, 180, 30):
+            c = self._editor_camera(az, 40)
+            a = math.radians(az)
+            pan_right = np.array([math.sin(a), -math.cos(a)])          # x, z (z mirrored)
+            r = np.array(c.transform.map([1, 0, 0])[:3]) - np.array(c.transform.map([0, 0, 0])[:3])
+            np.testing.assert_allclose(pan_right, r[[0, 2]] / np.linalg.norm(r[[0, 2]]), atol=1e-9)
+
+
 class TestCamera(unittest.TestCase):
     def test_view_projection_put_the_target_in_the_centre(self):
         c = cam_mod.Camera(center=(100, 200, 10), distance=50, yaw=30, pitch=-40)

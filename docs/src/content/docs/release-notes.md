@@ -5,6 +5,16 @@ description: What changed in each Terrano release.
 
 Downloads for every version are on the [GitHub releases page](https://github.com/chamuth/terrano/releases).
 
+## 0.2.3
+
+The editor view the right way round, and one camera for both 3D views.
+
+- **Fixed: mirrored editor view.** The Editor 3D view showed every level as the mirror image of the game: a road bending left in game bent right in the editor. It now shows the level the same way round as the Real view, the 2D view and BeamNG. Your terrain and exports are unchanged; only the editor's picture is flipped. The shading looks as before.
+- **New: camera follows you between views.** Switching between Editor and Real keeps the camera in the same place, looking the same way, with the same field of view, so both show the same picture.
+- **New: From Editor.** A button on the Real view's toolbar that copies the editor's camera exactly. For views the Real orbit camera can't hold (nearly flat or looking up), it switches to fly mode at the same spot.
+- **New: axes gizmo in the Real view.** The Real view has the editor's X / Y / Z gizmo in its corner, so you can check both views point the same way.
+- **Fixed: closing Terrano.** Closing the window while the Asset Browser was loading thumbnails could end in an error instead of a clean exit.
+
 ## 0.2.2
 
 Fords for off-road trails, and trees you can climb over.
