@@ -121,6 +121,7 @@ class RealViewport(QOpenGLWidget):
         self.overlay.move(8, 8)
         self.overlay.hide()
         self.frame_guide = False      # dim the view outside what a level picture contains
+        self.show_axes = False        # the editor's XYZ gizmo in the corner
 
         self.timer = QTimer(self)               # redraws while assets load or the camera flies
         self.timer.setInterval(16)
@@ -330,6 +331,8 @@ class RealViewport(QOpenGLWidget):
         self._frame_times = (self._frame_times + [time.time() - t0])[-30:]
         if self.frame_guide:
             self._draw_frame_guide(fbo, w, h)
+        if self.show_axes:
+            self._draw_axes(fbo, w, h)
         if self.edit is not None and self.edit.active:
             try:
                 self._draw_edit_overlay(fbo, w, h)
@@ -403,16 +406,39 @@ class RealViewport(QOpenGLWidget):
         self.camera.position = tuple(self.camera.clamp(self.camera.position, self.height_at))
         self.update()
 
-    def sync_from_editor(self, center_xz, distance, azimuth, elevation, size):
-        """Match the editor's orbit camera (editor world -> BeamNG frame)."""
+    def sync_from_editor(self, center, distance, azimuth, elevation, size, fov=None, exact=False):
+        """Put the camera where the editor's orbit camera is (editor world -> BeamNG frame)."""
+        cx, cy, cz = center
         self.camera.mode = "orbit"
-        cx, cy, cz = center_xz
         self.camera.center = (cx + size / 2.0, cz + size / 2.0, cy)
         self.camera.distance = float(distance)
-        self.camera.pitch = -float(abs(elevation))
-        self.camera.yaw = float(azimuth) % 360.0
+        self.camera.yaw = (90.0 - float(azimuth)) % 360.0
+        pitch = -float(elevation)
+        if exact and not -89.0 <= pitch <= -2.0:
+            self.camera.pitch = pitch
+            self.camera.position = tuple(float(v) for v in self.camera.eye())
+            self.camera.pitch = float(np.clip(pitch, -89.9, 89.9))    # straight down loses the heading
+            self.camera.mode = "fly"
+            self.camera.eye_height = False
+        else:
+            self.camera.pitch = float(np.clip(pitch, -89.0, -2.0))
+        if fov is not None and fov > 0:
+            self.camera.fov = float(fov)
         self._camera_placed = True
+        self.fly_toggled(self.camera.mode == "fly")
         self.update()
+
+    def editor_camera(self, size):
+        """(center, distance, azimuth, elevation) of the editor orbit camera matching this one"""
+        import copy
+        cam = self.camera
+        if cam.mode == "fly":
+            cam = copy.deepcopy(cam)
+            cam.to_orbit(self.height_at)
+        bx, by, bz = (float(v) for v in cam.center)
+        center = (bx - size / 2.0, bz, by - size / 2.0)
+        azimuth = (90.0 - cam.yaw + 180.0) % 360.0 - 180.0
+        return center, float(cam.distance), azimuth, -float(cam.pitch)
 
     # -- picking (BeamNG frame <-> editor frame) ------------------------------------------------
     def _size(self):
@@ -527,6 +553,45 @@ class RealViewport(QOpenGLWidget):
             gxy, gcol = gizmo.arrow_triangles(self.project, o, length, self.edit.hover_axis)
             xy += list(gxy)
             col += list(gcol)
+        self._draw_triangles(fbo, w, h, xy, col)
+
+    # Editor axes in the BeamNG frame
+    AXES = (("X", (1.0, 0.0, 0.0), (0.95, 0.25, 0.25, 1.0)),
+            ("Y", (0.0, 0.0, 1.0), (0.3, 0.85, 0.3, 1.0)),
+            ("Z", (0.0, 1.0, 0.0), (0.3, 0.45, 1.0, 1.0)))
+    LETTERS = {"X": (((-1, -1), (1, 1)), ((1, -1), (-1, 1))),
+               "Y": (((-1, -1), (0, 0)), ((1, -1), (0, 0)), ((0, 0), (0, 1))),
+               "Z": (((-1, -1), (1, -1)), ((1, -1), (-1, 1)), ((-1, 1), (1, 1)))}
+
+    def _draw_axes(self, fbo, w, h):
+        """The editor's XYZ axes gizmo in the bottom-right corner (orthographic, from the camera's
+        rotation), labelled in editor axes so it compares with the editor view's gizmo."""
+        lw, lh = max(self.width(), 1), max(self.height(), 1)
+        o = np.array([lw - 70.0, lh - 60.0])
+        length = 38.0
+        V = self.camera.view()
+        s, u, back = V[0, :3], V[1, :3], V[2, :3]
+        xy, col = [], []
+
+        def line(p0, p1, rgba, t):
+            p0, p1 = np.asarray(p0, float), np.asarray(p1, float)
+            d = p1 - p0
+            n = np.linalg.norm(d)
+            if n < 1e-6:
+                return
+            q = np.array([-d[1], d[0]]) / n * (t / 2.0)
+            xy.extend([p0 - q, p1 - q, p1 + q, p0 - q, p1 + q, p0 + q])
+            col.extend([rgba] * 6)
+        order = sorted(self.AXES, key=lambda a: float(np.dot(a[1], back)))     # far ones first
+        for label, axis, rgba in order:
+            a = np.asarray(axis)
+            tip = o + np.array([np.dot(a, s), -np.dot(a, u)]) * length
+            line(o, tip, rgba, 2.0)
+            d = tip - o
+            n = np.linalg.norm(d)
+            c = tip + (d / n * 9.0 if n > 1e-3 else np.array([0.0, -9.0]))
+            for p0, p1 in self.LETTERS[label]:
+                line(c + np.array(p0) * 4.0, c + np.array(p1) * 4.0, rgba, 1.5)
         self._draw_triangles(fbo, w, h, xy, col)
 
     def _draw_frame_guide(self, fbo, w, h):
