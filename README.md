@@ -12,7 +12,7 @@
 
 Terrano is a desktop editor for procedural terrain. You build a heightmap from a tree of generator, filter and mask nodes, then add water, roads, settlements, vegetation and props, and export the result to BeamNG.drive, either into a level you already have or as a complete new level.
 
-![Forest Rally Stage example](examples/Forest_Rally_Stage/preview.png)
+![Forest Rally Stage example](docs/src/assets/ui/introduction.png)
 
 ## Documentation
 

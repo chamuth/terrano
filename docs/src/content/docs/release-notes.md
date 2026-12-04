@@ -5,6 +5,14 @@ description: What changed in each Terrano release.
 
 Downloads for every version are on the [GitHub releases page](https://github.com/chamuth/terrano/releases).
 
+## 0.2.2
+
+Fords for off-road trails, and trees you can climb over.
+
+- **New: fords.** Each road class on the Road Network node has a **Fords** option, off by default. With it, that class wades through water on the bed instead of crossing on a causeway or bridge: deep crossings for off-road trails. Bridges over gorges are still built.
+- **New: bark mesh collision.** The Tree Editor's **Collision** setting has a **Bark Mesh** option: every wood surface of the tree collides, not just a box around the trunk. Vehicles can climb over root tangles, fallen logs and stumps.
+- **Fixed: Linux build.** The Linux download now includes the audio library that the Real view's sound preview needs.
+
 ## 0.2.1
 
 Ambient sound, bridge supports, and terraced hillsides.
