@@ -18,8 +18,8 @@ from src.core.commands import EditRoadDataCommand
 from src.exporters import beamng
 
 SIZE = 1000.0
-SAMPLE_TER = (r"C:\Users\chamu\OneDrive\Old Stuff\Documents\band1t_highway1\levels"
-              r"\band1t_highway\terrain2.ter")
+# A stock BeamNG .ter file to check the reader against (the test is skipped without one)
+SAMPLE_TER = os.environ.get("TERRANO_SAMPLE_TER", "")
 
 
 def grid(n=256):
