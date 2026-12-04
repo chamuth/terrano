@@ -17,7 +17,7 @@ CLASS_LABELS = {"A+": "A+ Roads (Highway)", "A": "A Roads (Main)", "B": "B Roads
 
 # Properties only ordinary (undivided) classes have
 _UNDIVIDED_ONLY = ("Width", "Width Variation %", "Centre Line", "Unpaved", "Mud %", "Mud Length", "Rut Depth",
-                   "Mud Puddles /km")
+                   "Mud Puddles /km", "Fords")
 
 CLASS_DEFAULTS = {
     # Highways: two one-way carriageways and a median, as BeamNG's Road Architect profile Hwy_2W_2L
@@ -151,6 +151,8 @@ class RoadNetworkEntity(Entity):
             self.define_property(f"{c} Rut Depth", float, 0.35, 0.0, 1.5, group=g)
             # Export-only: muddy water puddles scattered along the rest of the road
             self.define_property(f"{c} Mud Puddles /km", float, 0.0, 0.0, 200.0, group=g, affects_output=False)
+            # Water crossed without a bridge: wade through on the bed (off-road fords) instead of a causeway
+            self.define_property(f"{c} Fords", bool, False, group=g)
 
         # Export-only materials of the mud sections (BeamNG): the terrain material sets the ground model
         g = "Mud"
@@ -288,7 +290,8 @@ class RoadNetworkEntity(Entity):
                           centre_line=str(p("Centre Line")), unpaved=bool(p("Unpaved")),
                           corner_radius=float(p("Corner Radius", 0.0)),
                           mud_share=float(p("Mud %")) / 100.0, mud_length=float(p("Mud Length")),
-                          rut_depth=float(p("Rut Depth")), mud_puddles_per_km=float(p("Mud Puddles /km")))
+                          rut_depth=float(p("Rut Depth")), mud_puddles_per_km=float(p("Mud Puddles /km")),
+                          fords=bool(p("Fords", False)))
             out[c] = RoadClassParams(
                 name=c, enabled=bool(p("Enabled")), count=int(p("Count")),
                 through_roads=int(p("Through Roads", 0)),
