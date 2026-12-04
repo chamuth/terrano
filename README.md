@@ -16,9 +16,9 @@ Terrano is a desktop editor for procedural terrains, road networks, object place
 
 ## Inspiration
 
-- ![World Machine](https://www.world-machine.com/)
-- ![SideFX Houdini](https://www.sidefx.com/)
-- ![SpeedTree](https://unity.com/products/speedtree)
+- [World Machine](https://www.world-machine.com/)
+- [SideFX Houdini](https://www.sidefx.com/)
+- [SpeedTree](https://unity.com/products/speedtree)
 
 ## Documentation
 
