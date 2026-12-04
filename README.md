@@ -14,6 +14,11 @@ Terrano is a desktop editor for procedural terrains, road networks, object place
 
 ![Forest Rally Stage example](docs/src/assets/ui/introduction.png)
 
+### Example Map - Ruts
+[Watch BeamNG.drive gameplay on Ruts](https://www.youtube.com/watch?v=DN2p0cURGRM)
+
+[![Watch the video](https://github.com/user-attachments/assets/ea1f9e64-fc8f-438c-b813-7cd8cab15055)](https://www.youtube.com/watch?v=DN2p0cURGRM)
+
 ## Inspiration
 
 - [World Machine](https://www.world-machine.com/)
