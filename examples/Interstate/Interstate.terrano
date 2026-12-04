@@ -981,9 +981,9 @@
             "description": "",
             "authors": "Chamuth",
             "sky": "Afternoon",
-            "levels_dir": "C:\\Users\\chamu\\AppData\\Local\\Temp/claude/31b3060b0fa91404/1e100e70-fe5d-4fa8-841b-7e431abe5a5e/scratchpad\\ui_levels",
+            "levels_dir": "",
             "zip": true,
-            "zip_path": "C:/Users/chamu/AppData/Local/BeamNG/BeamNG.drive/current/mods/repo/interstate.zip",
+            "zip_path": "",
             "base_material": "Grass",
             "resolution": "Auto",
             "content": {
